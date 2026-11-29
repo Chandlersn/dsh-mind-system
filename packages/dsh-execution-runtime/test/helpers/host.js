@@ -7,7 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 // Resolve the installed host, never the worktree's optional dependencies.
-const hostRoot = path.resolve(process.env.DSH_SEAM_HOST_ROOT ?? 'D:/dsh');
+export const hostRoot = path.resolve(process.env.DSH_SEAM_HOST_ROOT ?? 'D:/dsh');
 const hostRequire = createRequire(pathToFileURL(path.join(hostRoot, 'package.json')));
 export const installed = {};
 for (const name of ['cordis', 'dsh-system-prompt', 'dsh-tools', 'dsh-scope',

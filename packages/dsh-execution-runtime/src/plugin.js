@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import { RuntimeStore, validateAuthoritySnapshot } from './store.js';
 import { HostExecutor } from './executor.js';
 import { RuntimeScheduler } from './scheduler.js';
-import { AnalysisCoordinator } from './exceptions.js';
+import { AnalysisCoordinator, analyzeWithReassessment } from './exceptions.js';
 import { isDeepStrictEqual } from 'node:util';
 import { readAcceptancePredicate } from './acceptance-predicate-reader.js';
 
@@ -149,7 +149,7 @@ export function createExecutionRuntimePlugin({ store, recipes, tasks, validateAr
     const current = store.getRun(taskId);
     if (current.status !== 'waiting_analysis') return null;
     try {
-      const result = await coordinator.analyze(taskId, { authority, signal });
+      const result = await analyzeWithReassessment(coordinator, taskId, { authority, signal });
       return { status: result.status, analysisId: result.analysisId ?? null,
         route: coordinator.lastRoute?.route ?? null };
     } catch (error) {

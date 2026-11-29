@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createHost, deferred, waitFor } from './helpers/host.js';
+import { createHost, deferred, hostRoot, waitFor } from './helpers/host.js';
 import * as hostEntry from '../src/host-plugin.js';
-import { jsonNormalizeRepairPolicy } from '../recipes/json-repair.js';
+import { scriptedReplacement } from './helpers/phase1-analysis.js';
 
 function persistentBytes(root) {
   return Object.fromEntries(readdirSync(root).map((name) => [name, name.endsWith('-shm')
@@ -85,18 +85,17 @@ test('receiver resolves an actual native repair through the service before and a
   });
   t.mock.method(globalThis, 'fetch', async (_url, init) => {
     const packet = JSON.parse(JSON.parse(init.body).messages[1].content);
-    const ref = packet.verification.evidenceRefs.find((item) => item.startsWith(`file:${output}#sha256:`));
+    assert.equal(packet.trigger, 'result_out_of_bounds');
+    const ref = packet.evidence[0].ref;
     const repair = { kind: 'retry_with', requiresHumanReview: false,
       diagnosis: { location: 'output', cause: 'wrong_guess', evidenceRefs: [ref] },
-      candidate: { ...packet.candidate, candidateId: 'replace', toolName: 'runtime_replace_json',
-        preconditionIds: jsonNormalizeRepairPolicy.requiredPreconditionIds,
-        arguments: { path: output, content: packet.candidate.arguments.content, expectedSha256: ref.slice(-64) } } };
+      candidate: responseCandidate };
     return Response.json({ choices: [{ message: { content: JSON.stringify(repair) } }] });
   });
   const valveUrl = [new URL('../../dsh-valves/index.js', import.meta.url), new URL('../../valves/index.js', import.meta.url)].find(existsSync);
   const valveModule = await import(valveUrl.href);
   const valveDir = mkdtempSync(join(host.root, 'valve-inbox-'));
-  const valveFiber = host.ctx.plugin(valveModule, { storageDir: valveDir, patrol: { enabled: false } });
+  const valveFiber = host.ctx.plugin(valveModule, { dshRoot: hostRoot, storageDir: valveDir, patrol: { enabled: false } });
   await valveFiber.await();
   const receiver = host.ctx.get('valves');
   const accept = receiver.receiveRepairEvent.bind(receiver);
@@ -112,6 +111,7 @@ test('receiver resolves an actual native repair through the service before and a
     workspaceRoot: host.storage, scopeRef: 'evidence-scope', inputs: { inputFile: 'source.json', outputFile: 'output.json' },
     deadlineAt: Date.now() + 60_000, autoRepair: true, origin: 'verification', principleRefs: ['fixture:repair'],
     allowedTools: ['runtime_write_json', 'runtime_replace_json'] };
+  const responseCandidate = scriptedReplacement(task);
   const config = { enabled: true, stateDir, workspaceRoot: host.storage, tasks: [task], repair: { replaceTool: true },
     outbox: { intervalMs: 10 }, analysis: { endpoint: 'https://fixture.invalid/', model: 'fixture', apiKey: 'fixture' } };
   let fiber = host.ctx.plugin(hostEntry.plugin, config);

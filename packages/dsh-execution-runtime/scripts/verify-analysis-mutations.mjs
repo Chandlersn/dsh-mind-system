@@ -19,7 +19,8 @@ function run(args, label) {
 try {
   writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
   // Stage the real import graph: a hand-written list silently misses new dependencies.
-  const testsInOrder = ['test/analyzer.test.js', 'test/exceptions.test.js', 'test/store-analysis.test.js'];
+  const testsInOrder = ['test/analyzer.test.js', 'test/exceptions.test.js', 'test/store-analysis.test.js',
+    'test/meta-evaluation.integration.test.js'];
   for (const file of collectModuleClosure(source, testsInOrder)) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), readFileSync(join(source, file)));
@@ -28,6 +29,9 @@ try {
   const baseline = run(['--test', ...tests], 'baseline');
   assert.equal(baseline.status, 0, baseline.output);
   const mutants = [
+    { name: 'missing_evidence_reaches_pattern_lookup', file: 'src/exceptions.js',
+      old: "if (check.route !== 'pass') return", replacement: 'if (false) return',
+      test: /not ok \d+ - execution_error with missing stops before pattern resolution and transport/ },
     { name: 'array_kind_coercion_allowed', file: 'src/analyzer.js',
       old: "typeof value.kind !== 'string' || ", replacement: '',
       test: /not ok \d+ - array discriminators cannot coerce/ },
@@ -35,7 +39,7 @@ try {
       old: 'if (value.diagnosis.evidenceRefs.some((ref) => !allowedEvidenceRefs.includes(ref)))', replacement: 'if (false)',
       test: /not ok \d+ - repair rejects forged references/ },
     { name: 'analysis_ref_allowlist_removed', file: 'src/store.js',
-      old: "if (!JSON.parse(analysis.evidence_refs_json).includes(ref) || !/^runtime-evidence:[0-9a-f-]{36}#sha256:[0-9a-f]{64}$/.test(ref))",
+      old: "if (!JSON.parse(analysis.evidence_refs_json).includes(ref) || !(boundCase || /^runtime-evidence:[0-9a-f-]{36}#sha256:[0-9a-f]{64}$/.test(ref)))",
       replacement: 'if (false)', test: /not ok \d+ - evidence allowlists enforce unique bounded refs/ },
     { name: 'late_task_proposal_accepted', file: 'src/exceptions.js',
       old: 'if (this.#now() >= run.task.deadlineAt || this.#monotonicNow() >= deadlineMono)', replacement: 'if (false)',

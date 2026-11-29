@@ -31,7 +31,11 @@
       config: {}
     - id: memory-manager
       name: 'dsh-mind-system/memory-manager'
-      config: {}
+      config:
+        # LOCAL-ONLY absolute path for the agent-insight (collide) notes.
+        # The host cwd is D:\dsh, not the SAG-wiki workspace, so the panel needs
+        # an explicit root. Do NOT publish this machine-specific value.
+        collideRoot: 'D:\个人开发\SAG-wiki\collide'
     - id: mind
       name: 'dsh-mind-system/agent-mind'
       config: {}

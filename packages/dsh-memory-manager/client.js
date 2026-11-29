@@ -45,6 +45,7 @@ window.__ModuleLoader__.load({
 			// 架构图（2026-11-16 用户要求）：把五层结构、真实数据流和闭环画出来。
 			// 它的每个数字都来自 /overview 的真实 counts/usage，不画不可观测的东西。
 			{ key: 'arch', label: '架构', icon: '◈' },
+			{ key: 'runtime', label: '执行运行时', icon: '▷' },
 			{ key: 'index', label: '索引', icon: '☰' },
 			{ key: 'functions', label: '功能', icon: '⬡' },
 			{ key: 'insights', label: '思想', icon: '✦' },
@@ -55,6 +56,8 @@ window.__ModuleLoader__.load({
 			{ key: 'skills', label: '技能', icon: '⌘' },
 			{ key: 'daily', label: '每日', icon: '◷' },
 			{ key: 'inbox', label: '收件箱', icon: '✉' },
+			// Agent 洞察（collide 小知识库）：浏览与移除 agent 自己写下的碰撞笔记。
+			{ key: 'insights-agent', label: '洞察', icon: '◉' },
 		];
 		const ZONE_LABEL = { functions: '功能', insights: '思想', dao: '道', capabilities: '能力', skills: '技能', daily: '每日', '': '索引' };
 		const ZONE_DIR = { functions: 'functions', insights: 'insights', dao: 'dao', capabilities: 'capabilities', skills: 'skills', daily: '' };
@@ -196,6 +199,12 @@ window.__ModuleLoader__.load({
    Stage edges remain neutral when historical data cannot establish health. */
 [data-dmo=inbox-row] .dmo-gcard-head{flex-wrap:wrap;row-gap:3px}
 [data-dmo=inbox-row]{overflow-wrap:anywhere}
+/* agent 洞察：整行卡片，与收件箱行同一套卡片语言，去掉度量卡的大号字形。 */
+[data-dmo=insight-row]{overflow-wrap:anywhere;flex:0 0 auto}
+[data-dmo=insight-row] .dmo-gnum{font-size:16px;line-height:22px}
+[data-dmo=insight-row] .dmo-gcard-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+[data-dmo=insight-row] .grow,[data-dmo=insight-detail] .grow{flex:1}
+[data-dmo=insight-detail] .dmo-gcard-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 [data-dmo=skill-row] .dmo-row-sum{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal}
 .dmo-arch-canvas{overflow-x:auto}
 .dmo-arch-svg{display:block;width:100%;max-width:900px;height:auto;overflow:hidden;margin-inline:auto}
@@ -1981,6 +1990,7 @@ window.__ModuleLoader__.load({
 								// same whether the channel works or is dead.
 								role: !m.sag.known ? '状态未上报' : m.sag.usable ? '只读检索 · 可用' : m.sag.online === true ? (m.sag.authorized === false ? '在线但未授权' : '在线 · 鉴权未知') : m.sag.online === false ? '不可达' : '状态未知',
 							}),
+							h('text', { key: 'sag-sources', x: 940, y: 102, textAnchor: 'middle', className: 'dmo-edge-label' }, '内容来源：Agent 洞察、人类收集并输入的文章'),
 							node('daily', { x: 40, y: 150, w: 170, h: 78, name: '每日线索（含归档）', count: nOf('daily'), unit: '项', role: layers.daily?.role, tier: 'L0' }),
 							node('functions', { x: 248, y: 150, w: 162, h: 78, name: '功能域', count: nOf('functions'), unit: '个', role: layers.functions?.role, tier: 'L2' }),
 							node('insights', { x: 448, y: 150, w: 162, h: 78, name: '思想', count: nOf('insights'), unit: '条', role: layers.insights?.role, tier: 'L1' }),
@@ -2760,6 +2770,68 @@ window.__ModuleLoader__.load({
 			return `${day} 天前`;
 		}
 
+		// Agent 洞察：collide 小知识库的只读浏览 + 移除。SAG 自行决定是否检索，
+		// 这里不判定价值、不回流正式记忆。删除二次确认，归档到 _deleted/ 保留副本。
+		function InsightsPane({ res, busy, onRemove, actMsg, openName, onOpen, onClose }) {
+			const data = res.data?.[0] ?? {};
+			const items = data.items ?? [];
+			const [confirming, setConfirming] = useState(null);
+			const head = h('div', { className: 'dmo-page-head' },
+				h('h2', { className: 'dmo-page-title' }, 'Agent 洞察'),
+				h('span', { className: 'dmo-page-sub' }, data.available === false ? '洞察目录不可读' : `共 ${items.length} 篇`),
+			);
+			const note = h('p', { className: 'dmo-page-sub', style: { margin: '0 0 4px' } },
+				'agent 写下的真实碰撞洞察。SAG 自行决定是否检索与调用；移除会归档到 _deleted/ 保留副本，不再出现在召回里。');
+			if (res.error) return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } }, head,
+				h('div', { className: 'dmo-card tight', role: 'alert' }, `洞察读取失败：${String(res.error)}`));
+			if (res.loading && !data.items) return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } }, head,
+				h('div', { className: 'dmo-empty' }, '正在读取洞察…'));
+
+			// 原位展开：点「查看全文」只在这一行下面插入正文，列表始终保留。
+			// 之前是整段替换成详情页——内容变短后容器把 scrollTop 归零，造成跳屏。
+			const rows = items.length ? items.map((it) => {
+				const awaiting = confirming === it.name;
+				const expanded = openName === it.name;
+				// 全文已在列表数据里，展开是同步本地渲染——没有"正在读取"占位态，
+				// 也就没有占位→正文的高度突变（那正是点击时闪一下的来源）。
+				const bodyNode = expanded
+					? h('div', { 'data-dmo': 'insight-detail', style: { padding: '0 14px 12px' } },
+						typeof it.text === 'string'
+							? h('pre', { className: 'dmo-pre', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, it.text)
+							: h('div', { className: 'dmo-empty' }, '正文不可用'),
+					)
+					: null;
+				return h('div', { key: it.name, className: 'dmo-gcard', 'data-dmo': 'insight-row' },
+					h('div', { className: 'dmo-gcard-head' },
+						h('span', { className: 'dmo-gnum' }, '◉'),
+						h('span', { style: { fontWeight: 600 } }, it.title || it.name),
+						h('span', { className: 'grow' }),
+						h('span', { className: 'dmo-meta' }, `${(it.bytes / 1024).toFixed(1)} KB`),
+						h('span', { className: 'dmo-meta' }, relTime(it.mtime)),
+					),
+					// 折叠时给摘要，展开时让正文接管，避免同段内容重复两遍。
+					expanded ? null : h('div', { className: 'dmo-meta', style: { padding: '0 14px 10px' } }, it.preview || ''),
+					bodyNode,
+					h('div', { className: 'dmo-meta', style: { padding: '0 14px 12px', display: 'flex', gap: 8, flexWrap: 'wrap' } },
+						h(Btn, { sm: true, tone: 'outline', onClick: () => (expanded ? onClose() : onOpen(it.name)) }, expanded ? '收起' : '查看全文'),
+						h(Btn, {
+							sm: true,
+							tone: awaiting ? 'danger' : 'outline',
+							disabled: busy === it.name,
+							'data-dmo': 'insight-remove',
+							title: awaiting ? '再点一次即归档到 _deleted/' : '移出召回面（归档到 _deleted/，保留副本）',
+							onClick: () => (awaiting ? (onRemove(it.name), setConfirming(null)) : setConfirming(it.name)),
+						}, busy === it.name ? '移除中…' : awaiting ? '确认移除' : '移除'),
+						awaiting ? h(Btn, { sm: true, tone: 'link', onClick: () => setConfirming(null) }, '取消') : null,
+					),
+				);
+			}) : [h('div', { key: 'empty', className: 'dmo-card tight' }, h('div', { className: 'dmo-empty' }, '还没有洞察笔记。'))];
+			return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+				head, note, ...rows,
+				actMsg ? h('div', { className: 'dmo-card tight', role: 'status' }, actMsg) : null,
+			);
+		}
+
 		function InboxPane({ res, statusFilter, setStatusFilter, onStateChange }) {
 			const data = res.data;
 			const allItems = data?.items ?? [];
@@ -3058,6 +3130,11 @@ window.__ModuleLoader__.load({
 			const overview = useApi(`${API}/overview?v=${tick}`, fixtures);
 			// 收件箱随 tick 刷新：状态改变后立即重新取，用户能看到进度跳动
 			const inboxRes = useApi(`${API}/inbox?v=${tick}`, fixtures);
+			// Agent 洞察只在打开「洞察」页时取，避免每次渲染都扫 collide 目录。
+			const onInsights = view.kind === 'insights';
+			// 全文随列表一次取回，展开是纯本地状态切换，无异步往返、无"正在读取"占位态。
+			const agentInsights = useApi(onInsights ? `${API}/insights?v=${tick}` : null, fixtures);
+			const [insightOpen, setInsightOpen] = useState(null);
 			const funcs = useApi(`${API}/list?zone=functions&v=${tick}`, fixtures);
 			const insights = useApi(`${API}/list?zone=insights&v=${tick}`, fixtures);
 			// 道层也要取：少了这一行，点侧栏「道」会直接抛 TypeError（lists.dao
@@ -3114,6 +3191,29 @@ window.__ModuleLoader__.load({
 					return null;
 				} finally {
 					setToggleBusy('');
+				}
+			};
+			// Agent 洞察移除：归档到 _deleted/（保留副本、退出 SAG 召回面）。
+			// 这是用户专属操作，不开放给 agent 工具；沿用面板写通道的守卫。
+			const [insightBusy, setInsightBusy] = useState('');
+			const insightAction = async (name) => {
+				setActMsg('');
+				setInsightBusy(name);
+				try {
+					const r = await fetch(`${API}/insight-action`, {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ name }),
+					});
+					const j = await r.json().catch(() => ({}));
+					if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+					setTick((n) => n + 1);
+					return j;
+				} catch (e) {
+					setActMsg(`移除失败：${String(e?.message ?? e)}`);
+					return null;
+				} finally {
+					setInsightBusy('');
 				}
 			};
 			// —— 候选公理（2026-11-10 用户要求）——
@@ -3356,7 +3456,7 @@ window.__ModuleLoader__.load({
 			const kindOfZone = (z) => (z === '' ? 'index' : Object.prototype.hasOwnProperty.call(ZONE_DIR, z) ? z : 'daily');
 			const kind = !opened ? null : kindOfZone(opened.zone);
 
-			const activeKey = view.kind === 'arch' ? 'arch' : view.kind === 'inbox' ? 'inbox' : view.kind === 'candidate' ? 'dao' : view.kind === 'zone' ? view.zone : view.kind === 'bundle' ? 'skills' : view.zone === '' ? 'index' : view.zone;
+			const activeKey = ['runtime', 'jev-settings'].includes(view.kind) ? 'runtime' : view.kind === 'arch' ? 'arch' : view.kind === 'inbox' ? 'inbox' : view.kind === 'insights' ? 'insights-agent' : view.kind === 'candidate' ? 'dao' : view.kind === 'zone' ? view.zone : view.kind === 'bundle' ? 'skills' : view.zone === '' ? 'index' : view.zone;
 
 			const onKeyDown = (e) => {
 				const tag = e.target?.tagName;
@@ -3386,11 +3486,16 @@ window.__ModuleLoader__.load({
 			// ── 5. render: pick the view, then the shell ───────────────────────
 			let main = null;
 			if (live.length >= 2) main = h(SearchPane, { res: search, q: live, zone: searchZone, setZone: setSearchZone, onOpen: (zone, name) => openFile(zone === 'index' ? '' : zone, name, { query: live, zone: searchZone, previous: view.searchOrigin?.previous ?? view }) });
+			else if (view.kind === 'runtime') main = h(Card, null, h('h2', null, '执行运行时'),
+				h('p', null, '运行状态 · ', ({ ready: '就绪', disabled: '已停用', unavailable: '不可用', error: '读取失败' })[ws?.runtimeSnapshot?.state] ?? '未知'),
+				h(Btn, { onClick: () => setView({ kind: 'jev-settings' }), 'data-dmo': 'jev-settings-button' }, 'Jev 设置'));
+			else if (view.kind === 'jev-settings') main = h(JevSettings, { fixtures, onBack: () => setView({ kind: 'runtime' }) });
 			else if (!ws && overview.loading) main = h('div', { className: 'dmo-empty' }, '读取记忆体检…');
 			else if (overview.error) main = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } }, h('div', { className: 'dmo-empty' }, '总览 API 不可用。'), h('div', { className: 'dmo-empty' }, `数据刷新失败。${sseFreshness(SSE_BOX).live ? '推送连接正常。' : '推送连接不可用。'}`), h(CaptureStatus, { capture: null }));
 			else if (!ws) main = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } }, h('div', { className: 'dmo-empty' }, '没有已注册的 workspace。'), h(CaptureStatus, { capture: null }));
 			else if (!health?.initialized) main = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } }, h('div', { className: 'dmo-empty' }, '记忆还没有建立。'), h(CaptureStatus, { capture: ws.capture }));
 			else if (view.kind === 'inbox') main = h(InboxPane, { res: inboxRes, statusFilter: inboxFilter, setStatusFilter: setInboxFilter, onStateChange: () => setTick((n) => n + 1) });
+			else if (view.kind === 'insights') main = h(InsightsPane, { res: agentInsights, busy: insightBusy, onRemove: insightAction, actMsg, openName: insightOpen, onOpen: setInsightOpen, onClose: () => setInsightOpen(null) });
 			// 架构图独用一个 view.kind：它不是"分区列表"，是跨层的结构视图。
 			else if (view.kind === 'arch')
 				main = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } }, h(Architecture, {
@@ -3561,13 +3666,15 @@ window.__ModuleLoader__.load({
 										? inboxOpen
 										: n.key === 'arch'
 											? null
-											: counts[n.key];
+											: n.key === 'insights-agent'
+												? agentInsights.data?.[0]?.items?.length
+												: counts[n.key];
 							return h(
 								'button',
 								{
 									key: n.key, type: 'button', 'data-dmo': 'nav-item',
 									className: `dmo-nav${activeKey === n.key ? ' active' : ''}`,
-									onClick: () => { setFilter(''); setQuery(''); setLive(''); if (n.key === 'arch') setView({ kind: 'arch' }); else if (n.key === 'inbox') setView({ kind: 'inbox' }); else if (n.key === 'index') openFile('', null); else setView({ kind: 'zone', zone: n.key }); },
+									onClick: () => { setFilter(''); setQuery(''); setLive(''); if (n.key === 'arch' || n.key === 'runtime') setView({ kind: n.key }); else if (n.key === 'inbox') setView({ kind: 'inbox' }); else if (n.key === 'insights-agent') setView({ kind: 'insights' }); else if (n.key === 'index') openFile('', null); else setView({ kind: 'zone', zone: n.key }); },
 								},
 								h('span', { className: 'ico' }, n.icon),
 								n.label,
@@ -3585,6 +3692,52 @@ window.__ModuleLoader__.load({
 					h('div', { className: 'dmo-main', ref: mainRef, 'data-dmo': 'main' }, main),
 				),
 			);
+		}
+
+		const jevSettingsUrl = '/api/execution-runtime/jev-settings';
+
+		function JevSettings({ fixtures, onBack }) {
+			const [refresh, setRefresh] = useState(0);
+			const [message, setMessage] = useState('');
+			const result = useApi(`${jevSettingsUrl}?v=${refresh}`, fixtures);
+			return h(Card, null,
+				h(Btn, { onClick: onBack }, '← 返回执行运行时'), h('h2', null, 'Jev 设置'),
+				message && h('p', { role: 'status' }, message),
+				result.loading ? h('p', { role: 'status' }, '正在读取设置…') : result.error ? h('div', { role: 'alert' },
+					({ 'HTTP 401': '请登录后重新读取。', 'HTTP 403': '只有宿主所有者可以读取和保存 Jev 设置。', 'HTTP 404': '宿主尚未提供 Jev 设置接口。', 'HTTP 503': '宿主配置服务暂时不可用。' })[result.error] || '暂时无法读取当前配置。',
+					' 可以先填写，读取成功后即可保存。', h(Btn, { onClick: () => setRefresh(n => n + 1) }, '重新读取')) : null,
+				h(JevForm, { settings: result.data || {}, ready: Boolean(result.data?.revision && !result.loading && !result.error),
+					onSaved: cleanupPending => { setMessage(cleanupPending ? '设置已保存，旧凭据记录仍待清理。' : 'Jev 设置已保存。'); setRefresh(n => n + 1); }, onRefresh: () => { setMessage(''); setRefresh(n => n + 1); } }));
+		}
+
+		function JevForm({ settings, ready, onSaved, onRefresh }) {
+			const [busy, setBusy] = useState(false);
+			const [error, setError] = useState('');
+			const pending = useRef(false);
+			async function save(event) {
+				event.preventDefault();
+				if (!ready || pending.current) return;
+				const fields = event.currentTarget.elements;
+				const body = JSON.stringify({ revision: settings.revision, enabled: fields.enabled.checked, endpoint: fields.endpoint.value,
+					model: fields.model.value, apiKey: fields.apiKey.value });
+				fields.apiKey.value = '';
+				pending.current = true; setBusy(true); setError('');
+				try {
+					const response = await fetch(jevSettingsUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+					const result = response.ok ? await response.json() : null;
+					if (result?.saved === true) onSaved(result.cleanupPending === true);
+					else setError(response.status === 422 ? '更换已有密钥的端点时，请输入新端点的 API Key。' : response.status === 409 ? '设置已变更，请重新读取后再保存。' : '保存失败，请检查端点、模型和连接后重试。');
+				} catch { setError('保存结果未知，请重新读取设置。'); }
+				finally { pending.current = false; setBusy(false); }
+			}
+			const field = (label, props) => h('label', { style: { display: 'grid', gap: 4 } }, label, h('input', { ...props, disabled: busy }));
+			return h('form', { onSubmit: save, style: { display: 'grid', gap: 14, maxWidth: 520 } },
+				h('label', null, h('input', { type: 'checkbox', name: 'enabled', defaultChecked: settings.enabled, disabled: busy }), ' 启用 Jev 决策'),
+				field('端点 URL', { name: 'endpoint', type: 'url', required: true, defaultValue: settings.endpoint }),
+				field('模型', { name: 'model', required: true, maxLength: 512, defaultValue: settings.model }),
+				field('API Key', { name: 'apiKey', type: 'password', autoComplete: 'new-password', placeholder: !ready ? 'API Key' : settings.hasKey ? '已配置，留空保留' : '未配置' }),
+				error && h('div', { role: 'alert' }, error, h(Btn, { onClick: onRefresh }, '重新读取')),
+				h('button', { className: 'dmo-btn', type: 'submit', disabled: busy || !ready }, busy ? '保存中…' : '保存设置'));
 		}
 
 		function MemoryIcon({ size = 16 } = {}) {
@@ -3617,7 +3770,7 @@ window.__ModuleLoader__.load({
 			},
 			// Pure view logic, exposed so ui-test.mjs can assert the panel's
 			// parsing/folding behaviour without a browser.
-			__internalsForTest: { relTime, plain, parseIndexTables, parseProseSections, splitSections, subTablesOf, resolveHref, defaultOpen, SearchPane, RecallPreviewCard, reverseBullets, highlight, tokenizeCode, ZoneList, SkillLibrary, dailyMonthGroups, weekLabelOf, isoWeekOf, DailyMonthList, Architecture, buildArchitecture },
+			__internalsForTest: { relTime, plain, parseIndexTables, parseProseSections, splitSections, subTablesOf, resolveHref, defaultOpen, SearchPane, RecallPreviewCard, reverseBullets, highlight, tokenizeCode, ZoneList, SkillLibrary, dailyMonthGroups, weekLabelOf, isoWeekOf, DailyMonthList, Architecture, buildArchitecture, InsightsPane },
 		};
 	},
 });

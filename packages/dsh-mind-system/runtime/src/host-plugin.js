@@ -40,8 +40,10 @@ import { createInterventionPolicy } from './intervention.js';
 import { createWriteTools, createReplaceTool } from './write-tools.js';
 import { createRecipeLibrary } from './recipe-library.js';
 import { Analyzer } from './analyzer.js';
+import { DecisionClient } from './decision-client.js';
+import { registerJevSettings, resolveJevKey } from './jev-settings.js';
 import { makeHostLlmAnalyzer } from './host-llm-analyzer.js';
-import { AnalysisCoordinator } from './exceptions.js';
+import { AnalysisCoordinator, analyzeWithReassessment } from './exceptions.js';
 import { jsonNormalizeRecipe } from '../recipes/json-normalize.js';
 import { jsonNormalizeRepairPolicy } from '../recipes/json-repair.js';
 import { csvNormalizeRecipe } from '../recipes/csv-normalize.js';
@@ -370,6 +372,7 @@ function failureText(result) {
 }
 
 export async function apply(ctx, config = {}) {
+  registerJevSettings(ctx, config);
   const logger = optional(ctx, 'logger')?.('execution-runtime') ?? null;
   const base = { enabled: config?.enabled === true, loadError: null, recipes: [], tasks: 0, rejectedAcceptanceTasks: 0, patterns: false };
   facts = base;
@@ -547,7 +550,23 @@ export async function apply(ctx, config = {}) {
         return registration;
       } catch { return null; }
     };
-    const inner = createExecutionRuntimePlugin({ store, recipes: nativeRecipes, tasks,
+    const decision = config?.decision;
+    let decisionOptions = {};
+    if (decision?.enabled === true) {
+      const riskFloor = decision.riskFloor ?? 'low';
+      const policyRequiresReview = decision.policyRequiresReview ?? false;
+      if (!['low', 'medium', 'high'].includes(riskFloor) || typeof policyRequiresReview !== 'boolean') {
+        throw new Error('Invalid decision.v1 host policy.');
+      }
+      const endpoint = decision.endpoint ?? process.env.DSH_JEV_ENDPOINT;
+      const token = await resolveJevKey(decision, optional(ctx, 'credentials'));
+      const decisionClient = new DecisionClient({ provider: 'jev', endpoint,
+        model: decision.model ?? process.env.DSH_JEV_MODEL, timeoutMs: 300,
+        auth: token ? { type: 'bearer', token } : { type: 'none' } });
+      decisionOptions = { decisionClient, decisionPolicy: { version: 'decision.v1', riskFloor, policyRequiresReview } };
+    }
+    base.decision = decisionOptions.decisionClient ? 'configured' : 'disabled';
+    const inner = createExecutionRuntimePlugin({ store, recipes: nativeRecipes, tasks, ...decisionOptions,
       validateArguments: supplied, owner: ctx, resolvePattern, analyzer, getRegistrationSnapshot,
       getOperationalStatus: operationalStatus });
     // Delegate with the host ctx: that is the ctx whose `tools` service must receive the registrations.
@@ -568,7 +587,7 @@ export async function apply(ctx, config = {}) {
     const library = store?.withDatabase ? store.withDatabase((db) => createRecipeLibrary({ db })) : null;
     const bindGeneratedRecipes = library !== null;
     base.recipeLibrary = bindGeneratedRecipes;
-    const schedulerFactory = (agent, registry) => new RuntimeScheduler({ store,
+    const schedulerFactory = (agent, registry) => new RuntimeScheduler({ store, ...decisionOptions,
       executor: makeExecutor(ctx, agent), tools: ctx.tools,
       recipes: registry.list().map((key) => registry.get(key)),
       validateArguments: supplied, bindGeneratedRecipes });
@@ -628,7 +647,7 @@ export async function apply(ctx, config = {}) {
           const scopedAnalyzer = dynamicAnalyzerFor(authority.agent);
           if (scopedAnalyzer === null) return { status: 'analysis_unavailable' };
           const coordinator = new AnalysisCoordinator({ store, analyzer: scopedAnalyzer, agent: authority.agent, resolvePattern });
-          const result = await coordinator.analyze(taskId, { authority, signal });
+          const result = await analyzeWithReassessment(coordinator, taskId, { authority, signal });
           return { status: result.status, analysisId: result.analysisId ?? null,
             route: coordinator.lastRoute?.route ?? null };
         } }),

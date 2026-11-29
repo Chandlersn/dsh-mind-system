@@ -1,0 +1,21 @@
+feat(v1.1): phase 1 contracts, meta gate, decision.v1 and F11 dao ticket gate
+
+Phase 1 of the v1.1 alignment, with isolation evidence kept separate from
+live-host acceptance:
+
+- Freeze exception/meta-evaluation routing; low_confidence stays inactive;
+  the analysis packet is a closed six-field schema capped at 8192 bytes.
+- Wire decision.v1 four questions into runtime_run and runtime_execute with
+  bounded degradation; add the host Jev settings route and GUI form.
+- Add the F11 ticket library plus an opt-in gate on the three real L0 write
+  entries (memory_dao active/default and panel axiom-action confirm). Missing,
+  expired, wrong-version, wrong-digest, self-attested and untrusted-issuer
+  tickets leave the official dao entry unchanged; verified with recursive
+  byte snapshots and gate-removal mutations.
+- Run memory suites serially in the combined test runner to match the member
+  runner; concurrent fixtures patch process-global builtins and timers.
+- Update README and DUAL-LOOP-INTEGRATION-PLAN with achieved scope and the
+  still-open items (live Jev/P95, trusted-signature verification, candidate
+  body binding, cross-process one-shot consumption, global default gate).
+
+Combined build: 560 files consistent; root suite and publish check pass.

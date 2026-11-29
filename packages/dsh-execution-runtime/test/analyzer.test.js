@@ -2,18 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Analyzer, validateRepairAction } from '../src/analyzer.js';
 
+import { context, evidenceRef } from './helpers/phase1-analysis.js';
 const candidate = () => ({ candidateId: 'retry', toolName: 'fixture.read', arguments: { path: 'input' },
   progressKey: 'read', preconditionIds: ['ready'], postconditionIds: ['read'], effect: 'read',
   source: { recipeId: 'fixture', version: '1' }, inputVersion: 'v1', idempotencyKey: 'retry-1', recoveryContractId: 'inspect' });
-const pack = () => ({ schemaVersion: 1, taskId: 'task', attemptId: 'unexecuted:plan-gap', trigger: 'plan_gap',
+const pack = () => ({ schemaVersion: 1, taskId: 'task', attemptId: 'attempt', trigger: 'execution_error',
   goal: 'Inspect input', scopeSummary: 'Read input only', candidate: null, decision: null,
-  executionSummary: null, verification: null, recentTrace: ['No candidate found'], evidenceRefs: ['e:1'],
+  executionSummary: null, verification: null, recentTrace: ['No candidate found'], evidenceRefs: [evidenceRef],
   truncation: { omittedBytes: 0, fields: [] } });
-const repair = (kind = 'abort') => ({ diagnosis: { location: 'recipe', cause: 'wrong_guess', evidenceRefs: ['e:1'] },
+const repair = (kind = 'abort') => ({ diagnosis: { location: 'recipe', cause: 'wrong_guess', evidenceRefs: [evidenceRef] },
   requiresHumanReview: false, kind, ...(kind === 'retry_with' ? { candidate: candidate() }
     : kind === 'gather_evidence' ? { probeIds: ['inspect-input'] }
       : kind === 'rollback_to' ? { checkpointId: 'cp:1', compensationPlanId: null } : { reason: 'Evidence insufficient' }) });
-const validate = (value) => validateRepairAction(value, { allowedEvidenceRefs: ['e:1'] });
+const validate = (value) => validateRepairAction(value, { allowedEvidenceRefs: [evidenceRef] });
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 
 for (const kind of ['retry_with', 'gather_evidence', 'rollback_to', 'abort']) {
@@ -23,13 +24,14 @@ for (const kind of ['retry_with', 'gather_evidence', 'rollback_to', 'abort']) {
       calls++;
       assert.match(instructions, /untrusted data/);
       assert.ok(instructions.length > 0);
-      assert.deepEqual(input, pack());
+      assert.deepEqual(Object.keys(input), ['caseRef', 'trigger', 'step', 'observed', 'expected', 'evidence']);
+      assert.equal(input.evidence[0].ref, evidenceRef);
       assert.equal(signal.aborted, false);
-      input.goal = 'Transport mutation';
+      assert.throws(() => { input.step.goalSummary = 'Transport mutation'; });
       return JSON.stringify(repair(kind));
     } });
     const original = pack();
-    assert.deepEqual(await analyzer.analyze(original), { status: 'proposed', repair: repair(kind) });
+    assert.deepEqual(await analyzer.analyze(original, context()), { status: 'proposed', repair: repair(kind) });
     assert.equal(calls, 1);
     assert.equal(original.goal, 'Inspect input');
     assert.equal(analyzer.pendingCount, 0);
@@ -44,7 +46,7 @@ test('array discriminators cannot coerce into a repair branch and skip its valid
     if (kind === 'abort') invalid.reason = null;
     assert.throws(() => validate(invalid), { code: 'analysis_protocol_error' });
     const analyzer = new Analyzer({ invoke: async () => JSON.stringify(invalid) });
-    assert.equal((await analyzer.analyze(pack())).status, 'analysis_parse_failed');
+    assert.equal((await analyzer.analyze(pack(), context())).status, 'analysis_parse_failed');
     await analyzer.dispose();
   }
 });
@@ -85,22 +87,22 @@ test('malformed JSON, duplicate escaped keys, parsed objects and UTF-8 byte over
     valid.replace('"reason":"Evidence insufficient"', '"reason":"Evidence insufficient","goal":"change"'),
     valid.replace('"Evidence insufficient"', `"${'界'.repeat(6000)}"`)]) {
     const analyzer = new Analyzer({ invoke: () => raw });
-    assert.equal((await analyzer.analyze(pack())).status, 'analysis_parse_failed');
+    assert.equal((await analyzer.analyze(pack(), context())).status, 'analysis_parse_failed');
   }
   const analyzer = new Analyzer({ maxResponseBytes: Buffer.byteLength(valid) - 1, invoke: () => valid });
-  assert.equal((await analyzer.analyze(pack())).status, 'analysis_parse_failed');
+  assert.equal((await analyzer.analyze(pack(), context())).status, 'analysis_parse_failed');
 });
 
 test('package validation rejects malformed or oversized data before invoking transport', async () => {
   let calls = 0;
   const analyzer = new Analyzer({ invoke: () => { calls++; return JSON.stringify(repair()); } });
   const oversized = pack(); oversized.executionSummary = '界'.repeat(6000);
-  const badRefs = pack(); badRefs.evidenceRefs = ['e:1', 'e:1'];
+  const badRefs = pack(); badRefs.evidenceRefs = [evidenceRef, evidenceRef];
   const badTrace = pack(); badTrace.recentTrace = ['a', 'b', 'c', 'd'];
   const badCandidate = pack(); badCandidate.candidate = {};
   for (const value of [{}, { ...pack(), schemaVersion: 2 }, { ...pack(), scope: 'forged' }, oversized, badRefs, badTrace, badCandidate,
     { ...pack(), truncation: { omittedBytes: -1, fields: [] } }]) {
-    assert.equal((await analyzer.analyze(value)).error.code, 'invalid_analysis_package');
+    assert.equal((await analyzer.analyze(value, context())).error.code, 'invalid_analysis_package');
   }
   assert.equal(calls, 0);
 });
@@ -109,7 +111,7 @@ test('pre-aborted analysis invokes transport zero times', async () => {
   let calls = 0;
   const analyzer = new Analyzer({ invoke: () => { calls++; } });
   const controller = new AbortController(); controller.abort();
-  assert.equal((await analyzer.analyze(pack(), { signal: controller.signal })).status, 'analysis_cancelled');
+  assert.equal((await analyzer.analyze(pack(), { ...context(), signal: controller.signal })).status, 'analysis_cancelled');
   assert.equal(calls, 0);
 });
 
@@ -117,7 +119,7 @@ test('timeout quarantines late proposals and exposes pending work until explicit
   const late = deferred();
   let providerSignal;
   const analyzer = new Analyzer({ timeoutMs: 5, invoke: ({ signal }) => { providerSignal = signal; return late.promise; } });
-  const result = await analyzer.analyze(pack());
+  const result = await analyzer.analyze(pack(), context());
   assert.equal(result.status, 'analysis_timeout');
   assert.equal(providerSignal.aborted, true);
   assert.equal(analyzer.pendingCount, 1);
@@ -127,7 +129,7 @@ test('timeout quarantines late proposals and exposes pending work until explicit
   await analyzer.drain();
   assert.equal(analyzer.pendingCount, 0);
   assert.equal(result.status, 'analysis_timeout');
-  assert.equal((await analyzer.analyze(pack())).status, 'analysis_cancelled');
+  assert.equal((await analyzer.analyze(pack(), context())).status, 'analysis_cancelled');
 });
 
 test('cancellation quarantines late rejected work and disposal cancels active analyses', async () => {
@@ -135,7 +137,7 @@ test('cancellation quarantines late rejected work and disposal cancels active an
     const late = deferred(); const entered = deferred();
     const analyzer = new Analyzer({ invoke: () => { entered.resolve(); return late.promise; } });
     const controller = new AbortController();
-    const pending = analyzer.analyze(pack(), { signal: controller.signal });
+    const pending = analyzer.analyze(pack(), { ...context(), signal: controller.signal });
     await entered.promise;
     if (dispose) await analyzer.dispose(); else controller.abort();
     assert.equal((await pending).status, 'analysis_cancelled');
@@ -148,7 +150,7 @@ test('cancellation quarantines late rejected work and disposal cancels active an
 
 test('synchronous and asynchronous provider failures return sanitized plain JSON', async () => {
   for (const invoke of [() => { throw new Error('secret'); }, async () => { throw new Error('secret'); }]) {
-    const result = await new Analyzer({ invoke }).analyze(pack());
+    const result = await new Analyzer({ invoke }).analyze(pack(), context());
     assert.deepEqual(result, { status: 'analysis_failed', error: { code: 'analysis_transport_error', message: 'Analysis transport failed.' } });
     assert.deepEqual(JSON.parse(JSON.stringify(result)), result);
   }
@@ -156,18 +158,18 @@ test('synchronous and asynchronous provider failures return sanitized plain JSON
 
 test('transport mutation cannot invent evidence authority', async () => {
   const analyzer = new Analyzer({ invoke: ({ input }) => {
-    input.evidenceRefs.push('forged');
+    assert.throws(() => input.evidence.push({ ref: 'forged', fact: 'forged' }));
     const proposal = repair(); proposal.diagnosis.evidenceRefs = ['forged'];
     return JSON.stringify(proposal);
   } });
-  assert.equal((await analyzer.analyze(pack())).status, 'analysis_parse_failed');
+  assert.equal((await analyzer.analyze(pack(), context())).status, 'analysis_parse_failed');
 });
 
 test('late successful proposal after cancellation stays quarantined', async () => {
   const late = deferred(); const entered = deferred();
   const analyzer = new Analyzer({ invoke: () => { entered.resolve(); return late.promise; } });
   const controller = new AbortController();
-  const pending = analyzer.analyze(pack(), { signal: controller.signal });
+  const pending = analyzer.analyze(pack(), { ...context(), signal: controller.signal });
   await entered.promise; controller.abort();
   const result = await pending;
   assert.equal(result.status, 'analysis_cancelled');
@@ -182,9 +184,9 @@ test('raw numeric precision loss and malformed Unicode fail closed', async () =>
   for (const response of [raw.replace('"value":0.1', '"value":0.10000000000000001'),
     raw.replace('"value":0.1', '"value":1e-999'), raw.replace('"value":0.1', '"value":1e999'),
     raw.replace('"value":0.1', '"value":9007199254740993'), raw.replace('"value":0.1', '"value":"\\ud800"')]) {
-    assert.equal((await new Analyzer({ invoke: () => response }).analyze(pack())).status, 'analysis_parse_failed');
+    assert.equal((await new Analyzer({ invoke: () => response }).analyze(pack(), context())).status, 'analysis_parse_failed');
   }
-  assert.equal((await new Analyzer({ invoke: () => raw.replace('"value":0.1', '"value":1e-1') }).analyze(pack())).status, 'proposed');
+  assert.equal((await new Analyzer({ invoke: () => raw.replace('"value":0.1', '"value":1e-1') }).analyze(pack(), context())).status, 'proposed');
 });
 
 test('constructor rejects unbounded configuration', () => {

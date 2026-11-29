@@ -23,6 +23,7 @@
     "./plugin": "./src/plugin.js",
     "./repair-patterns": "./src/repair-patterns.js",
     "./pattern-approval": "./src/pattern-approval.js",
+    "./f11-ticket": "./src/f11-ticket.js",
     "./valve-bridge": "./src/valve-bridge.js",
     "./pattern-runtime": "./src/pattern-runtime.js",
     "./knowledge": "./src/knowledge.js",

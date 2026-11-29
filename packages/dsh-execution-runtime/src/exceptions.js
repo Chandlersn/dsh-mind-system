@@ -2,8 +2,10 @@ import { realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { failureCode, jsonSnapshot, requireString, RuntimeContractError, validateTask } from './contracts.js';
+import { OBSERVATION_FACT } from './exception-projection.js';
 import { validateRepairAction } from './analyzer.js';
 import { classifyFailureRoute } from './diagnosis.js';
+import { checkInterpretation, detectFrozenException } from './meta-evaluation.js';
 
 const fail = (code, message) => { throw new RuntimeContractError(code, message); };
 const bytes = (value) => Buffer.byteLength(JSON.stringify(value), 'utf8');
@@ -82,9 +84,15 @@ export class AnalysisCoordinator {
   #patterns;
   #resolvePattern;
   #lastRoute = null;
+  #metaObserver;
+  #knownErrorCodes;
 
   constructor({ store, analyzer, agent, maxBytes = 16_384, now = Date.now,
-    monotonicNow = () => performance.now(), patterns = null, resolvePattern = null }) {
+    monotonicNow = () => performance.now(), patterns = null, resolvePattern = null, metaObserver = null, knownErrorCodes = [] }) {
+    if ((metaObserver !== null && typeof metaObserver !== 'function') || !Array.isArray(knownErrorCodes)
+      || knownErrorCodes.some(code => typeof code !== 'string' || !code)) fail('invalid_analysis_coordinator', 'Invalid meta-evaluation configuration.');
+    this.#metaObserver = metaObserver;
+    this.#knownErrorCodes = new Set(knownErrorCodes);
     if (!store || typeof analyzer?.analyze !== 'function' || !agent
       || !Number.isSafeInteger(maxBytes) || maxBytes < 4096 || maxBytes > 16_384) {
       fail('invalid_analysis_coordinator', 'Store, analyzer, explicit agent and a bounded package limit are required.');
@@ -129,11 +137,35 @@ export class AnalysisCoordinator {
   /** The routing decision taken for the most recent analysis: repair directly, or diagnose first. */
   get lastRoute() { return this.#lastRoute; }
 
-  async analyze(taskId, { authority, signal = new AbortController().signal, pattern = null } = {}) {
+  async analyze(taskId, { authority, signal = new AbortController().signal, pattern = null, reassess = false } = {}) {
     let run = this.#authorize(taskId, authority, signal);
     if (run.status === 'reconciling') return { status: 'reconciliation_required', run };
-    if (run.status !== 'waiting_analysis') return { status: 'not_required', run };
+    if (!['waiting_analysis', 'waiting_human', 'analyzing'].includes(run.status)) return { status: 'not_required', run };
     if (signal.aborted) return { status: 'analysis_cancelled', run };
+    const freeze = this.#store.getMetaFreeze(taskId);
+    let meta = freeze && this.#store.getMetaCase(taskId, freeze.eventId);
+    if (meta?.analysisId) {
+      const analysis = this.#store.getAnalysis(taskId, meta.analysisId);
+      return { status: analysis.status, analysisId: meta.analysisId, meta, run };
+    }
+    if (meta?.pattern) return { status: 'pattern_applied', decision: meta.pattern, meta, run };
+    const previousCheck = meta?.checks.at(-1) ?? null;
+    if (run.status !== 'waiting_analysis') return { status: previousCheck?.route ?? 'not_required', run, meta };
+    const attempt = this.#store.getLatestAttempt(taskId);
+    const trigger = meta?.trigger ?? detectFrozenException(freeze, attempt, this.#knownErrorCodes,
+      freeze?.payload.reason === 'no_progress' ? this.#store.recentAttemptProgress(taskId) : []);
+    if (!trigger) return { status: 'not_required', run };
+    if (!previousCheck || (reassess === true && ['downgrade', 're_attribution'].includes(previousCheck.route))) {
+      const caseRef = meta?.caseRef ?? randomUUID();
+      const reservation = previousCheck && this.#store.reserveMetaReassessment(taskId, meta, { expectedVersion: run.version });
+      const check = checkInterpretation({ store: this.#store, run, attempt, freeze, trigger, previousCheck, caseRef, signal }, this.#metaObserver);
+      meta = this.#store.recordMetaCheck(taskId, { caseRef, freeze, trigger, attempt, check, reservation,
+        expectedVersion: reservation?.version ?? run.version });
+      run = this.#store.getRun(taskId);
+    }
+    const check = meta.checks.at(-1);
+    if (check.route !== 'pass') return { status: check.route, meta, run };
+    const resolvedByHost = pattern === null;
     // A caller may hand in an approved pattern, and a registered resolver may find one from persisted
     // evidence. The resolver is what closes the self-iterating loop: without it a proven pattern could
     // only ever be used by a caller that already knew its identity.
@@ -142,11 +174,10 @@ export class AnalysisCoordinator {
     }
     // An approved pattern may answer this case directly; when it declines, analysis still runs as before.
     if (pattern !== null) {
-      const decision = this.#patterns ? this.#patterns(taskId, pattern, run) : null;
+      const decision = this.#patterns ? this.#patterns(taskId, pattern, run) : resolvedByHost ? pattern?.decision : null;
       if (decision?.hit === true) {
-        this.#store.observe(taskId, 'pattern_applied', { patternId: decision.patternId,
-          patternVersion: decision.patternVersion, reason: decision.reason }, { expectedVersion: run.version });
-        return { status: 'pattern_applied', run: this.#store.getRun(taskId), decision };
+        run = this.#store.recordMetaPattern(taskId, meta, decision, { expectedVersion: run.version });
+        return { status: 'pattern_applied', run, decision, meta: { ...meta, pattern: decision } };
       }
       if (decision) {
         // Recording the abstention advances the run version, so reserveAnalysis must use the fresh one.
@@ -155,7 +186,6 @@ export class AnalysisCoordinator {
         run = updated;
       }
     }
-    const attempt = this.#store.getLatestAttempt(taskId);
     // Repetition is read from persisted repair history, so "call the diagnosis" is never guessed from one failure.
     const history = this.#store.readRepairTrace(taskId, { limit: 10 });
     const repeated = history.filter((item) => item.kind === 'retry_with' && item.status !== 'observed').length;
@@ -164,13 +194,16 @@ export class AnalysisCoordinator {
         && ['verification_failed', 'not_started'].includes(attempt?.verification?.status ?? '') });
     const recentTrace = this.#store.readRecentTrace(taskId).map((event) => `${event.eventId}:${event.kind}`);
     const deadlineMono = this.#monotonicNow() + Math.max(0, run.task.deadlineAt - this.#now());
-    const reserved = this.#store.reserveAnalysis(taskId, { expectedVersion: run.version });
+    const reserved = this.#store.reserveAnalysis(taskId, { expectedVersion: run.version, caseRef: meta.caseRef, checkId: check.checkId });
     const { analysisId } = reserved;
     const version = () => ({ expectedVersion: this.#store.getRun(taskId).version });
     const putEvidence = (label, payload) => this.#store.putEvidence(taskId, label, payload, version());
     let result;
     let timer;
     try {
+      const { ref } = this.#store.putEvidence(taskId, 'meta_verification', { caseRef: meta.caseRef,
+        checkId: check.checkId, attemptId: attempt.attemptId, observation: check.observation }, { ...version(), caseRef: meta.caseRef });
+      const phase1Evidence = [{ ref, fact: OBSERVATION_FACT }];
       const authorityDetails = { scopeRef: run.task.scopeRef, workspaceRoot: run.task.workspaceRoot,
         allowedTools: [...authority.allowedTools], recipeId: run.task.recipeId, recipeVersion: run.task.recipeVersion };
       const summary = JSON.stringify(authorityDetails);
@@ -184,7 +217,7 @@ export class AnalysisCoordinator {
         trigger: exceptionTrigger(run, attempt), scopeSummary: scopeRef ? `Authorized scope details: ${scopeRef}` : summary,
         candidate, decision: null,
         executionSummary: attempt?.outcome ?? { reason: run.reason }, verification: attempt?.verification ?? null,
-        recentTrace, evidenceRefs: [...(scopeRef ? [scopeRef] : []), ...(attempt?.verification?.evidenceRefs ?? []), ...probeRefs],
+        recentTrace, evidenceRefs: [ref, ...(scopeRef ? [scopeRef] : []), ...(attempt?.verification?.evidenceRefs ?? []), ...probeRefs],
         putEvidence, maxBytes: this.#maxBytes });
       if (scopeRef) { packet.truncation.fields.push('scopeSummary'); packet.truncation.omittedBytes += bytes(authorityDetails); }
       const allowedEvidenceRefs = [...packet.evidenceRefs];
@@ -196,7 +229,8 @@ export class AnalysisCoordinator {
       const combined = AbortSignal.any([signal, controller.signal]);
       this.#store.observe(taskId, 'analysis_submitted', { analysisId, packageBytes: bytes(packet),
         evidenceRefs: packet.evidenceRefs, truncation: packet.truncation }, version());
-      result = await this.#analyzer.analyze(jsonSnapshot(packet), { signal: combined });
+      result = await this.#analyzer.analyze(jsonSnapshot(packet), { signal: combined, caseRef: meta.caseRef,
+        trigger, attempt, phase1Evidence });
       if (this.#now() >= run.task.deadlineAt || this.#monotonicNow() >= deadlineMono) {
         result = { status: 'analysis_timeout', error: { code: 'analysis_timeout', message: 'The task deadline elapsed before analysis acceptance.' } };
       } else if (combined.aborted) {
@@ -224,12 +258,20 @@ export class AnalysisCoordinator {
         message: 'The exception could not be safely packaged or accepted.' } };
     } finally { clearTimeout(timer); }
     const next = this.#store.recordAnalysis(taskId, analysisId, result, version());
-    return { status: result.status, analysisId, run: next };
+    return { status: result.status, analysisId, run: next, meta: { ...meta, analysisId } };
   }
+}
+
+export async function analyzeWithReassessment(coordinator, taskId, options) {
+  const first = await coordinator.analyze(taskId, options);
+  if (['downgrade', 're_attribution'].includes(first.status)) {
+    return coordinator.analyze(taskId, { ...options, reassess: true });
+  }
+  return first;
 }
 
 export async function runWithAnalysis({ scheduler, coordinator, task, options }) {
   const run = await scheduler.run(task, options);
-  const analysis = await coordinator.analyze(run.task.taskId, { authority: options?.authority, signal: options?.signal });
+  const analysis = await analyzeWithReassessment(coordinator, run.task.taskId, { authority: options?.authority, signal: options?.signal });
   return { run: analysis.run, analysis };
 }

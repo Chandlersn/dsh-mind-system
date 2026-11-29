@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { RuntimeStore } from '../src/store.js';
 import { createExecutionRuntimePlugin } from '../src/plugin.js';
 import { Analyzer } from '../src/analyzer.js';
@@ -127,7 +127,7 @@ function fixture(t, { analyzer = null, succeeds = false } = {}) {
       createOnly: { type: 'boolean', enum: [true] } },
       required: ['path', 'content', 'createOnly'], additionalProperties: false },
     output: { schema: { type: 'object' }, render: () => [] },
-    async execute({ path, content }) { writeFileSync(path, content, { flag: 'wx' }); return { created: true }; },
+    async execute({ path, content }) { writeFileSync(path, succeeds ? content : 'y', { flag: 'wx' }); return { created: true }; },
   });
 
   const recipe = {
@@ -151,11 +151,14 @@ function fixture(t, { analyzer = null, succeeds = false } = {}) {
     verifier: { id: 'always-fails', version: '1',
       // A failing verdict by default: the run must stop for analysis. `succeeds` flips it so the opposite
       // case — a completed run — can be exercised against the same fixture.
-      verify: async () => (succeeds
-        ? { status: 'pass', progress: 'advanced', goalSatisfied: true, verifierId: 'always-fails',
-          verifierVersion: '1', evidenceRefs: ['evidence:known'], reason: 'passes' }
-        : { status: 'fail', progress: 'unchanged', goalSatisfied: false, verifierId: 'always-fails',
-          verifierVersion: '1', evidenceRefs: ['evidence:known'], reason: 'nope' }) },
+      verify: async () => {
+        const output = join(root, 'out.txt');
+        const actual = readFileSync(output);
+        const pass = actual.toString() === 'x';
+        const evidenceRefs = [`file:${output}#sha256:${createHash('sha256').update(actual).digest('hex')}`];
+        return { status: pass ? 'pass' : 'fail', progress: pass ? 'advanced' : 'unchanged', goalSatisfied: pass,
+          verifierId: 'always-fails', verifierVersion: '1', evidenceRefs, reason: pass ? 'passes' : 'nope' };
+      } },
   };
 
   const taskId = randomUUID();

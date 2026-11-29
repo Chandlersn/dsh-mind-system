@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
@@ -38,8 +39,7 @@ async function fixture(t, { proposal, probes = [], repairPolicy } = {}) {
     scopeRef: authority.scopeRef, workspaceRoot: host.storage, inputs: { inputFile: 'source.json', outputFile: 'output.json' },
     deadlineAt: Date.now() + 60_000 };
   analyzer = new Analyzer({ async invoke({ input }) {
-    const outputRef = input.verification.evidenceRefs.find((ref) => ref.includes('#sha256:'));
-    return JSON.stringify(proposal({ input, outputRef }));
+    return JSON.stringify(proposal({ input }));
   } });
   const scheduler = new RuntimeScheduler({ store, executor, tools: host.tools, probes,
     recipes: [{ ...jsonNormalizeRecipe, ...(repairPolicy ? { repairPolicy } : {}) }],
@@ -51,7 +51,7 @@ async function fixture(t, { proposal, probes = [], repairPolicy } = {}) {
 
 const gather = ({ input }) => ({ kind: 'gather_evidence', probeIds: ['output-hash'],
   diagnosis: { location: 'output', cause: 'environment_changed',
-    evidenceRefs: [input.verification.evidenceRefs.find((ref) => ref.includes('#sha256:'))] },
+    evidenceRefs: [input.evidence[0].ref] },
   requiresHumanReview: false });
 
 test('a registered read-only probe records task evidence and returns the run to analysis', async (t) => {
@@ -133,7 +133,7 @@ test('running the same probe twice is bounded by the task I/O budget', async (t)
   assert.equal(after, before + 1, 'One metered probe observation must charge exactly one logical I/O operation.');
 });
 
-test('a probe result is readable by the next analysis and stays task isolated', async (t) => {
+test('a probe result remains task-local and cannot reopen its frozen case', async (t) => {
   const probe = { probeId: 'output-hash', description: 'Observe output.',
     async run({ io, workspaceRoot }) {
       const raw = io.readFileSync(join(workspaceRoot, 'output.json'), 'utf8');
@@ -145,7 +145,15 @@ test('a probe result is readable by the next analysis and stays task isolated', 
   const second = await env.coordinator.analyze(env.task.taskId, { authority: env.authority });
   assert.equal(second.status, 'proposed');
   const analysis = env.store.getAnalysis(env.task.taskId, second.analysisId);
-  assert.ok(analysis.evidenceRefs.includes(stored.ref), 'A bounded probe reference must reach the next package.');
+  const db = new DatabaseSync(join(env.host.root, 'probe.sqlite'), { readOnly: true });
+  try {
+    const query = db.prepare('SELECT raw_json FROM evidence WHERE task_id = ? AND ref = ?');
+    assert.deepEqual(JSON.parse(query.get(env.task.taskId, stored.ref).raw_json), { sha256: hash('[]') });
+    assert.equal(query.get('foreign-task', stored.ref), undefined);
+  } finally { db.close(); }
+  assert.equal(second.analysisId, env.analysisId);
+  assert.equal(env.store.getRun(env.task.taskId).budgetUsage.analysisCalls, 1);
+  assert.equal(analysis.evidenceRefs.includes(stored.ref), false, 'A later probe must not extend a finished analysis binding.');
   // Evidence reads are bound to the live pending analysis; a finished proposal must not be re-opened.
   assert.throws(() => env.coordinator.readEvidence(env.task.taskId, second.analysisId, stored.ref,
     { authority: env.authority, maxBytes: 2048 }), { code: 'invalid_analysis_state' });

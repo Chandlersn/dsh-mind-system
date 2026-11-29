@@ -1,5 +1,8 @@
 import { isAbsolute } from 'node:path';
 
+export { phase1Objects, phase1MetaRoute, phase1DecisionSchemas, phase1ExceptionSchema } from './phase1-contract.js';
+export { axiomCandidateDigest, issueAxiomTicket, verifyAxiomTicket, createAxiomTicketLedger, rejectEmbeddedAxiomTicket, admitAxiomWrite } from './f11-ticket.js';
+
 export class RuntimeContractError extends Error {
   constructor(code, message) {
     super(message);

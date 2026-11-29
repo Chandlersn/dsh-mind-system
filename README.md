@@ -42,7 +42,7 @@ flowchart LR
     X --> S[运行库<br/>runs/attempts/evidence/checkpoints]
     S -.分组记录与解析器格式不匹配.-> Q[跨任务修复模式候选]
     Q -.设计图·需人工票据.-> V
-    K[外部知识库 SAG-Wiki<br/>正式只读检索]
+    K[外部知识库 SAG-Wiki<br/>来源一：Agent 洞察<br/>来源二：人类收集并输入的文章<br/>正式只读检索]
 ```
 
 上图用虚线表示可选交互及有条件或待接通的路径，旁注说明各路径状态。运行时可打开 **心智管理 → 实时架构** 查看记忆数据流。面板有 14 条连线，其中 13 条显示采集状态或近期活动，另有 1 条灰色实线表示手工登记。
@@ -176,6 +176,10 @@ execution-runtime 的任务入口包括：`runtime_run` 执行宿主原生声明
 动态任务在等待分析时可生成并记录修复提议。原生模板显式开启 `autoRepair` 后，符合配方、权限和复核条件的 `retry_with` 才能重新准入、派发并由原验证器复核。跨任务模式查询返回按签名分组的记录，`taskId` 位于 `repairs[]` 内，而已接入的解析器读取顶层 `taskId`。这条持久记录复用路径目前会拒绝非空分组。独立的修复事件投递通道已接入 valves，可做技术核对。[原生修复入口](packages/dsh-execution-runtime/src/plugin.js)
 
 两条边界值得注意：**未知副作用冻结**（不可逆或效应未知的动作不自动执行，停下核对）；**检查点带环境**（产生时的模板版本、范围、工作区任一项变化就不是合法回滚点）。
+
+**v1.1 阶段 1 的当前范围（2026-11-29）。** 执行异常先冻结并做三问元评估，再决定是否匹配已批准模式或进入分析器；`low_confidence` 在 v1 无触发分支。Jev 四问（`next_action`、`task_risk_level`、`needs_human_review`、`result_in_bounds`）已在 `runtime_run` / `runtime_execute` 接线，出站异常包为六字段、上限 8192 字节。L0 正式道写入新增可选票据门禁：配置 `axiomTicketGate` 后，`memory_dao`（显式 `active` 与省略状态）和面板 `axiom-action:confirm` 对缺票、过期、错版本、错摘要、自报批准和无可信签发端一律拒写；不配置时写入行为不变。[阶段 1 契约](docs/phase1-contract.md) · [融合计划与验收边界](docs/DUAL-LOOP-INTEGRATION-PLAN.md)
+
+这些是隔离测试与源码证据，不等于线上验收：活动宿主的 Jev 设置读写、四问实时结果和 P95 尚未验证；票据门禁是 opt-in，签发来源验证、候选正文绑定和跨进程一次性消费账本仍未做。真实运行效果继续以独立任务结果为准。
 
 异常分析可复用宿主提供的 LLM 驱动；动态任务分析受 `analysis.allowDynamic` 控制。合成包的默认装载配置启用了该选项，并将 `tasks` 初始化为空；实际生成提议还需要可用的宿主模型服务。诊断原因走闭合词汇（`wrong_guess` / `environment_changed` / `wrong_expectation` / `unknown`），不接受自由文本：诊断要能被归类才能指导修复，散文不能。分析结果只是**提议**，不会自行派发任何动作。
 

@@ -181,6 +181,11 @@ const fixtures = {
 	'/api/memory-org/list?zone=functions&v=0': { data: { files: [{ name: 'alpha.md', bytes: fnText.length, mtime: iso(30) }, { name: 'beta.md', bytes: 900, mtime: iso(2000) }] }, loading: false, error: null },
 	'/api/memory-org/list?zone=insights&v=0': { data: { files: [{ name: 'gamma.md', bytes: 500, mtime: iso(120) }] }, loading: false, error: null },
 	'/api/memory-org/list?zone=dao&v=0': { data: { files: [] }, loading: false, error: null },
+	// Agent 洞察面板：collide 列表（服务端解析 root，的一条数组）。
+	'/api/memory-org/insights?v=0': { data: [{ root: 'D:/x/SAG-wiki/collide', available: true, items: [
+		{ name: '测试输入不是生产输入.md', title: '测试输入不是生产输入', bytes: 2560, mtime: iso(10), preview: '夹具与生产输入的差异', text: '夹具与生产输入的差异\n\n这是随列表一次返回的全文，用于同步展开。' },
+		{ name: '存在被当成了运行.md', title: '存在被当成了运行', bytes: 1390, mtime: iso(2000), preview: '存在被当成了运行', text: '存在被当成了运行\n\n第二篇全文。' },
+	] }], loading: false, error: null },
 	'/api/memory-org/list?zone=skills&v=0': { data: { files: [{ name: '分离延迟重启.md', bytes: 700, mtime: iso(60) }] }, loading: false, error: null },
 	// Skill library payload — 5.20.0 storage scan: the host side lists what is
 	// ON DISK (bundle dirs with their file trees); no registry fields, no
@@ -308,6 +313,32 @@ function panelWithState(initialView, fixtureMap, overrides = {}) {
 }
 const textOf = (node) => serialize(node?.props?.children);
 const clickByText = (nodes, text) => nodes.find((node) => node.type === 'button' && textOf(node) === text);
+{
+	const overview = panelWithState({ kind: 'arch' }, fixtures);
+	overview.nodes.find(node => node.type === 'button' && textOf(node).includes('执行运行时'))?.props.onClick();
+	const runtimeView = overview.changes.find(change => change.value?.kind === 'runtime')?.value;
+	ok(Boolean(runtimeView), 'runtime tab navigates to the runtime page');
+	const runtime = panelWithState(runtimeView, fixtures);
+	clickByText(runtime.nodes, 'Jev 设置')?.props.onClick();
+	const settingsView = runtime.changes.find(change => change.value?.kind === 'jev-settings')?.value;
+	ok(Boolean(settingsView), 'runtime settings button navigates to Jev settings');
+	const page = panelWithState(settingsView, { ...fixtures, '/api/execution-runtime/jev-settings?v=0': { data: { revision: 'one', enabled: false, endpoint: '', model: '', hasKey: true } } });
+	for (const state of [{ loading: true }, { error: 'HTTP 404' }, { error: 'HTTP 403' }]) {
+		const pending = panelWithState(settingsView, { ...fixtures, '/api/execution-runtime/jev-settings?v=0': state });
+		ok(['endpoint', 'model', 'apiKey'].every(name => pending.nodes.some(node => node.type === 'input' && node.props.name === name && !node.props.disabled)), 'Jev fields remain editable before configuration loads');
+		ok(clickByText(pending.nodes, '保存设置')?.props.disabled === true, 'saving requires a loaded settings revision');
+	}
+	const secret = page.nodes.find(node => node.props?.name === 'apiKey');
+	ok(secret?.props.type === 'password' && !secret.props.defaultValue && !secret.props.value, 'stored key is never prefilled');
+	const prior = globalThis.fetch;
+	let sent;
+	globalThis.fetch = async (url, options) => { sent = { url, ...options }; return Response.json({ saved: true }); };
+	try {
+		const fields = { enabled: { checked: true }, endpoint: { value: 'https://example.invalid/' }, model: { value: 'fixture' }, apiKey: { value: 'fixture-value' } };
+		await page.nodes.find(node => node.type === 'form').props.onSubmit({ preventDefault() {}, currentTarget: { elements: fields } });
+		ok(sent.url === '/api/execution-runtime/jev-settings' && sent.method === 'POST' && JSON.parse(sent.body).apiKey === 'fixture-value' && fields.apiKey.value === '', 'form submits the entered key in the request body and clears its input');
+	} finally { globalThis.fetch = prior; }
+}
 // --- 候选公理层（2026-11-10 用户要求）----------------------------------------
 // 用户在道层要求：候选筛选标签 + 确认/删除按钮。候选**未生效**，
 // 所以必须与正式道分开呈现，否则分不清哪些已在参与判断。
@@ -382,6 +413,23 @@ const clickByText = (nodes, text) => nodes.find((node) => node.type === 'button'
 	const inboxFixtures = { ...fixtures, '/api/memory-org/inbox?v=0': { data: null, loading: false, error: '收件箱断网' } };
 	const inbox = serialize(FakeReact.createElement(MemoryPanel, { __apiFixtures: inboxFixtures, initialView: { kind: 'inbox' } }));
 	ok(inbox.includes('收件箱断网') && !inbox.includes('暂无问题'), 'inbox errors remain visible instead of claiming an empty inbox');
+	// Agent 洞察页：打开「洞察」后渲染 collide 列表与移除按钮，不把错误当空列表。
+	const insView = serialize(FakeReact.createElement(MemoryPanel, { __apiFixtures: fixtures, initialView: { kind: 'insights' } }));
+	ok(insView.includes('Agent 洞察') && insView.includes('测试输入不是生产输入') && insView.includes('存在被当成了运行'), 'insights pane lists collide notes');
+	ok(insView.includes('移除') && insView.includes('归档到 _deleted/'), 'insights pane shows retire control and archive note');
+	const insErrFixtures = { ...fixtures, '/api/memory-org/insights?v=0': { data: null, loading: false, error: '洞察断网' } };
+	const insErr = serialize(FakeReact.createElement(MemoryPanel, { __apiFixtures: insErrFixtures, initialView: { kind: 'insights' } }));
+	ok(insErr.includes('洞察断网') && !insErr.includes('还没有洞察笔记'), 'insights errors stay visible instead of claiming no notes');
+	// 空列表曾经崩溃：rows 的空分支是单个元素对象，被 `...rows` 展开时抛
+	// "object is not iterable"。用零条 fixture 钉住它必须渲染为空提示。
+	const insEmptyFixtures = { ...fixtures, '/api/memory-org/insights?v=0': { data: [{ root: 'D:/x/collide', available: true, items: [] }], loading: false, error: null } };
+	let insEmpty = null;
+	try {
+		insEmpty = serialize(FakeReact.createElement(MemoryPanel, { __apiFixtures: insEmptyFixtures, initialView: { kind: 'insights' } }));
+	} catch (e) {
+		insEmpty = `THREW: ${e?.message ?? e}`;
+	}
+	ok(insEmpty.includes('还没有洞察笔记') && !insEmpty.includes('THREW'), 'empty insights list renders without crashing');
 }
 
 // Weekly evidence is rendered from the overview payload without inferring a cycle.
@@ -450,11 +498,11 @@ const clickByText = (nodes, text) => nodes.find((node) => node.type === 'button'
 
 // --- architecture and diagnostics -------------------------------------------
 const overview = render({ kind: 'overview' });
-// Nine destinations: architecture, index, six zones and inbox.
+// Ten destinations: architecture, index, six zones, inbox and agent insights.
 // 「道」是 5.29.6 加的（能写不能看等于半个功能）；「架构」是 2026-11-16 加的
 // （用户要求：真实架构 + 数据流 + 闭环，不是插图）。
 // 断言写成"每一项都在"而不是只数个数：数量变了要能说清多了哪一项。
-const NAV_KEYS = ['arch', 'index', 'functions', 'insights', 'dao', 'capabilities', 'skills', 'daily', 'inbox'];
+const NAV_KEYS = ['arch', 'runtime', 'index', 'functions', 'insights', 'dao', 'capabilities', 'skills', 'daily', 'inbox', 'insights-agent'];
 ok(count(overview, 'data-dmo="nav-item"') === NAV_KEYS.length, `rail has ${NAV_KEYS.length} destinations (${count(overview, 'data-dmo="nav-item"')})`);
 ok(overview.includes('功能') && overview.includes('思想') && overview.includes('每日') && overview.includes('索引') && overview.includes('能力') && overview.includes('技能') && overview.includes('道') && overview.includes('架构'), 'rail labels for every zone (including 道 and 架构)');
 ok(overview.includes('data-dmo="arch-canvas"') && !overview.includes('data-dmo="growth-card"'), 'architecture replaces duplicate overview stock cards');
@@ -1079,6 +1127,7 @@ ok(!overview.includes('data-dmo="nav-count-inbox">3<'), 'the badge counts only u
 // 数量与 NAV_KEYS 同源：新增分区时两处一起改，这里仍会提醒。
 ok(count(overview, 'data-dmo="nav-item"') === NAV_KEYS.length, `rail renders ${NAV_KEYS.length} items so the inbox entry exists`);
 ok(overview.includes('收件箱'), 'the rail labels the inbox entry');
+ok(overview.includes('洞察'), 'the rail labels the agent-insights entry');
 
 // --- pure logic -------------------------------------------------------------
 const tables = T.parseIndexTables(indexText);

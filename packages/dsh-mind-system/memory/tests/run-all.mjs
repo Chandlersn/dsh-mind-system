@@ -161,6 +161,7 @@ const suites = [
 	'tests/supersede-safety.test.js',
 	'tests/rename-reference-safety.test.js',
 	'tests/resolve-safety.test.js',
+	'tests/insights-route.test.js',
 	'tests/recall-candidate.test.js',
 	'tests/recall-eligibility.test.js',
 	'tests/recall-sag.test.js',

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createHost } from './helpers/host.js';
 import * as hostEntry from '../src/host-plugin.js';
 import { RuntimeStore } from '../src/store.js';
-import { jsonNormalizeRepairPolicy } from '../recipes/json-repair.js';
+import { scriptedReplacement } from './helpers/phase1-analysis.js';
 
 for (const scenario of ['approved', 'review', 'tool-not-granted', 'default']) {
   test(`native runtime_run handles a persisted retry: ${scenario}`, async (t) => {
@@ -40,18 +40,18 @@ for (const scenario of ['approved', 'review', 'tool-not-granted', 'default']) {
       const { messages } = JSON.parse(init.body);
       assert.equal(messages[0].role, 'system');
       const packet = JSON.parse(messages[1].content);
-      const ref = packet.verification.evidenceRefs.find((r) => r.startsWith(`file:${output}#sha256:`));
+      assert.equal(packet.trigger, 'result_out_of_bounds');
+      const ref = packet.evidence[0].ref;
       const repair = { kind: 'retry_with', requiresHumanReview: scenario === 'review',
         diagnosis: { location: 'output', cause: 'wrong_guess', evidenceRefs: [ref] },
-        candidate: { ...packet.candidate, candidateId: 'replace', toolName: 'runtime_replace_json',
-          preconditionIds: jsonNormalizeRepairPolicy.requiredPreconditionIds,
-          arguments: { path: output, content: packet.candidate.arguments.content, expectedSha256: ref.slice(-64) } } };
+        candidate: responseCandidate };
       return Response.json({ choices: [{ message: { content: JSON.stringify(repair) } }] });
     });
     const task = { taskId: 'native-task', recipeId: 'json-normalize', recipeVersion: '1', goal: 'Normalize records.',
       workspaceRoot: host.storage, scopeRef: 'native-scope', inputs: { inputFile: 'source.json', outputFile: 'output.json' },
       deadlineAt: Date.now() + 60_000, ...(scenario === 'default' ? {} : { autoRepair: true }),
       allowedTools: scenario === 'tool-not-granted' ? ['runtime_write_json'] : ['runtime_write_json', 'runtime_replace_json'] };
+    const responseCandidate = scriptedReplacement(task);
     const fiber = host.ctx.plugin(hostEntry.plugin, { enabled: true, tasks: [task], stateDir: host.root,
       workspaceRoot: host.storage, analysis: { endpoint: 'https://fixture.invalid/', model: 'fixture', apiKey: 'fixture' } });
     await fiber.await();

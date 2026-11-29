@@ -68,7 +68,7 @@ test('an actual wrong artifact invokes analysis once and records a proposal with
     calls++;
     assert.equal(typeof instructions, 'string');
     packet = input;
-    return JSON.stringify(proposal(input.evidenceRefs));
+    return JSON.stringify(proposal(input.evidence.map(item => item.ref)));
   } });
   const result = await runWithAnalysis({ scheduler: env.scheduler, coordinator: env.coordinator, task: env.task,
     options: { authority: env.authority } });
@@ -79,9 +79,10 @@ test('an actual wrong artifact invokes analysis once and records a proposal with
   assert.equal(result.run.budgetUsage.analysisCalls, 1);
   assert.equal(env.host.count('business_write'), 1);
   assert.equal(readFileSync(join(env.host.storage, 'output.json'), 'utf8'), '[]');
-  assert.equal(packet.trigger, 'verification_failed');
-  assert.equal(packet.goal, env.task.goal);
-  assert.ok(Buffer.byteLength(JSON.stringify(packet)) <= 16_384);
+  assert.equal(packet.trigger, 'result_out_of_bounds');
+  assert.equal(packet.observed.status, 'succeeded');
+  assert.equal(JSON.stringify(packet).includes(env.task.goal), false);
+  assert.ok(Buffer.byteLength(JSON.stringify(packet)) <= 8192);
   const stored = env.store.getAnalysis(env.task.taskId, result.analysis.analysisId);
   assert.equal(stored.status, 'proposed');
   assert.equal(stored.result.repair.kind, 'abort');

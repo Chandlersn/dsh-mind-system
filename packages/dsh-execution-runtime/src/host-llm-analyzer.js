@@ -10,6 +10,8 @@
  * `options` is the fallback before the first request.
  */
 
+import { serializePhase1Exception } from './exception-projection.js';
+
 const MAX_RESPONSE_BYTES = 65_536;
 const DEFAULT_MAX_TOKENS = 4_096;
 
@@ -92,9 +94,10 @@ export function makeHostLlmAnalyzer({ llm, agent = null, maxTokens = DEFAULT_MAX
     signal?.throwIfAborted?.();
     const effectiveAgent = callAgent ?? agent;
     const route = routeFromAgent(effectiveAgent);
+    const text = serializePhase1Exception(input);
     const call = await llm.prepareCall({ ...route, maxTokens }, signal, (controls) => controls);
     const messages = [
-      { role: 'user', content: [{ type: 'text', text: JSON.stringify(input) }] },
+      { role: 'user', content: [{ type: 'text', text }] },
     ];
     const stream = call.stream({ ...call.config, messages, system: instructions, signal });
     let raw = '';

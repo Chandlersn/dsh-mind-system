@@ -62,6 +62,25 @@ for (const { name, files } of suites) {
     console.log(`[${name}] no test files — SKIP`);
     continue;
   }
+  // memory patches process-global builtins (fs.promises.readFile via
+  // syncBuiltinESMExports) and fake timers inside its fixtures. node --test
+  // runs files from one invocation concurrently in the same process, so those
+  // fixtures race each other and fail nondeterministically. Run that suite
+  // one file per process, matching dsh-memory-manager/tests/run-all.mjs.
+  const serialFiles = name.startsWith('memory-manager');
+  if (serialFiles) {
+    console.log(`[${name}] node --test ${files.length} files (serial, one process each)`);
+    for (const file of files) {
+      const r = spawnSync(process.execPath, ['--test', file], {
+        cwd: pkgRoot, stdio: 'inherit', env: childEnv,
+      });
+      if (r.status !== 0) {
+        console.error(`[${name}] FAILED (${file}, exit ${r.status})`);
+        failed++;
+      }
+    }
+    continue;
+  }
   console.log(`[${name}] node --test ${files.length} files`);
   const r = spawnSync(process.execPath, ['--test', ...files], {
     cwd: pkgRoot,

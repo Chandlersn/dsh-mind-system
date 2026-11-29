@@ -264,7 +264,7 @@ test('invalid signals cannot poison the active-run registry', async (t) => {
   assert.equal(env.host.count('json_write'), 1);
 });
 
-function counterRecipe(env, { target = 2, unchanged = false } = {}) {
+function counterRecipe(env, { target = 2, unchanged = false, progressKey = () => 'count' } = {}) {
   const filename = join(env.host.storage, 'counter.txt');
   writeFileSync(filename, '0');
   env.host.tools.register({
@@ -280,7 +280,7 @@ function counterRecipe(env, { target = 2, unchanged = false } = {}) {
     prepare() { return { count: 0 }; },
     candidates({ state }) { return [{ candidateId: 'increment', toolName: 'fixture.counter',
       arguments: { count: state.count + 1 }, preconditionIds: ['ready'], postconditionIds: ['counter-value'],
-      progressKey: 'count', effect: 'reversible_write', source: { recipeId: 'counter', version: '1' } }]; },
+      progressKey: progressKey(state.count), effect: 'reversible_write', source: { recipeId: 'counter', version: '1' } }]; },
     preconditions: { ready() { return { verdict: 'allow' }; } },
     verifier: { id: 'counter-file', version: '1', verify({ state, io }) {
       const actual = Number(io.readFileSync(filename, 'utf8'));
@@ -295,6 +295,8 @@ function counterRecipe(env, { target = 2, unchanged = false } = {}) {
 
 for (const [label, options, budget, expectedStatus, writes] of [
   ['multi-step completion', {}, {}, 'completed', 2],
+  ['subgoal switch resets the no-progress counter', { target: 4, unchanged: true,
+    progressKey: count => count < 2 ? 'first' : 'second' }, {}, 'completed', 4],
   ['attempt ceiling', {}, { maxAttempts: 1 }, 'failed', 1],
   ['no progress ceiling', { target: 100, unchanged: true }, {}, 'waiting_analysis', 3],
 ]) {

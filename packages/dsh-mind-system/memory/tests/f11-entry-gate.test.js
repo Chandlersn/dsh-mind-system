@@ -1,0 +1,204 @@
+// Phase 1 F11 acceptance: the three real L0 write entries must refuse an
+// untrusted promotion and leave the official dao/ bytes unchanged.
+//   - memory_dao with explicit status=active
+//   - memory_dao with status omitted (defaults to active)
+//   - panel POST /api/memory-org/axiom-action action=confirm
+// A trusted issuer is configured in the fixture; no ticket is supplied, so
+// every write must be refused with a stable f11 reason and zero side effects.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const VALID_DAO_BODY = [
+	'## 三种形态', '',
+	'- 一种：自证。',
+	'- 两种：外物。', '',
+	'## 依据展开', '',
+	'这几条法共同指向同一件事，因此合起来成为一条道。', '',
+	'## 边界', '',
+	'- 当产出者不在回路之内时，此判据不成立。', '',
+].join('\n');
+const PROPOSITION = '秩序与混乱会互相转化，各自演化出不同的结构';
+const SOURCE_NAMES = ['一', '二', '三', '四', '五'];
+const TRUSTED = 'human-gate';
+
+async function snapshot(root) {
+	const files = new Map();
+	const dirs = [];
+	const walk = async (current) => {
+		for (const entry of (await readdir(current, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+			const full = path.join(current, entry.name);
+			const rel = path.relative(root, full).split(path.sep).join('/');
+			if (entry.isDirectory()) { dirs.push(rel); await walk(full); }
+			else files.set(rel, await readFile(full));
+		}
+	};
+	await walk(root);
+	return { dirs: dirs.sort(), files: [...files.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1) };
+}
+
+async function fixture(t, gateOverrides = {}) {
+	const home = await mkdtemp(path.join(tmpdir(), 'f11-entry-gate-'));
+	const root = path.join(home, 'memory');
+	const skills = path.join(home, 'skills');
+	// Do not touch process.env.DSH_HOME: the combined suite runs test files in
+	// one process, and other fixtures patch global builtins concurrently.
+	await mkdir(path.join(root, 'functions'), { recursive: true });
+	await mkdir(path.join(root, 'insights'), { recursive: true });
+	await mkdir(path.join(root, 'dao', '_candidates'), { recursive: true });
+	await mkdir(skills, { recursive: true });
+	await writeFile(path.join(root, 'MEMORY.md'), '# 隔离测试索引\n', 'utf8');
+	for (const n of SOURCE_NAMES) await writeFile(path.join(root, 'insights', `法${n}.md`), '# 法\n', 'utf8');
+	t.after(async () => {
+		assert.ok(path.basename(home).startsWith('f11-entry-gate-'));
+		await rm(home, { recursive: true, force: true });
+	});
+
+	const tools = new Map();
+	let route;
+	const noop = () => {};
+	const ctx = {
+		tools: { register: (def) => { tools.set(def.name, def); return noop; } },
+		on: () => noop,
+		systemPrompt: { getSectionOrder: () => 2900, section: () => noop },
+		inject(_names, cb) {
+			cb({
+				webServer: { register(r) { if (r.path === '/api/memory-org') route = r.handler; return noop; } },
+				connection: { requestRejection() { return undefined; } },
+				effect: (f) => f(),
+			});
+		},
+	};
+	const mod = await import('../server.js');
+	const config = {
+		memoryRoot: root, skillRoot: skills,
+		dshRoot: process.env.DSH_INSTALL_DIR,
+		// F11 gate: a trusted issuer is configured; use a fixed clock so the
+		// positive-case ticket stays within its TTL across the test.
+		axiomTicketGate: { enabled: true, trustedIssuers: [TRUSTED], now: () => 1_000_000, ...gateOverrides },
+	};
+	const dispose = mod.apply(ctx, config);
+	if (typeof dispose === 'function') t.after(() => dispose());
+	assert.equal(typeof route, 'function', 'the real panel route must be registered');
+	const dao = tools.get('memory_dao');
+	assert.ok(dao?.execute, 'the real memory_dao executor must be registered');
+
+	async function tpost(body) {
+		const bytes = Buffer.from(JSON.stringify(body), 'utf8');
+		const req = { method: 'POST', url: '/api/memory-org/axiom-action', async *[Symbol.asyncIterator]() { yield bytes; } };
+		let status; let payload;
+		const res = { writeHead(code) { status = code; }, end(v) { payload = v; } };
+		await route(req, res);
+		return { status, body: JSON.parse(payload) };
+	}
+	return { home, root, dao, tpost };
+}
+
+const writeArgs = (status) => ({
+	name: '测试道', proposition: PROPOSITION, extractedFrom: SOURCE_NAMES.map((n) => `法${n}`),
+	body: VALID_DAO_BODY, ...(status ? { status } : {}),
+});
+
+async function assertRefused(t, invoke, gateOverrides = {}) {
+	const f = await fixture(t, gateOverrides);
+	const before = await snapshot(f.root);
+	const outcome = await invoke(f).then((v) => ({ ok: true, value: v }), (e) => ({ ok: false, error: e }));
+	const after = await snapshot(f.root);
+	assert.deepEqual(after, before, 'the whole memory root must stay byte-identical');
+	return outcome;
+}
+
+test('F11: memory_dao explicit status=active refuses without a ticket', async (t) => {
+	const outcome = await assertRefused(t, (f) => f.dao.execute(writeArgs('active'), {}));
+	assert.equal(outcome.ok, false, 'an unticketed official write must reject');
+	assert.match(String(outcome.error?.code ?? outcome.error?.reason ?? outcome.error?.message ?? outcome.error), /f11_missing_ticket/);
+});
+
+test('F11: memory_dao with status omitted refuses without a ticket', async (t) => {
+	const outcome = await assertRefused(t, (f) => f.dao.execute(writeArgs(undefined), {}));
+	assert.equal(outcome.ok, false, 'an unticketed default write must reject');
+	assert.match(String(outcome.error?.code ?? outcome.error?.reason ?? outcome.error?.message ?? outcome.error), /f11_missing_ticket/);
+});
+
+// Build a structurally valid ticket for the standard write candidate.
+async function validTicket(overrides = {}) {
+	const { randomUUID } = await import('node:crypto');
+	const { axiomDigest } = await import('../src/f11-gate.js');
+	const digest = axiomDigest({ name: '测试道', proposition: PROPOSITION, extractedFrom: SOURCE_NAMES.map((n) => `法${n}`) });
+	return {
+		ticketId: `axiom-ticket:${randomUUID()}`, issuer: TRUSTED,
+		candidateDigest: digest, baseVersion: 'initial', operation: 'activate',
+		issuedAt: 1_000_000, expiresAt: 1_000_000 + 300_000,
+		...overrides,
+	};
+}
+
+test('F11: an expired ticket is refused at the memory_dao entry', async (t) => {
+	const ticket = await validTicket({ issuedAt: 1, expiresAt: 2 });
+	const outcome = await assertRefused(t, (f) => f.dao.execute({ ...writeArgs('active'), ticket }, {}));
+	assert.equal(outcome.ok, false);
+	assert.match(String(outcome.error?.code ?? outcome.error?.reason ?? outcome.error?.message ?? outcome.error), /f11_expired/);
+});
+
+test('F11: a wrong-version ticket is refused at the memory_dao entry', async (t) => {
+	const ticket = await validTicket({ baseVersion: 'some-other-version' });
+	const outcome = await assertRefused(t, (f) => f.dao.execute({ ...writeArgs('active'), ticket }, {}));
+	assert.equal(outcome.ok, false);
+	assert.match(String(outcome.error?.code ?? outcome.error?.reason ?? outcome.error?.message ?? outcome.error), /f11_version_mismatch/);
+});
+
+test('F11: a self-attested ticket is refused at the memory_dao entry', async (t) => {
+	// principal equals issuer -> the candidate claims to be its own approver.
+	const ticket = await validTicket({ selfAttested: true });
+	const outcome = await assertRefused(t, (f) => f.dao.execute({ ...writeArgs('active'), issuer: TRUSTED, ticket }, {}));
+	assert.equal(outcome.ok, false);
+	assert.match(String(outcome.error?.code ?? outcome.error?.reason ?? outcome.error?.message ?? outcome.error), /f11_self_attested/);
+});
+
+test('F11: no trusted issuer configured refuses even a valid ticket', async (t) => {
+	const ticket = await validTicket();
+	const outcome = await assertRefused(t, (f) => f.dao.execute({ ...writeArgs('active'), ticket }, {}),
+		{ trustedIssuers: [] });
+	assert.equal(outcome.ok, false);
+	assert.match(String(outcome.error?.code ?? outcome.error?.reason ?? outcome.error?.message ?? outcome.error), /f11_untrusted_issuer/);
+});
+
+test('F11: a trusted, version-bound ticket admits once and cannot be replayed', async (t) => {
+	const { randomUUID } = await import('node:crypto');
+	const f = await fixture(t);
+	const sources = SOURCE_NAMES.map((n) => `法${n}`);
+	const { axiomDigest } = await import('../src/f11-gate.js');
+	const digest = axiomDigest({ name: '测试道', proposition: PROPOSITION, extractedFrom: sources });
+	// A structurally valid ticket issued by the configured trusted issuer.
+	const ticket = {
+		ticketId: `axiom-ticket:${randomUUID()}`, issuer: TRUSTED,
+		candidateDigest: digest, baseVersion: 'initial', operation: 'activate',
+		issuedAt: 1_000_000, expiresAt: 1_000_000 + 300_000,
+	};
+	// First write with the trusted ticket succeeds and lands on disk.
+	const first = await f.dao.execute({ ...writeArgs('active'), ticket }, {});
+	assert.equal(first.name, '测试道');
+	assert.match(await readFile(path.join(f.root, 'dao', '测试道.md'), 'utf8'), /秩序与混乱/);
+	// Replaying the same ticket for a different candidate must fail closed.
+	const replay = await f.dao.execute({ ...writeArgs('active'), name: '另一个道', ticket }, {}).then(
+		(v) => ({ ok: true, value: v }), (e) => ({ ok: false, error: e }));
+	assert.equal(replay.ok, false, 'a consumed/mismatched ticket must not authorize a second write');
+	assert.match(String(replay.error?.code ?? replay.error?.reason ?? replay.error?.message ?? replay.error), /f11_|digest_mismatch|ticket_consumed/);
+});
+
+test('F11: panel axiom-action confirm refuses without a ticket', async (t) => {
+	const f = await fixture(t);
+	await writeFile(path.join(f.root, 'dao', '_candidates', '测试道.md'), [
+		'# 候选公理 · 测试道', '', '## 命题', '', PROPOSITION, '',
+		VALID_DAO_BODY, '## 来源法', '',
+		...SOURCE_NAMES.map((n) => `- [法${n}](../insights/法${n}.md)`), '',
+	].join('\n'), 'utf8');
+	const before = await snapshot(f.root);
+	const result = await f.tpost({ action: 'confirm', name: '测试道' });
+	const after = await snapshot(f.root);
+	assert.deepEqual(after, before, 'the whole memory root must stay byte-identical');
+	assert.equal(result.status, 403, 'the F11 gate must reject before the safe-delete guard');
+	assert.match(String(result.body.error), /f11_missing_ticket/, 'the rejection must name the F11 reason, not a generic guard');
+});

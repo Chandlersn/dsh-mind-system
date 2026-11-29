@@ -210,6 +210,17 @@ export class RuntimeStore {
         bytes_read INTEGER NOT NULL DEFAULT 0 CHECK(bytes_read BETWEEN 0 AND 32768),
         created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS meta_cases (
+        case_ref TEXT PRIMARY KEY NOT NULL, task_id TEXT NOT NULL REFERENCES runs(task_id),
+        freeze_id TEXT NOT NULL UNIQUE REFERENCES events(event_id), trigger TEXT NOT NULL,
+        analysis_id TEXT UNIQUE REFERENCES analyses(analysis_id), pattern_json TEXT
+      );
+      CREATE TABLE IF NOT EXISTS meta_checks (
+        check_id TEXT PRIMARY KEY NOT NULL, case_ref TEXT NOT NULL REFERENCES meta_cases(case_ref),
+        ordinal INTEGER NOT NULL CHECK(ordinal IN (0,1)), check_json TEXT NOT NULL,
+        UNIQUE(case_ref, ordinal)
+      );
+      CREATE INDEX IF NOT EXISTS events_freeze_lookup ON events(task_id, kind, sequence);
       CREATE TABLE IF NOT EXISTS repairs (
         ${REPAIRS_COLUMNS}
       );
@@ -320,11 +331,10 @@ export class RuntimeStore {
     }
   }
 
-  #event(taskId, attemptId, kind, payload) {
-    const eventId = randomUUID();
+  #event(taskId, attemptId, kind, payload, eventId = randomUUID(), createdAt = this.#now()) {
     this.#db.prepare(`INSERT INTO events
       (event_id, task_id, attempt_id, kind, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(eventId, taskId, attemptId, kind, JSON.stringify(jsonSnapshot(payload)), this.#now());
+      .run(eventId, taskId, attemptId, kind, JSON.stringify(jsonSnapshot(payload)), createdAt);
     return eventId;
   }
 
@@ -1269,13 +1279,109 @@ export class RuntimeStore {
       LIMIT 1`).get(taskId, toolName, key) !== undefined;
   }
 
-  putEvidence(taskId, label, value, { expectedVersion } = {}) {
+  getMetaFreeze(taskId) {
+    const row = this.#db.prepare(`SELECT event_id, kind, attempt_id, payload_json, created_at FROM events
+      WHERE task_id = ? AND kind IN ('outcome_recorded','run_stopped') ORDER BY sequence DESC LIMIT 1`).get(taskId);
+    return row && { eventId: row.event_id, kind: row.kind, attemptId: row.attempt_id,
+      payload: JSON.parse(row.payload_json), createdAt: row.created_at };
+  }
+
+  recentAttemptProgress(taskId) {
+    return this.#db.prepare(`SELECT status, json_extract(candidate_json,'$.progressKey') AS key,
+      json_extract(verification_json,'$.progress') AS progress FROM attempts WHERE task_id = ?
+      ORDER BY rowid DESC LIMIT 3`).all(taskId);
+  }
+
+  getMetaCase(taskId, freezeId) {
+    const row = this.#db.prepare(`SELECT * FROM meta_cases WHERE task_id = ? AND freeze_id = ?`).get(taskId, freezeId);
+    if (!row) return null;
+    const checks = this.#db.prepare('SELECT check_id, check_json FROM meta_checks WHERE case_ref = ? ORDER BY ordinal')
+      .all(row.case_ref).map(item => ({ checkId: item.check_id, ...JSON.parse(item.check_json) }));
+    return { caseRef: row.case_ref, trigger: row.trigger, checks, analysisId: row.analysis_id,
+      pattern: JSON.parse(row.pattern_json) };
+  }
+
+  reserveMetaReassessment(taskId, meta, { expectedVersion }) {
+    const checkId = randomUUID();
+    return this.#transaction(() => {
+      const row = this.#row(taskId);
+      this.#version(row, expectedVersion);
+      const prior = meta.checks[0];
+      const snapshot = JSON.stringify({ route: 'human_review', reason: 'reassessment_interrupted',
+        answers: { lacksEvidence: null, repeatsFrame: null, changesAcrossFrames: null, requiresHuman: true, reassessed: true }, observation: null });
+      const reserved = this.#db.prepare(`INSERT INTO meta_checks(check_id,case_ref,ordinal,check_json)
+        SELECT ?, c.case_ref, 1, ? FROM meta_cases c JOIN meta_checks k ON k.case_ref=c.case_ref
+        WHERE c.task_id=? AND c.case_ref=? AND k.check_id=? AND k.ordinal=0
+        AND json_extract(k.check_json,'$.route') IN ('downgrade','re_attribution')`)
+        .run(checkId, snapshot, taskId, meta.caseRef, prior.checkId);
+      if (row.status !== 'waiting_analysis' || !reserved.changes) throw error('stale_meta_check', 'The reassessment is unavailable.');
+      this.#db.prepare(`UPDATE runs SET status='waiting_human',reason='reassessment_interrupted',version=version+1,updated_at=? WHERE task_id=?`)
+        .run(this.#now(), taskId);
+      this.#event(taskId, null, 'meta_reassessment_reserved', { caseRef: meta.caseRef, metaCheckId: checkId });
+      return { checkId, version: row.version + 1 };
+    });
+  }
+
+  recordMetaCheck(taskId, { caseRef, freeze, trigger, attempt, check, reservation, expectedVersion }) {
+    return this.#transaction(() => {
+      const row = this.#row(taskId);
+      this.#version(row, expectedVersion);
+      const prior = this.getMetaCase(taskId, freeze.eventId);
+      const reserved = Boolean(reservation && prior?.checks.length === 2 && prior.caseRef === caseRef
+        && prior.checks[1].checkId === reservation.checkId && row.reason === 'reassessment_interrupted');
+      if ((prior ? !reserved : row.status !== 'waiting_analysis') || this.getMetaFreeze(taskId)?.eventId !== freeze.eventId) {
+        throw error('stale_meta_check', 'The case changed.');
+      }
+      if (!prior) {
+        this.#db.prepare('INSERT INTO meta_cases(case_ref,task_id,freeze_id,trigger) VALUES (?,?,?,?)')
+          .run(caseRef, taskId, freeze.eventId, trigger);
+        const eventId = randomUUID();
+        const createdAt = this.#now();
+        this.#event(taskId, attempt.attemptId, 'exception_frozen', { schemaVersion: 1, eventId,
+          taskId, stepRef: attempt.attemptId, attemptId: attempt.attemptId, trigger, createdAt, caseRef,
+          ruleVersions: { meta: '1', recipe: attempt.candidate.source.version },
+          observation: { status: attempt.outcome.status, verification: attempt.verification.status },
+          evidenceRefs: [freeze.eventId] }, eventId, createdAt);
+      }
+      const checkId = reservation?.checkId ?? randomUUID();
+      if (reserved) {
+        this.#db.prepare('UPDATE meta_checks SET check_json=? WHERE check_id=?').run(JSON.stringify(check), checkId);
+      } else {
+        this.#db.prepare('INSERT INTO meta_checks(check_id,case_ref,ordinal,check_json) VALUES (?,?,0,?)')
+          .run(checkId, caseRef, JSON.stringify(check));
+      }
+      this.#event(taskId, attempt.attemptId, 'meta_checked', { caseRef, metaCheckId: checkId, ...check });
+      this.#db.prepare(`UPDATE runs SET version=version+1, updated_at=?,
+        status=?, reason=? WHERE task_id=?`)
+        .run(this.#now(), check.route === 'human_review' ? 'waiting_human' : 'waiting_analysis',
+          check.route === 'human_review' ? 'meta_human_review' : reserved ? (freeze.payload.reason ?? attempt.verification.reason ?? trigger) : row.reason, taskId);
+      return this.getMetaCase(taskId, freeze.eventId);
+    });
+  }
+
+  recordMetaPattern(taskId, meta, decision, { expectedVersion }) {
+    return this.#transaction(() => {
+      this.#version(this.#row(taskId), expectedVersion);
+      if (!this.#db.prepare(`UPDATE meta_cases SET pattern_json=? WHERE case_ref=? AND task_id=?
+        AND pattern_json IS NULL AND analysis_id IS NULL`).run(JSON.stringify(decision), meta.caseRef, taskId).changes) {
+        throw error('stale_meta_check', 'The pattern decision was already claimed.');
+      }
+      this.#event(taskId, null, 'pattern_applied', { ...decision, caseRef: meta.caseRef, metaCheckId: meta.checks.at(-1).checkId });
+      this.#db.prepare('UPDATE runs SET version=version+1, updated_at=? WHERE task_id=?').run(this.#now(), taskId);
+      return this.getRun(taskId);
+    });
+  }
+
+  putEvidence(taskId, label, value, { expectedVersion, caseRef } = {}) {
     requireString(label, 'evidence label');
     const raw = JSON.stringify(storageSnapshot(value));
     const bytes = Buffer.byteLength(raw, 'utf8');
     if (bytes > EVIDENCE_LIMIT) throw error('evidence_too_large', 'Evidence exceeds the 4 MiB JSON limit.');
     const hash = sha256(raw);
-    const ref = `runtime-evidence:${randomUUID()}#sha256:${hash}`;
+    if (caseRef !== undefined && !this.#db.prepare('SELECT 1 FROM meta_cases WHERE task_id=? AND case_ref=?').get(taskId, caseRef)) {
+      throw error('invalid_evidence_refs', 'The evidence case must belong to this task.');
+    }
+    const ref = caseRef ? `evidence:${caseRef}:${hash}` : `runtime-evidence:${randomUUID()}#sha256:${hash}`;
     return this.#transaction(() => {
       const row = this.#row(taskId);
       this.#version(row, expectedVersion);
@@ -1297,7 +1403,7 @@ export class RuntimeStore {
     return analysis;
   }
 
-  reserveAnalysis(taskId, { expectedVersion, analysisId = randomUUID() } = {}) {
+  reserveAnalysis(taskId, { expectedVersion, analysisId = randomUUID(), caseRef, checkId } = {}) {
     requireString(analysisId, 'analysisId');
     return this.#transaction(() => {
       const row = this.#row(taskId);
@@ -1318,7 +1424,11 @@ export class RuntimeStore {
       this.#db.prepare(`UPDATE runs SET status = 'analyzing', reason = NULL,
         analysis_calls_used = analysis_calls_used + 1, version = version + 1, updated_at = ? WHERE task_id = ?`)
         .run(this.#now(), taskId);
-      this.#event(taskId, null, 'analysis_reserved', { analysisId });
+      if (caseRef !== undefined && !this.#db.prepare(`UPDATE meta_cases SET analysis_id=? WHERE case_ref=? AND task_id=?
+        AND pattern_json IS NULL AND analysis_id IS NULL AND EXISTS (SELECT 1 FROM meta_checks
+          WHERE case_ref=? AND check_id=? AND json_extract(check_json,'$.route')='pass')`)
+        .run(analysisId, caseRef, taskId, caseRef, checkId).changes) throw error('stale_meta_check', 'The case cannot reserve analysis.');
+      this.#event(taskId, null, 'analysis_reserved', { analysisId, ...(caseRef === undefined ? {} : { caseRef, metaCheckId: checkId }) });
       return { analysisId, run: this.getRun(taskId) };
     });
   }
@@ -1351,7 +1461,10 @@ export class RuntimeStore {
       const row = this.#row(taskId);
       this.#version(row, expectedVersion);
       const analysis = this.#pendingAnalysis(row, analysisId);
-      if (!JSON.parse(analysis.evidence_refs_json).includes(ref) || !/^runtime-evidence:[0-9a-f-]{36}#sha256:[0-9a-f]{64}$/.test(ref)) {
+      const caseRef = /^evidence:([0-9a-f-]{36}):[0-9a-f]{64}$/.exec(ref)?.[1];
+      const boundCase = caseRef && this.#db.prepare('SELECT 1 FROM meta_cases WHERE task_id=? AND analysis_id=? AND case_ref=?')
+        .get(taskId, analysisId, caseRef);
+      if (!JSON.parse(analysis.evidence_refs_json).includes(ref) || !(boundCase || /^runtime-evidence:[0-9a-f-]{36}#sha256:[0-9a-f]{64}$/.test(ref))) {
         throw error('evidence_not_allowed', 'The reference is not readable analysis evidence.');
       }
       const task = JSON.parse(row.task_json);
@@ -1365,7 +1478,7 @@ export class RuntimeStore {
       const metadata = this.#db.prepare('SELECT label, bytes, sha256 FROM evidence WHERE task_id = ? AND ref = ?').get(taskId, ref);
       if (!metadata) throw error('evidence_not_allowed', 'Evidence must belong to the analysis task.');
       const { raw_json: raw } = this.#db.prepare('SELECT raw_json FROM evidence WHERE task_id = ? AND ref = ?').get(taskId, ref);
-      if (sha256(raw) !== metadata.sha256 || !ref.endsWith(`#sha256:${metadata.sha256}`)
+      if (sha256(raw) !== metadata.sha256 || !ref.endsWith(`:${metadata.sha256}`)
         || Buffer.byteLength(raw, 'utf8') !== metadata.bytes) {
         throw error('evidence_integrity_error', 'Stored evidence failed its SHA-256 integrity check.');
       }

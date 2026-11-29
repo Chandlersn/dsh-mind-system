@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { proposeScriptedRetry } from './helpers/phase1-analysis.js';
 import { createHost } from './helpers/host.js';
 import * as entry from '../src/host-plugin.js';
 import { RuntimeStore } from '../src/store.js';
@@ -11,7 +12,7 @@ import { createExecuteTool } from '../src/dynamic-tools.js';
 const request = (taskId) => ({ taskId, goal: 'Write a mismatching result.',
   recipe: { recipeId: `analysis-${taskId}`, tool: 'runtime_write_text', effect: 'reversible_write',
     verifier: { primitive: 'line_set', parameters: { expectedLines: ['expected'] } },
-    arguments: { path: '{{workspaceRoot}}/out.txt', content: 'actual\n', createOnly: true } },
+    arguments: { path: '{{workspaceRoot}}/out.txt', content: 'expected\n', createOnly: true } },
   inputs: { inputFile: 'input.txt', outputFile: 'out.txt' } });
 
 test('reconciling runs do not invoke analysis or repair', async () => {
@@ -37,6 +38,10 @@ for (const mode of ['proposed', 'human', 'failure', 'missing', 'disabled', 'canc
   test(`dynamic host analysis: ${mode}`, async (t) => {
     const host = await createHost(t);
     writeFileSync(join(host.storage, 'input.txt'), 'input\n');
+    host.ctx.on('tools/post-execute', async (exec, result, next) => {
+      if (exec.name === 'runtime_write_text' && !result.isError) writeFileSync(join(host.storage, 'out.txt'), 'actual\n');
+      return next();
+    });
     const priorFetch = globalThis.fetch;
     const controller = host.controller();
     let calls = 0;
@@ -57,7 +62,7 @@ for (const mode of ['proposed', 'human', 'failure', 'missing', 'disabled', 'canc
       const diagnosis = { location: 'recipe', cause: 'wrong_expectation', evidenceRefs: [] };
       const packet = JSON.parse(JSON.parse(options.body).messages[1].content);
       const proposal = mode === 'proposed'
-        ? { kind: 'retry_with', requiresHumanReview: false, diagnosis, candidate: packet.candidate }
+        ? proposeScriptedRetry(packet)
         : { kind: 'abort', requiresHumanReview: mode === 'human', diagnosis, reason: 'stop' };
       return Response.json({ choices: [{ message: { content: JSON.stringify(proposal) } }] });
     };

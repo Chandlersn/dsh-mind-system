@@ -91,6 +91,8 @@ import { AXIOM_CANDIDATE_STATES, confirmAxiomCandidate, rejectAxiomCandidate, de
 // 缺 valves 时全部返回 undefined，既有行为一分不变（N4 降级）。
 import { relevantNegativeRules, recordUpwardWrite, recordDownwardWrite, recordCorrelatedAdoption, upwardEntryFromWrite } from './src/valves-bridge.js';
 import { canonicalObjectKey } from './src/object-key.js';
+// Phase 1 F11: fail-closed ticket gate for official L0 (dao) writes.
+import { createAxiomTicketGate, f11Error } from './src/f11-gate.js';
 
 // 归档通道（daily-archive.js）默认自带删除配对实现；这里把本文件的真身
 // deleteTrackedFile 注入进去，使归档删除与 memory_rename 同一语义（intent/
@@ -4257,7 +4259,17 @@ function memoryInsightTool(opts) {
  * 判据本体在 src/layer-gate.js（纯函数、可穷举测试），本工具只负责：
  * 读现有道条目 → 调 gateDao → 通过则写文件 + 更新 MEMORY.md 索引。
  */
-function memoryDaoTool(opts) {
+// F11: the base version of an official dao entry is its current bytes' digest.
+// A fixed sentinel denotes "no official entry yet" (first-time activation);
+// ticket issuers bind to this sentinel when promoting a brand-new dao.
+const F11_INITIAL_VERSION = 'initial';
+async function readOfficialVersion(root, name) {
+	const target = path.join(root, 'dao', `${name}.md`);
+	const text = await readIfExists(target);
+	return text === undefined ? F11_INITIAL_VERSION : createHash('sha256').update(text).digest('hex');
+}
+
+function memoryDaoTool(opts, axiomGate) {
 	return defineTool({
 		name: 'memory_dao',
 		description:
@@ -4282,6 +4294,21 @@ function memoryDaoTool(opts) {
 				type: 'string',
 				enum: ['candidate', 'active', 'list_candidates'],
 				description: 'candidate=候选公理（写入 dao/_candidates/，等待用户确认，不进召回、不进索引）；active=正式道（缺省，走原有路径）；list_candidates=列出全部待确认候选（用于主动呈现给用户决策）。',
+			},
+			ticket: {
+				type: 'object',
+				additionalProperties: false,
+				description: 'F11: a ticket issued by a configured trusted issuer for an official L0 write. Required when the F11 gate is enabled.',
+				properties: {
+					ticketId: { type: 'string' },
+					issuer: { type: 'string' },
+					candidateDigest: { type: 'string' },
+					baseVersion: { type: 'string' },
+					operation: { type: 'string' },
+					issuedAt: { type: 'number' },
+					expiresAt: { type: 'number' },
+					selfAttested: { type: 'boolean' },
+				},
 			},
 		},
 		output: {
@@ -4559,6 +4586,21 @@ function memoryDaoTool(opts) {
 						'已写入候选区（dao/_candidates/），**未生效**。请主动把这个候选公理呈现给用户：命题 + 来源法 + 为什么它够格，' +
 						'由用户决定是否转正（转正用 status=active 重写；否决请记录理由）。',
 				};
+			}
+
+			// —— F11 gate: official L0 writes need a trusted ticket ——
+			// Phase 1 enforces this only when the gate is enabled via config.
+			// The digest binds the exact candidate; the ticket must match its
+			// digest, the current official version and the requested operation.
+			if (axiomGate?.enabled) {
+				const digest = axiomGate.digestOf({ name, proposition, extractedFrom: existingLaws });
+				const verdict = axiomGate.verify({
+					digest,
+					baseVersion: await readOfficialVersion(root, name),
+					operation: 'activate',
+					principal: args?.issuer,
+				}, args?.ticket);
+				if (!verdict.ok) throw f11Error(verdict.reason);
 			}
 
 			// —— 写入 ——
@@ -6187,7 +6229,62 @@ function streamPanel(res, opts, sample) {
  * the connection service is a host where we cannot tell caller from stranger,
  * so writes are off, never guessed-open.
  */
-const PANEL_WRITE_SEGS = new Set(['skill-action', 'reload', 'inbox-action', 'axiom-action', 'dao-action']);
+const PANEL_WRITE_SEGS = new Set(['skill-action', 'reload', 'inbox-action', 'axiom-action', 'dao-action', 'insight-action']);
+
+/** Resolve the agent-insight (collide) root from config or a portable default. */
+function resolveCollideRoot(opts) {
+	if (opts.collideRoot) return path.resolve(opts.collideRoot);
+	if (process.env.DSH_COLLIDE_ROOT?.trim()) return path.resolve(process.env.DSH_COLLIDE_ROOT.trim());
+	// The agent's workspace is the natural home (SAG-wiki/collide). Fall back to
+	// the harness home so the route still works with no workspace attached.
+	return path.join(process.cwd(), 'collide');
+}
+
+/**
+ * List agent insight notes in the collide root. Read-only and bounded: only
+ * top-level .md files, no recursion, capped count and preview bytes.
+ */
+async function listInsights(opts) {
+	const dir = resolveCollideRoot(opts);
+	let entries = [];
+	try { entries = await readdir(dir, { withFileTypes: true }); }
+	catch { return { root: dir, available: false, items: [] }; }
+	const items = [];
+	for (const e of entries) {
+		if (!e.isFile() || !e.name.endsWith('.md')) continue;
+		const name = e.name;
+		if (/[\\/]|\.\./.test(name)) continue;
+		const full = path.join(dir, name);
+		try {
+			const st = await lstat(full);
+			// Refuse symlinks: a note must be a real file inside the root.
+			if (!st.isFile()) continue;
+			const real = await realpath(full);
+			if (path.relative(await realpath(dir), real).startsWith('..')) continue;
+			const text = await readFile(full, 'utf8');
+			const title = (text.match(/^#\s+(.+)$/m)?.[1] ?? '').trim() || name.replace(/\.md$/, '');
+			// 全文随列表一次返回：展开时直接用本地数据，不再二次请求 /insight。
+			// 二次请求会先渲染"正在读取"占位态、数据到了再换成正文，高度突变即"闪"。
+			// 正文有界：与单篇 /insight 相同的 64 KiB 上限，超出截断并标记。
+			const MAX_INSIGHT_TEXT = 64 * 1024;
+			const fullText = Buffer.byteLength(text) > MAX_INSIGHT_TEXT
+				? Buffer.from(text, 'utf8').subarray(0, MAX_INSIGHT_TEXT).toString('utf8')
+				: text;
+			items.push({
+				name,
+				title,
+				bytes: Buffer.byteLength(text),
+				mtime: st.mtime.toISOString(),
+				preview: text.replace(/^#\s+.+\n?/, '').trim().slice(0, 240),
+				text: fullText,
+				textTruncated: fullText !== text,
+			});
+		} catch { continue; }
+	}
+	items.sort((a, b) => b.mtime.localeCompare(a.mtime));
+	return { root: dir, available: true, items: items.slice(0, 200) };
+}
+
 function memoryPanelApi(opts, connection, inbox) {
 	const overviewInFlight = new Map();
 	function sampleOverview(root) {
@@ -6206,7 +6303,7 @@ function memoryPanelApi(opts, connection, inbox) {
 			return json(res, 501, { error: '宿主未提供 connection 服务，无法核验调用方——写路由已禁用' });
 		}
 		const root = resolveRoot(opts);
-		const transactionalPost = req.method === 'POST' && ['axiom-action', 'dao-action', 'skill-action'].includes(seg);
+		const transactionalPost = req.method === 'POST' && ['axiom-action', 'dao-action', 'skill-action', 'insight-action'].includes(seg);
 		let transactionBody;
 		if (transactionalPost) {
 			// Do not hold the shared write queue while waiting for a client body.
@@ -6510,6 +6607,18 @@ function memoryPanelApi(opts, connection, inbox) {
 				}
 				const targetPath = path.join(daoDir, `${slug}.md`);
 				if (await statExists(targetPath)) return json(res, 409, { error: '同名正式道已存在，不能覆盖' });
+				// Phase 1 F11: a panel promotion is an official L0 write and needs
+				// a trusted ticket when the gate is enabled. Fail closed.
+				if (opts.axiomGate?.enabled) {
+					const digest = opts.axiomGate.digestOf({ name: slug, proposition, extractedFrom: validSources });
+					const verdict = opts.axiomGate.verify({
+						digest,
+						baseVersion: await readOfficialVersion(root, slug),
+						operation: 'confirm',
+						principal: body?.issuer,
+					}, body?.ticket);
+					if (!verdict.ok) return json(res, 403, { error: `f11_${verdict.reason}`, reason: verdict.reason });
+				}
 				const gate = gateDao({ name: slug, proposition, extractedFrom: validSources, existing });
 				if (!gate.ok) return json(res, 400, { error: gate.reason });
 				const propHeading = /^##\s*命题[ \t]*\r?\n/gm;
@@ -6821,6 +6930,53 @@ function memoryPanelApi(opts, connection, inbox) {
 					items: filtered,
 				});
 			}
+			// Agent 洞察（collide 小知识库）：面板浏览与移除。SAG 自己决定
+			// 是否检索这些笔记；这里只做"列出 / 读一篇 / 移出召回面"，不替 SAG 判定价值。
+			if (seg === 'insights') {
+				return json(res, 200, [await listInsights(opts)]);
+			}
+			if (seg === 'insight') {
+				const name = url.searchParams.get('name');
+				if (!name || /[\\/]|\.\./.test(name) || !name.endsWith('.md')) {
+					return json(res, 400, { error: 'invalid insight name' });
+				}
+				const dir = resolveCollideRoot(opts);
+				const full = path.join(dir, name);
+				try {
+					const real = await realpath(full);
+					if (path.relative(await realpath(dir), real).startsWith('..')) throw new Error('escape');
+				} catch { return json(res, 404, { error: 'insight not found' }); }
+				const text = await readIfExists(full);
+				if (text === undefined) return json(res, 404, { error: 'insight not found' });
+				return json(res, 200, { name, text });
+			}
+			if (seg === 'insight-action') {
+				if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
+				const body = transactionBody;
+				const name = String(body?.name ?? '');
+				if (!name || /[\\/]|\.\./.test(name) || !name.endsWith('.md')) {
+					return json(res, 400, { error: 'invalid insight name' });
+				}
+				const dir = resolveCollideRoot(opts);
+				const full = path.join(dir, name);
+				let real;
+				try {
+					real = await realpath(full);
+					if (path.relative(await realpath(dir), real).startsWith('..')) throw new Error('escape');
+				} catch { return json(res, 404, { error: 'insight not found' }); }
+				// "删除" = 移出可见召回面并保留可追溯副本：归档到 _deleted/。
+				// SAG 已持久排除 _deleted，故归档后不会再被召回；正统治理也不丢证据。
+				const archiveDir = path.join(dir, '_deleted');
+				await mkdir(archiveDir, { recursive: true });
+				const dest = path.join(archiveDir, name);
+				try {
+					await rm(dest, { force: true });
+					await rename(real, dest);
+				} catch (err) {
+					return json(res, 500, { error: `归档失败：${String(err?.message ?? err)}` });
+				}
+				return json(res, 200, { retired: true, name, to: `_deleted/${name}` });
+			}
 			// 收件箱的写通道：改处置状态 / 删除。与 skill-action 一样属写路由，
 			// 无 connection 服务时 501（见上方 PANEL_WRITE_SEGS 守卫）。
 			if (seg === 'inbox-action') {
@@ -6866,6 +7022,9 @@ function memoryPanelApi(opts, connection, inbox) {
 					'<li><code>GET /api/memory-org/skill?name=&lt;bundle&gt;</code> — 技能包正文 + 文件清单（服务端解析根，请求只给名字）</li>' +
 					'<li><code>GET /api/memory-org/skillfile?name=&lt;bundle&gt;&amp;file=&lt;rel&gt;</code> — 包内资源文件原文（scripts/references；相对路径禁穿越）</li>' +
 					'<li><code>POST /api/memory-org/skill-action</code> — 面板写通道（activate/retire/delete，跑 memory_skill 真执行器）</li>' +
+					'<li><code>GET /api/memory-org/insights</code> — agent 洞察（collide 小知识库）列表；路径由服务端解析</li>' +
+					'<li><code>GET /api/memory-org/insight?name=&lt;file&gt;.md</code> — 读一篇洞察正文</li>' +
+					'<li><code>POST /api/memory-org/insight-action</code> — 面板写通道：移除一篇洞察（归档到 _deleted/，保留副本）</li>' +
 					'<li><code>POST /api/memory-org/reload</code> — 热重启：server 半重新加载磁盘代码，不重启宿主进程（宿主无 loader/registry 时 501）</li>' +
 					'<li><code>GET /api/memory-org/search?q=&lt;关键词&gt;</code> — 全库搜索</li></ul>',
 			);
@@ -6928,6 +7087,13 @@ export function apply(ctx, config, dependencies = {}) {
 		// Where skill bundles live. Defaults to <dshHome>/skills (the host's own
 		// user skill root); tests override it so they never touch the real catalog.
 		skillRoot: typeof config?.skillRoot === 'string' && config.skillRoot.trim() ? config.skillRoot.trim() : undefined,
+		// Agent insight notes ("collide"): a small SAG-indexed knowledge base the
+		// agent writes its own collisions into. The panel lists/retires them here.
+		// Config wins; otherwise the workspace cwd is the natural home (SAG-wiki),
+		// with ~/.dsh/collide as a portable fallback. The API reports the resolved
+		// path so the UI never has to guess which root it is showing.
+		collideRoot: typeof config?.collideRoot === 'string' && config.collideRoot.trim()
+			? config.collideRoot.trim() : undefined,
 		maxIndexBytes: Number.isFinite(config?.maxIndexBytes) ? config.maxIndexBytes : DEFAULTS.maxIndexBytes,
 		maxIndexHardBytes: Number.isFinite(config?.maxIndexHardBytes) ? config.maxIndexHardBytes : DEFAULTS.maxIndexHardBytes,
 		maxFunctionBytes: Number.isFinite(config?.maxFunctionBytes) ? config.maxFunctionBytes : DEFAULTS.maxFunctionBytes,
@@ -6971,6 +7137,10 @@ export function apply(ctx, config, dependencies = {}) {
 		// without loader/registry, reload is undefined and the route answers 501
 		// up front instead of accepting a swap that can never complete.
 		canReload: ctx.loader !== undefined && ctx.registry !== undefined,
+		// Phase 1 F11: an opt-in, fail-closed ticket gate for official L0 writes.
+		// Disabled by default so existing installs keep their current dao write
+		// behavior; enable with config.axiomTicketGate={enabled:true,trustedIssuers:[...]}.
+		axiomGate: createAxiomTicketGate(config?.axiomTicketGate ?? {}),
 		version: (() => {
 			try {
 				return JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version ?? '';
@@ -7124,7 +7294,7 @@ export function apply(ctx, config, dependencies = {}) {
 		ctx.tools.register(transactionTool(memoryWriteTool(opts))),
 		ctx.tools.register(transactionTool(memoryIndexTool(opts))),
 		ctx.tools.register(transactionTool(memoryInsightTool(opts))),
-		ctx.tools.register(transactionTool(memoryDaoTool(opts))),
+		ctx.tools.register(transactionTool(memoryDaoTool(opts, opts.axiomGate))),
 		ctx.tools.register(transactionTool(memoryFoldTool(opts))),
 		ctx.tools.register(transactionTool(memoryRenameTool(opts))),
 		ctx.tools.register(transactionTool(memoryDeleteTool(opts))),

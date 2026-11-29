@@ -9,6 +9,7 @@ import { validateAuthoritySnapshot } from './store.js';
 import { recipeIdentity } from './recipe-factory.js';
 import { admitCandidate } from './admission.js';
 import { selectUniqueRuleFallback } from './decision-client.js';
+import { createStepDecisions, validateStepDecisionPolicy } from './step-decisions.js';
 import { RuntimeContractError, failureCode, jsonSnapshot, requireString, validateCandidate, validateTask, validateVerification } from './contracts.js';
 import { createCheckpoint, planRollbackTo, settleRollback } from './rollback.js';
 
@@ -97,6 +98,7 @@ export class RuntimeScheduler {
     this.#validateArguments = validateArguments;
     this.#decisionClient = decisionClient;
     this.#decisionPolicy = decisionPolicy === null ? null : snapshot(decisionPolicy);
+    if (this.#decisionPolicy?.version === 'decision.v1') validateStepDecisionPolicy(this.#decisionPolicy, decisionClient);
     this.#admit = admission;
     this.#now = now;
     this.#monotonicNow = monotonicNow;
@@ -317,6 +319,7 @@ export class RuntimeScheduler {
         this.#store.setState(task.taskId, snapshot(initialState), version());
       }
       let noProgress = 0;
+      let previousProgressKey = null;
       repairHistory = Object.freeze(this.#store.readRepairTrace(task.taskId).map((item) => Object.freeze(item)));
       if (probeIds) {
         const outcome = await runEvidenceProbe({ store: this.#store, probes: this.#probes, task,
@@ -418,8 +421,21 @@ export class RuntimeScheduler {
           } else stop(unavailable ? 'waiting_human' : 'failed', reason);
           break;
         }
+        const stepDecisions = this.#decisionPolicy?.version === 'decision.v1' && repairId === null
+          ? createStepDecisions({ client: this.#decisionClient, policy: this.#decisionPolicy, task, recipe,
+            stepRef: `step:${current().budgetUsage.attempts + 1}`, history: repairHistory, now: this.#monotonicNow,
+            remainingTaskMs: () => Math.min(deadlineMono - this.#monotonicNow(), task.deadlineAt - this.#now()),
+            signal: combinedSignal, charge, observe }) : null;
         let decision;
-        if (repairId !== null) {
+        if (stepDecisions) {
+          decision = await stepDecisions.select(admitted);
+          check();
+          if (decision.stop) { stop(decision.stop, decision.reason); break; }
+          stepDecisions.checkDispatch();
+          if (current().budgetUsage.decisionRequests >= task.budget.maxDecisionRequests) {
+            fail('budget_exceeded', 'The task lacks a result decision request before dispatch.');
+          }
+        } else if (repairId !== null) {
           decision = { selectedCandidateId: admitted[0].candidateId, decisionSource: 'analysis_repair',
             policyVersion: baseRecipe.ruleVersion, analysisId: repairAnalysisId, repairId,
             scores: {}, confidence: null, confidenceSource: 'unavailable' };
@@ -466,7 +482,11 @@ export class RuntimeScheduler {
               if (repeated.verdict !== 'allow') fail('dispatch_admission_denied', 'The selected action no longer satisfies admission.');
               checkNativeBinding();
             },
-            finalDispatchGate: () => { check(); this.#store.assertDispatchAllowed(task.taskId, attemptId, { fence }); } });
+            finalDispatchGate: () => {
+              check();
+              stepDecisions?.checkDispatch();
+              this.#store.assertDispatchAllowed(task.taskId, attemptId, { fence });
+            } });
         } catch (failure) {
           outcome = { status: 'outcome_unknown', error: { code: 'executor_unavailable', message: 'The executor failed without an authoritative outcome.' } };
         }
@@ -484,6 +504,7 @@ export class RuntimeScheduler {
         } else if (outcome.status === 'not_started' || outcome.status === 'failed') {
           verification = failVerification(outcome.error?.code ?? outcome.status);
         } else verification = unknownVerification(outcome.error?.code ?? 'outcome_unknown');
+        const resultDecision = stepDecisions && outcome.status === 'succeeded' ? await stepDecisions.result(verification) : null;
         let nextState;
         if (recipe.advance && outcome.status === 'succeeded' && verification.status === 'pass') {
           try {
@@ -515,6 +536,9 @@ export class RuntimeScheduler {
         // The checkpoint was committed by recordOutcome above, in the same transaction as the settled
         // attempt. Nothing is written here: a second commit would reopen the crash window this closed.
         if (current().status !== 'running') break;
+        if (resultDecision?.status === 'cancelled') { stop('cancelled', 'decision_cancelled'); break; }
+        if (previousProgressKey !== candidate.progressKey) noProgress = 0;
+        previousProgressKey = candidate.progressKey;
         noProgress = verification.progress === 'advanced' ? 0 : noProgress + 1;
         if (noProgress >= 3) { stop('waiting_analysis', 'no_progress'); break; }
       }

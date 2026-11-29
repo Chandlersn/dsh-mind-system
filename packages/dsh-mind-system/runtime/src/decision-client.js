@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { phase1DecisionSchemas } from './phase1-contract.js';
 
 export const SYSTEMONE_PROTOCOL_VERSION = 'systemone-noul-v1';
 
@@ -153,6 +154,103 @@ export function selectUniqueRuleFallback({ candidates, rule, admitted = false })
   };
 }
 
+// The frozen decision.v1 schemas use only these JSON Schema keywords.
+function matchesSchema(schema, value) {
+  if (schema.oneOf) return schema.oneOf.filter(branch => matchesSchema(branch, value)).length === 1;
+  if (schema.enum) return schema.enum.includes(value);
+  if (Object.hasOwn(schema, 'const')) return value === schema.const;
+  switch (schema.type) {
+    case 'object': {
+      if (!record(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) return false;
+      const keys = Object.keys(value);
+      if (keys.length < schema.minProperties || keys.length > schema.maxProperties) return false;
+      if (schema.required?.some(key => !Object.hasOwn(value, key) || !keys.includes(key))) return false;
+      return keys.every(key => {
+        const field = schema.properties && Object.hasOwn(schema.properties, key) ? schema.properties[key] : schema.additionalProperties;
+        return field && (!schema.propertyNames || matchesSchema(schema.propertyNames, key)) && matchesSchema(field, value[key]);
+      });
+    }
+    case 'array':
+      return Array.isArray(value) && !(value.length < schema.minItems || value.length > schema.maxItems)
+        && (!schema.uniqueItems || new Set(value).size === value.length)
+        && Array.from(value).every(item => matchesSchema(schema.items, item));
+    case 'string': {
+      if (typeof value !== 'string') return false;
+      const length = [...value].length;
+      return !(length < schema.minLength || length > schema.maxLength) && (!schema.pattern || new RegExp(schema.pattern, 'u').test(value));
+    }
+    case 'number': return Number.isFinite(value) && value >= schema.minimum;
+    case 'null': return value === null;
+    case 'boolean': return typeof value === 'boolean';
+    default: return false;
+  }
+}
+
+function decisionSchema(input) {
+  if (!record(input) || typeof input.questionId !== 'string' || !Object.hasOwn(phase1DecisionSchemas, input.questionId)) fail('Unknown decision question.');
+  return phase1DecisionSchemas[input.questionId];
+}
+
+function decisionSnapshot(value) {
+  try { return structuredClone(value); } catch { fail('Decision data must be serializable.'); }
+}
+
+function snapshotDecisionInput(input) {
+  const snapshot = decisionSnapshot(input);
+  if (!matchesSchema(decisionSchema(snapshot).input, snapshot)) fail('Invalid decision input.');
+  if (snapshot.questionId === 'next_action') {
+    const { admittedIds, parameterDigests } = snapshot;
+    if (Object.keys(parameterDigests).length !== admittedIds.length || !admittedIds.every(id => Object.hasOwn(parameterDigests, id))) fail('Parameter digests must match admitted IDs.');
+  }
+  return snapshot;
+}
+
+export function validateDecisionOutput(input, output) {
+  const snapshot = decisionSnapshot(output);
+  if (!matchesSchema(decisionSchema(input).output, snapshot) || snapshot.policyVersion !== input.policyVersion) fail('Invalid decision output.');
+  if (input.questionId === 'next_action' && snapshot.status === 'ok' && !input.admittedIds.includes(snapshot.value)) fail('Selected ID is outside the admitted set.');
+  return snapshot;
+}
+
+const propositions = {
+  next_action: 'This admitted action advances the stated subgoal.',
+  result_in_bounds: 'The observed result satisfies the expected criterion.',
+  task_risk_level: 'This level describes the risk of the given effect, feedback and scope.',
+  needs_human_review: 'The proposed action requires human review.',
+};
+
+function decisionRequest(model, input) {
+  const id = input.questionId;
+  const ids = id === 'next_action' ? input.admittedIds : id === 'task_risk_level' ? ['low', 'medium', 'high'] : [id];
+  const candidates = ids.map(candidateId => ({ candidateId }));
+  const questions = Object.fromEntries(ids.map(candidateId => [candidateId, {
+    type: 'noul', instructions: { question: propositions[id], candidate: { candidateId } },
+    criteria: { true: 'The supplied state supports this proposition.', false: 'The supplied state contradicts this proposition.' },
+  }]));
+  return { candidates, payload: { model, state: JSON.stringify(input), questions } };
+}
+
+// Compare decimal scores at the inclusive 0.15 boundary (e.g. 0.70 versus 0.55).
+function hasDecisionMargin(best, next) {
+  if (next < 0.5) return true; // Called only after best reaches 0.70.
+  const decimals = [best, next].map(score => String(score).split('.'));
+  const precision = Math.max(2, ...decimals.map(([, fraction = '']) => fraction.length));
+  const [a, b] = decimals.map(([integer, fraction = '']) => BigInt(integer + fraction.padEnd(precision, '0')));
+  return a - b >= 15n * 10n ** BigInt(precision - 2);
+}
+
+function decisionValue(questionId, scores) {
+  if (questionId === 'needs_human_review' || questionId === 'result_in_bounds') {
+    const score = scores[questionId];
+    if (score >= 0.70 || score <= 0.30) return { status: 'ok', reason: 'selected', value: score >= 0.70 };
+    return { status: 'abstain', reason: 'boolean_ambiguous', value: null };
+  }
+  const [[value, best], runner] = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+  if (best < 0.70) return { status: 'abstain', reason: 'score_below_threshold', value: null };
+  if (runner && !hasDecisionMargin(best, runner[1])) return { status: 'abstain', reason: 'insufficient_margin', value: null };
+  return { status: 'ok', reason: 'selected', value };
+}
+
 export class DecisionClient {
   #config;
   constructor({ provider, endpoint, model, auth, timeoutMs, maxResponseBytes = 1_048_576 }) {
@@ -170,15 +268,19 @@ export class DecisionClient {
   }
 
   async query({ state, candidates, signal } = {}) {
+    const payload = buildSystemoneRequest({ model: this.#config.model, state, candidates });
+    return this.#send(payload, candidates, signal, this.#config.timeoutMs);
+  }
+
+  async #send(payload, candidates, signal, timeoutMs) {
     const config = this.#config;
-    const payload = buildSystemoneRequest({ model: config.model, state, candidates });
     if (signal?.aborted) throw new DecisionError('decision_cancelled', 'Decision request cancelled.');
     const start = performance.now();
     const controller = new AbortController();
     let timedOut = false;
     const cancel = () => controller.abort();
     signal?.addEventListener('abort', cancel, { once: true });
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, config.timeoutMs);
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, Math.ceil(timeoutMs));
     try {
       const headers = { 'content-type': 'application/json', accept: 'application/json' };
       if (config.auth.type === 'bearer') headers.authorization = `Bearer ${config.auth.token}`;
@@ -218,9 +320,38 @@ export class DecisionClient {
     }
   }
 
-  async decide({ policy, ...request }) {
-    // Reject invalid policy before making a billable request.
-    selectDecision({ scores: { validation: 1 } }, policy);
-    return selectDecision(await this.query(request), policy);
+  async decide(input, { signal, deadlineMs = 300 } = {}) {
+    const start = performance.now();
+    if (record(input) && !Object.hasOwn(input, 'questionId') && ['policy', 'state', 'candidates'].some(key => Object.hasOwn(input, key))) {
+      const { policy, ...request } = input;
+      selectDecision({ scores: { validation: 1 } }, policy);
+      return selectDecision(await this.query(request), policy);
+    }
+    const request = snapshotDecisionInput(input);
+    if (!Number.isFinite(deadlineMs)) throw new DecisionError('decision_config_error', 'deadlineMs must be a finite remaining duration.');
+    const until = start + Math.min(deadlineMs, 300, this.#config.timeoutMs);
+    const finish = (decision) => {
+      const end = performance.now();
+      if (signal?.aborted) decision = { status: 'cancelled', reason: 'cancelled', value: null };
+      else if (end >= until) decision = { status: 'timeout', reason: 'deadline', value: null };
+      return validateDecisionOutput(request, { questionId: request.questionId, policyVersion: request.policyVersion,
+        source: 'provider', confidence: null, elapsedMs: end - start, ...decision });
+    };
+    const { payload, candidates } = decisionRequest(this.#config.model, request);
+    const remaining = until - performance.now();
+    if (signal?.aborted || remaining <= 0) return finish();
+    try {
+      const { scores } = await this.#send(payload, candidates, signal, remaining);
+      return finish(decisionValue(request.questionId, scores));
+    } catch (error) {
+      switch (error.code) {
+        case 'decision_timeout': return finish({ status: 'timeout', reason: 'deadline', value: null });
+        case 'decision_cancelled': return finish({ status: 'cancelled', reason: 'cancelled', value: null });
+        case 'decision_protocol_error': return finish({ status: 'invalid', reason: 'protocol_error', value: null });
+        case 'decision_http_error':
+        case 'decision_transport_error': return finish({ status: 'unavailable', reason: 'provider_unavailable', value: null });
+        default: throw error;
+      }
+    }
   }
 }

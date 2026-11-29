@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { proposeScriptedRetry } from './helpers/phase1-analysis.js';
 import { createHost } from './helpers/host.js';
 import * as entry from '../src/host-plugin.js';
 import { RuntimeStore } from '../src/store.js';
@@ -15,7 +16,7 @@ import { RuntimeStore } from '../src/store.js';
 const request = (taskId) => ({ taskId, goal: 'Write a mismatching result.',
   recipe: { recipeId: `analysis-${taskId}`, tool: 'runtime_write_text', effect: 'reversible_write',
     verifier: { primitive: 'line_set', parameters: { expectedLines: ['expected'] } },
-    arguments: { path: '{{workspaceRoot}}/out.txt', content: 'actual\n', createOnly: true } },
+    arguments: { path: '{{workspaceRoot}}/out.txt', content: 'expected\n', createOnly: true } },
   inputs: { inputFile: 'input.txt', outputFile: 'out.txt' } });
 
 function makeStubLlm(state) {
@@ -27,8 +28,7 @@ function makeStubLlm(state) {
         async *stream(options) {
           state.options.push(options);
           const packet = JSON.parse(options.messages[0].content[0].text);
-          const proposal = { kind: 'retry_with', requiresHumanReview: false, diagnosis: {
-            location: 'recipe', cause: 'wrong_expectation', evidenceRefs: [] }, candidate: packet.candidate };
+          const proposal = proposeScriptedRetry(packet);
           yield { text: JSON.stringify({ choices: [{ message: { content: JSON.stringify(proposal) } }] }) };
         },
       };
@@ -39,6 +39,10 @@ function makeStubLlm(state) {
 test('the host LLM service drives dynamic analysis with no explicit endpoint or key', async (t) => {
   const host = await createHost(t);
   writeFileSync(join(host.storage, 'input.txt'), 'input\n');
+  host.ctx.on('tools/post-execute', async (exec, result, next) => {
+    if (exec.name === 'runtime_write_text' && !result.isError) writeFileSync(join(host.storage, 'out.txt'), 'actual\n');
+    return next();
+  });
   const state = { configs: [], options: [] };
   const unprovide = host.ctx.provide('llm', makeStubLlm(state));
   const stateDir = mkdtempSync(join(host.root, 'state-'));
@@ -77,6 +81,10 @@ test('the host LLM service drives dynamic analysis with no explicit endpoint or 
 test('allowDynamic=false keeps dynamic analysis off even when the host LLM is available', async (t) => {
   const host = await createHost(t);
   writeFileSync(join(host.storage, 'input.txt'), 'input\n');
+  host.ctx.on('tools/post-execute', async (exec, result, next) => {
+    if (exec.name === 'runtime_write_text' && !result.isError) writeFileSync(join(host.storage, 'out.txt'), 'actual\n');
+    return next();
+  });
   const state = { configs: [], options: [] };
   const unprovide = host.ctx.provide('llm', makeStubLlm(state));
   const stateDir = mkdtempSync(join(host.root, 'state-'));

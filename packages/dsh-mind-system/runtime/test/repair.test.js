@@ -8,6 +8,7 @@ import { createHost, installed } from './helpers/host.js';
 import { RuntimeStore } from '../src/store.js';
 import { HostExecutor } from '../src/executor.js';
 import { RuntimeScheduler } from '../src/scheduler.js';
+import { scriptedReplacement } from './helpers/phase1-analysis.js';
 import { Analyzer } from '../src/analyzer.js';
 import { AnalysisCoordinator, runWithAnalysis } from '../src/exceptions.js';
 import { jsonNormalizeRecipe } from '../recipes/json-normalize.js';
@@ -45,12 +46,10 @@ async function fixture(t, { alterProposal, brokenRepair = false, budget, omitPol
   const task = { taskId: randomUUID(), recipeId: 'json-normalize', recipeVersion: '1', goal: 'Create normalized sorted records.',
     scopeRef: authority.scopeRef, workspaceRoot: host.storage, inputs: { inputFile: 'source.json', outputFile: 'output.json' },
     deadlineAt: now() + 60_000, ...(budget ? { budget } : {}) };
+  const originalProposal = scriptedReplacement(task);
   analyzer = new Analyzer({ async invoke({ input }) {
-    const path = input.candidate.arguments.path;
-    const outputRef = input.verification.evidenceRefs.find((ref) => ref.startsWith(`file:${path}#sha256:`));
-    const candidate = { ...input.candidate, candidateId: 'replace-owned-json', toolName: 'runtime_replace_json',
-      arguments: { path, content: input.candidate.arguments.content, expectedSha256: outputRef.slice(-64) },
-      preconditionIds: [...jsonNormalizeRepairPolicy.requiredPreconditionIds] };
+    const outputRef = input.evidence[0].ref;
+    const candidate = { ...structuredClone(originalProposal), candidateId: 'replace-owned-json' };
     const repair = { kind: 'retry_with', candidate, diagnosis: { location: 'output', cause: 'wrong_guess', evidenceRefs: [outputRef] },
       requiresHumanReview: false };
     return JSON.stringify(alterProposal ? alterProposal(repair) : repair);
@@ -58,7 +57,16 @@ async function fixture(t, { alterProposal, brokenRepair = false, budget, omitPol
   const scheduler = new RuntimeScheduler({ store, executor, tools: host.tools, now,
     recipes: [{ ...jsonNormalizeRecipe, ...(omitPolicy ? {} : { repairPolicy }) }],
     validateArguments({ tool, arguments: args }) { assertObjectJsonSchema(tool.parameters); return validateJsonSchemaValue(tool.parameters, args); } });
-  const coordinator = new AnalysisCoordinator({ store, analyzer, agent });
+  // This fixture's replacement tool may report success while writing an empty array.
+  // Compare persisted bytes to the scripted replacement independently of that report.
+  const metaObserver = brokenRepair ? ({ attempt, run }) => {
+    const target = originalProposal.arguments.path;
+    const bytes = readFileSync(target);
+    return { taskId: run.task.taskId, attemptId: attempt.attemptId, source: 'fixture_expected_replacement', version: '1',
+      evidenceRef: `file:${target}#sha256:${hash(bytes)}`, frame: 'independent',
+      supportsInterpretation: !bytes.equals(Buffer.from(originalProposal.arguments.content)) };
+  } : null;
+  const coordinator = new AnalysisCoordinator({ store, analyzer, agent, metaObserver });
   const initial = await runWithAnalysis({ scheduler, coordinator, task, options: { authority } });
   return { host, store, executor, task, scheduler, coordinator, authority, analysisId: initial.analysis.analysisId, initial };
 }
