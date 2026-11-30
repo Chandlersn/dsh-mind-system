@@ -30,8 +30,14 @@ try {
       old: "if (action !== 'pass') return", replacement: 'if (false) return',
       test: /not ok \d+ - execution_error with missing stops before pattern resolution and transport/ },
     { name: 'misjudged_bridge_bypasses_human_review', file: 'src/meta-evaluation.js',
-      old: "trace.result === 'blocked' || trace.causal_type_misjudged", replacement: "trace.result === 'blocked'",
+      old: "trace.result === 'blocked' || trace.result === 'construct_first' || trace.causal_type_misjudged",
+      replacement: "trace.result === 'blocked'",
       test: /not ok \d+ - manual and high risk trigger existing pairs; a misjudged direct bridge stops analysis/ },
+    // The decision-stage branch is the only path that reaches a run stopped before dispatch; removing
+    // it silently reopens the gap where the bridge policy never runs on real runs.
+    { name: 'decision_freeze_skips_bridge_review', file: 'src/meta-evaluation.js',
+      old: "return reason.startsWith('decision_') ? 'decision_abstained' : null;", replacement: 'return null;',
+      test: /not ok \d+ - a decision-stage freeze still runs the bridge check and escalates a blocked proposal/ },
     { name: 'array_kind_coercion_allowed', file: 'src/analyzer.js',
       old: "typeof value.kind !== 'string' || ", replacement: '',
       test: /not ok \d+ - array discriminators cannot coerce/ },
