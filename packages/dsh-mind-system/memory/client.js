@@ -394,8 +394,15 @@ window.__ModuleLoader__.load({
 .dmo-pyramid{margin:2px 0 4px}
 .dmo-pyramid-bands{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:8px}
 .dmo-pyramid-band{display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;padding:5px 12px;border-radius:8px;border:1px solid var(--dsw-alias-border-subtle,var(--dsw-alias-bg-layer-2));background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 78%,transparent);font-size:12px;transition:width .18s ease}
-.dmo-pyramid-band.tone-ok{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 55%,transparent)}
-.dmo-pyramid-band.tone-info{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}
+/* Every band needs a VISIBLE outline. The muted tone previously had none of its
+   own, so it fell back to a border colour identical to its fill and the BASE
+   band — the widest one, where most skills live — rendered as no box at all.
+   The base is the layer the reader most needs to see, so it gets the strongest
+   border, and the apex the lightest: outline weight follows the tier the same
+   way width does. */
+.dmo-pyramid-band.tone-ok{border-color:var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary))}
+.dmo-pyramid-band.tone-info{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 65%,transparent)}
+.dmo-pyramid-band.tone-muted{border-color:color-mix(in srgb,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)) 70%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)}
 .dmo-pyramid-name{font-weight:600;color:var(--dsw-alias-label-primary)}
 .dmo-pyramid-count{font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
 .dmo-pyramid-exceptions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
@@ -3820,7 +3827,7 @@ window.__ModuleLoader__.load({
 			},
 			// Pure view logic, exposed so ui-test.mjs can assert the panel's
 			// parsing/folding behaviour without a browser.
-			__internalsForTest: { relTime, plain, parseIndexTables, parseProseSections, splitSections, subTablesOf, resolveHref, defaultOpen, SearchPane, reverseBullets, highlight, tokenizeCode, ZoneList, SkillLibrary, dailyMonthGroups, weekLabelOf, isoWeekOf, DailyMonthList, Architecture, buildArchitecture, InsightsPane },
+			__internalsForTest: { relTime, css, plain, parseIndexTables, parseProseSections, splitSections, subTablesOf, resolveHref, defaultOpen, SearchPane, reverseBullets, highlight, tokenizeCode, ZoneList, SkillLibrary, dailyMonthGroups, weekLabelOf, isoWeekOf, DailyMonthList, Architecture, buildArchitecture, InsightsPane },
 		};
 	},
 });

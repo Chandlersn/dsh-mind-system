@@ -766,6 +766,17 @@ ok(count(skillMem, 'data-dmo="skill-delete"') === 2, 'every crystallized row car
 	ok(widths[0] < widths[1] && widths[1] < widths[2], `the apex is narrowest and the base widest — a pyramid, not an inverted one (${widths.join(' < ')})`);
 
 	ok(skillMem.includes('技能金字塔'), 'the shelf is labelled as the pyramid');
+	// Every band must carry a VISIBLE outline. The muted tone once had no border
+	// colour of its own, so the widest band (the base) rendered with no box while
+	// the other two looked fine — a styling gap no width assertion could catch.
+	// Assert the stylesheet declares a border colour per tone the panel uses.
+	// `css` is the panel's own stylesheet string, exposed for exactly this kind of
+	// asset check: the DOM assertions cannot see a border that was never declared.
+	const stylesheet = String(T.css ?? '');
+	for (const tone of ['ok', 'info', 'muted']) {
+		ok(new RegExp(`dmo-pyramid-band\\.tone-${tone}\\{[^}]*border-color:`).test(stylesheet),
+			`band tone-${tone} declares a border colour (a band with no outline is invisible)`);
+	}
 	// Guardian/circuit are EXCEPTIONS, never bands: a fixture with one must show
 	// it in the exception strip and must not add a fourth band.
 	const withException = { ...fixtures['/api/memory-org/skills?v=0'].data, memory: [
