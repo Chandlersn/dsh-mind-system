@@ -8,6 +8,7 @@
  *
  * @module scripts/verify-combined
  */
+import { createHash } from 'node:crypto';
 import { computeTargets, compare } from './build/plan.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,6 +53,14 @@ if (depFailures.length) {
 	for (const f of depFailures) console.error(`  - ${f}`);
 }
 
+const classified = process.argv.includes('--classify');
+const repairable = !depFailures.length && !diff.extra.length && (diff.missing.length + diff.changed.length > 0);
+if (classified && (repairable || (!total && !depFailures.length))) {
+	const stamp = files.get(manifest.stamp ?? 'build-stamp.json');
+	const targetSha256 = createHash('sha256').update(stamp.bytes).digest('hex');
+	console.log(`DSH_TARGET_SHA256=${targetSha256}`);
+}
+
 if (total === 0 && depFailures.length === 0) {
 	console.log(`verify-combined: ALL PASS（${files.size} 个产物文件与源一致；${DEPENDENCIES.length} 个运行依赖在位且可解析）`);
 	process.exit(0);
@@ -74,4 +83,6 @@ console.error(
 	'\n修法：`npm run build`（陈旧文件确认后加 --prune）。' +
 		'若是有人手改了产物，请改回源包——产物不是源。'
 );
-process.exit(1);
+// The mainline caller can repair only missing or changed managed outputs.
+// Reserve 3 for that case so Node's own exit code 1 cannot authorize a build.
+process.exit(classified ? (repairable ? 3 : 2) : 1);

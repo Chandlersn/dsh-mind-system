@@ -1470,77 +1470,6 @@ window.__ModuleLoader__.load({
 		// overview / lists / search
 		// ---------------------------------------------------------------------
 
-		// Snapshot is per plugin instance and never establishes capture health.
-		// Only render fixed labels and numeric values: the API must not leak IDs,
-		// paths, raw exception messages, or unrecognised labels into this card.
-		function CaptureStatus({ capture }) {
-			const data = capture && typeof capture === 'object' && !Array.isArray(capture) ? capture : null;
-			const count = (key) => Number.isSafeInteger(data?.[key]) && data[key] >= 0 ? data[key] : null;
-			const fmt = (key) => count(key) === null ? '未知' : String(count(key));
-			const enabled = data?.enabled === true ? '已启用' : data?.enabled === false ? '未启用' : '未知';
-			const observed = count('observed');
-			const observations = data?.hasObservations === false && observed === 0
-				? '本实例尚无观测样本，无法判断采集是否正常。'
-				: data?.hasObservations === true && observed !== null && observed > 0
-					? `本实例已观察 ${observed} 条事件，结果仅反映已观察的样本。`
-					: '观测状态未知，无法判断采集是否正常。';
-			const capacity = data?.saturated === true || (count('skippedCapacity') ?? 0) > 0
-				? '观察容量不足或计数已饱和，统计不完整。'
-				: data?.saturated === false && count('skippedCapacity') !== null
-					? null : '观察容量状态未知。';
-			const codes = {
-				MEMORY_STAGE_OUTCOME_UNKNOWN: '暂存结果未知', MEMORY_WRITE_COMMIT_UNKNOWN: '写入结果未知',
-				MEMORY_LEDGER_APPEND_FAILED: '记账结果未知', MEMORY_LEDGER_UNREADABLE: '账本不可读',
-				MEMORY_DELETE_INTENT_PENDING: '存在未完成删除', MEMORY_CAPTURE_LOCK_BUSY: '采集锁占用',
-				MEMORY_CAPTURE_LOCK_TIMEOUT: '采集锁等待超时', MEMORY_CAPTURE_LOCK_UNKNOWN: '采集锁状态未知',
-				MEMORY_CAPTURE_LOCK_RELEASE_UNKNOWN: '采集锁释放结果未知',
-				CAPTURE_MUTEX_UNAVAILABLE: '采集锁不可用', CAPTURE_MUTEX_UNSAFE_PATH: '采集锁路径不安全',
-				CAPTURE_MUTEX_SENTINEL_CLOSE_UNKNOWN: '锁文件关闭结果未知', CAPTURE_MUTEX_OPEN_FAILED: '采集锁打开失败',
-				CAPTURE_MUTEX_ACQUIRE_FAILED: '采集锁获取结果未知', CAPTURE_MUTEX_BUSY: '采集锁占用', CAPTURE_MUTEX_CLOSE_UNKNOWN: '采集锁释放结果未知',
-				CAPTURE_BASELINE_UNVERIFIED: '原记录无法对账', CAPTURE_INTENT_PENDING: '存在未完成采集',
-				CAPTURE_INTENT_UNKNOWN: '采集意图结果未知', CAPTURE_FINALIZE_UNKNOWN: '采集意图清理结果未知',
-				CAPTURE_HISTORY_ENCODING: '原记录编码无法无损保留', CAPTURE_HISTORY_REDACTION: '原记录脱敏会改变历史',
-				CAPTURE_INPUT_REDACTION: '采集内容需要进一步脱敏', CAPTURE_UNSAFE_DAILY: '每日记录路径不安全', OTHER: '其他',
-			};
-			const stages = { source: '来源', select: '筛选', schedule: '调度', lock: '互斥', read: '读取', dedupe: '去重', stage: '暂存', commit: '提交', ledger: '记账', cleanup: '清理', OTHER: '其他' };
-			const bins = (value, labels) => {
-				if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-				if (Object.keys(value).some((key) => !Object.prototype.hasOwnProperty.call(labels, key))) return null;
-				const parts = [];
-				for (const [key, label] of Object.entries(labels)) {
-					const n = value[key];
-					if (!Number.isSafeInteger(n) || n < 0) return null;
-					if (n > 0) parts.push(`${label} ${n}`);
-				}
-				return parts;
-			};
-			const edge = captureEdge(data);
-			const codeDetails = bins(data?.errorCodes, codes);
-			const stageDetails = bins(data?.errorStages, stages);
-			const detail = (items) => items === null ? '未知' : items.length ? items.join(' · ') : '无已记录明细';
-			return h(Card, null,
-				h(CardTitle, null, '每日采集状态'),
-				h('section', { role: 'status', 'aria-label': '每日采集状态', 'aria-live': 'polite', 'data-dmo': 'capture-status' },
-					h('div', null, `采集：${enabled}`),
-					edge.detail !== edge.label ? h('div', { className: 'dmo-meta' }, edge.detail) : null,
-					h('div', { className: 'dmo-meta' }, observations),
-					h('div', null, `尝试 ${fmt('scheduled')} · 确认 ${fmt('confirmed')} · 失败 ${fmt('failed')} · 待处理 ${fmt('pending')}`),
-					h('div', { className: 'dmo-meta' }, `已选择 ${fmt('selected')} · 重复 ${fmt('duplicate')} · 冲突 ${fmt('conflict')}`),
-					h('div', { className: 'dmo-meta' }, `来源跳过 ${fmt('skippedSource')} · 缺少标识跳过 ${fmt('skippedMissingId')} · 统计容量溢出 ${fmt('skippedCapacity')}`),
-					capacity ? h('div', { className: 'dmo-meta' }, capacity) : null,
-					h('div', { className: 'dmo-meta' }, `失败类别：${detail(codeDetails)}；发生阶段：${detail(stageDetails)}`),
-					h('div', { className: 'dmo-meta' }, data?.intentWitness === 'present'
-						? '发现未完成的采集意图，后续采集会停写；需先核查，不能自动删除。'
-						: data?.intentWitness === 'not_seen'
-							? '当前未发现采集意图文件；这不能证明历史上没有未完成操作。'
-							: '采集意图现场状态未知。'),
-					h('div', { className: 'dmo-meta' }, data?.resetOnNewInstance === true
-						? '仅统计当前实例；插件重新加载或实例重建后计数清零，不代表历史记录。'
-						: '统计的实例范围或重载后的状态未知。'),
-				),
-			);
-		}
-
 		/**
 		 * Build the live architecture model from REAL server data only.
 		 *
@@ -1585,7 +1514,34 @@ window.__ModuleLoader__.load({
 			return result('采集结果未知');
 		}
 
-		function buildArchitecture({ counts, usage, capture, env, health, sag, cycleCoverage, runtimeSnapshot, patrolDelivery, edgeStatus, liveFlow }) {
+		function MainlineBuildCard({ snapshot }) {
+			const watch = snapshot?.mainlineSourceWatch;
+			const last = watch?.lastRun;
+			const detail = last?.taskId && snapshot?.lastSourceBuildDetail?.taskId === last.taskId ? snapshot.lastSourceBuildDetail : null;
+			const learning = snapshot?.mainlineBuildLearning;
+			const evidence = learning?.evidence;
+			const threshold = learning?.threshold;
+			const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : '未知';
+			const reason = { already_current: '检查通过，无需修复', repair_verified: '修复后验证通过', repair_failed: '修复失败', repository_busy: '仓库忙' };
+			const status = { completed: '已完成', failed: '失败', reconciling: '待核对' };
+			const phases = { initial_check: '初始检查', repair: '修复', verification: '复验' };
+			return h(Card, null, h('section', { 'data-dmo': 'mainline-build', style: { overflowWrap: 'anywhere' } },
+				h('h3', null, '最近一次自动构建'),
+				last?.taskId ? h(React.Fragment, null,
+					h('p', null, `来源 · 源码变更监视器　处置 · ${status[last.status] ?? last.status ?? '未知'}（${reason[last.reason] ?? last.reason ?? '原因未知'}）`),
+					h('details', { key: last.taskId }, h('summary', null, `任务详情 · ${last.taskId}`),
+						detail ? h('div', null,
+							h('p', null, `触发事件 · ${detail.trigger ?? '未知'}`),
+							detail.selection?.source && h('p', null, `修复策略来源 · ${detail.selection.source}`),
+							h('ul', null, (detail.steps ?? []).map((step, i) => h('li', { key: i }, `${phases[step.phase] ?? step.phase} · 退出码 ${step.exitCode ?? '未知'}`)))) : h('p', null, '任务详情不可用。')))
+					: h('p', null, watch?.lastRun === null ? '尚无自动构建记录。' : '自动构建记录不可用。'),
+				h('h3', null, '当前实现的构建证据'),
+				h('p', null, '实现 SHA-256 · ', h('code', null, learning?.implementationSha256 ?? '未知')),
+				h('p', null, `验证通过的不同目标快照 · ${count(evidence?.successes)}　纳入统计的不同目标快照 · ${count(evidence?.distinctInputs)}`),
+				h('p', null, `候选门槛 · 至少 ${count(threshold?.minRuns)} 个不同目标快照，成功率 ≥ ${Number.isFinite(threshold?.minSuccessRate) ? `${Number((threshold.minSuccessRate * 100).toFixed(2))}%` : '未知'}　${evidence?.thresholdMet === true ? '已达到' : evidence?.thresholdMet === false ? '未达到' : '达标情况未知'}`)));
+		}
+
+		function buildArchitecture({ counts, usage, capture, env, health, sag, cycleCoverage, runtimeSnapshot, patrolDelivery, edgeStatus, liveFlow, inbox }) {
 			const c = counts ?? {};
 			const n = knownCount;
 			// 五个层：真实数量 + 该层在当前体系里的角色。role 是静态说明，
@@ -1637,6 +1593,7 @@ window.__ModuleLoader__.load({
 				loopClosed,
 				graphSummary,
 				liveFlow,
+				inbox,
 				graphEdges: edgeStatus?.status === 'available' && Array.isArray(edgeStatus.edges) ? edgeStatus.edges : null,
 				roots,
 				// Exposure vs. size are different facts and must never share a label:
@@ -1702,9 +1659,21 @@ window.__ModuleLoader__.load({
 			const edge = Object.hasOwn(FLOW_LABELS, key) && flow?.edges && Object.hasOwn(flow.edges, key) ? flow.edges[key] : null;
 			const validTime = (value) => Number.isFinite(value) && Number.isFinite(new Date(value).getTime());
 			const expired = validTime(edge?.expiresAt) && edge.expiresAt <= now;
-			const valid = edge && validTime(edge.at) && validTime(edge.expiresAt) && edge.expiresAt > edge.at;
-			const phase = valid && !expired && ['active', 'finished', 'failed'].includes(edge.phase) ? edge.phase : 'unknown';
+			const valid = edge && validTime(edge.at) && edge.at <= now && validTime(edge.expiresAt) && edge.expiresAt > edge.at;
+			const allowed = Object.hasOwn(MAINTENANCE_LABELS, key) ? ['finished'] : ['active', 'finished', 'failed'];
+			const phase = valid && !expired && allowed.includes(edge.phase) ? edge.phase : 'unknown';
 			return { phase, expired: Boolean(expired), at: validTime(edge?.at) ? edge.at : null, expiresAt: validTime(edge?.expiresAt) ? edge.expiresAt : null };
+		}
+		function r3TicketSummary(inbox) {
+			if (!Array.isArray(inbox?.items) || inbox.total !== inbox.items.length) return 'R3 工单记录不可用';
+			const counts = { open: 0, acknowledged: 0, resolved: 0 };
+			for (const item of inbox.items) {
+				if (!item || typeof item.from !== 'string' || typeof item.code !== 'string') return 'R3 工单记录不完整';
+				if (item.from !== 'memory-manager' || item.code !== 'R3') continue;
+				if (!Object.hasOwn(counts, item.status)) return 'R3 工单状态不完整';
+				counts[item.status]++;
+			}
+			return `记忆管理收件箱 · 全部 R3 工单 · 开放 ${counts.open} · 已认领 ${counts.acknowledged} · 已解决 ${counts.resolved}`;
 		}
 		function Architecture({ model, onZone, live, lastEventAt, flowAt, flowFeed, fallback, refreshLoading, refreshError, refreshKnown }) {
 			const m = model ?? buildArchitecture({});
@@ -1773,7 +1742,19 @@ window.__ModuleLoader__.load({
 			// src / sag / ctx / gate / sig are structure, not destinations.
 		};
 
-		function CycleCoverage({ coverage, patrolDelivery }) {
+		function cycleEvidence(coverage) {
+			const report = coverage?.status === 'available' && coverage.report && typeof coverage.report === 'object' && !Array.isArray(coverage.report) ? coverage.report : null;
+			const missing = report ? [
+				['执行结果', report.micro_execution?.outcome],
+				['跨步骤关联', report.cross_step_correlation],
+			].filter(([, evidence]) => evidence?.status !== 'observed').map(([name]) => name) : [];
+			const verdict = !report ? '闭环未验证（无可读周检报告）' : missing.length
+				? `闭环未验证：缺 ${missing.join('、')} 的可观测证据`
+				: '已观察到执行结果与跨步骤关联；完整闭环仍未验证';
+			return { report, missing, verdict };
+		}
+
+		function CycleCoverage({ coverage, patrolDelivery, evidence }) {
 			const deliveryLabels = {
 				starting: '正在启动', unavailable: '投递服务不可用', unknown: '未知：数据缺失或无法读取',
 				unsupported_report: '报告格式不受支持', no_candidates: '没有待投递的候选',
@@ -1781,8 +1762,12 @@ window.__ModuleLoader__.load({
 			};
 			const deliveryStatus = Object.hasOwn(deliveryLabels, patrolDelivery?.status) ? deliveryLabels[patrolDelivery.status] : deliveryLabels.unknown;
 			const status = coverage?.status;
-			const report = coverage?.report;
+			const { report, verdict } = evidence;
 			const statusLabels = { observed: '已观察到历史证据', unknown: '未知', error: '读取错误', incomplete: '证据不完整' };
+			const reasonLabels = {
+				runtime_snapshot_does_not_establish_outcome: '运行快照只记录当时的状态，还缺少这次执行的结果。',
+				no_shared_cycle_identity_established: '各步骤缺少共同的任务标识，无法确认它们属于同一次工作。',
+			};
 			const rows = [
 				['定时投递', report?.micro_execution?.schedule_delivery],
 				['执行结果', report?.micro_execution?.outcome],
@@ -1792,18 +1777,6 @@ window.__ModuleLoader__.load({
 				['治理决策', report?.governance?.decisions],
 				['跨步骤关联', report?.cross_step_correlation],
 			];
-			// A completed loop needs BOTH a real execution outcome and an observed
-			// cross-step correlation. Weekly-report success (coverage.ok) only means the
-			// patrol ran; it must never be shown as "the loop is verified".
-			const outcomeOK = report?.micro_execution?.outcome?.status === 'observed';
-			const correlationOK = report?.cross_step_correlation?.status === 'observed';
-			const missingLinks = [
-				!outcomeOK ? '执行结果' : null,
-				!correlationOK ? '跨步骤关联' : null,
-			].filter(Boolean);
-			const loopVerdict = !report ? '闭环证据未知（无周检报告）'
-				: outcomeOK && correlationOK ? '已观察到执行结果与跨步骤关联；完整闭环仍未验证'
-				: `闭环未验证：缺 ${missingLinks.join('、')} 的可观测证据`;
 			const message = status === 'unavailable' ? '周检服务不可用，无法读取覆盖报告。'
 				: status === 'missing' ? '最近一次周检没有覆盖报告。'
 				: status === 'available' && report && typeof report === 'object' && !Array.isArray(report) ? null
@@ -1818,14 +1791,14 @@ window.__ModuleLoader__.load({
 					typeof patrolDelivery?.reportId === 'string' ? h('div', { className: 'dmo-measure-x' }, `报告 ID：${patrolDelivery.reportId}`) : null,
 				),
 				h('div', { className: 'dmo-measure-x' }, `周检时间：${typeof coverage?.at === 'string' ? coverage.at : '未知'} · ${coverage?.ok === false ? '周检失败' : coverage?.ok === true ? '周检报告执行成功' : '周检结果未知'}`),
-				h('div', { className: 'dmo-measure-x', 'data-dmo': 'cycle-loop-verdict' }, loopVerdict),
+				h('div', { className: 'dmo-measure-x', 'data-dmo': 'cycle-loop-verdict', 'data-cycle-evidence': 'verdict', tabIndex: -1 }, verdict),
 				h('div', { className: 'dmo-measure-x' }, '各项是历史观测，单项证据不证明同一工作完成闭环。'),
 				message ? h('div', { className: 'dmo-inset' }, message) : rows.map(([name, evidence]) => {
 					const state = typeof evidence?.status === 'string' ? evidence.status : 'unknown';
-					return h('div', { key: name, className: 'dmo-inset', style: { marginTop: 8 } },
+					return h('div', { key: name, className: 'dmo-inset', style: { marginTop: 8 }, 'data-cycle-evidence': name, tabIndex: -1, role: 'group', 'aria-label': name },
 						h('div', { className: 'dmo-measure-l' }, name),
 						h('div', { className: 'dmo-measure-x' }, `状态：${statusLabels[state] ?? state}`),
-						typeof evidence?.reason === 'string' ? h('div', { className: 'dmo-measure-x' }, `原因：${evidence.reason}`) : null,
+						typeof evidence?.reason === 'string' ? h('div', { className: 'dmo-measure-x' }, `原因：${Object.hasOwn(reasonLabels, evidence.reason) ? `${reasonLabels[evidence.reason]}（${evidence.reason}）` : evidence.reason}`) : null,
 						typeof evidence?.scope === 'string' ? h('div', { className: 'dmo-measure-x' }, `范围：${evidence.scope}`) : null,
 						typeof evidence?.observed === 'boolean' ? h('div', { className: 'dmo-measure-x' }, `历史证据已观察：${evidence.observed ? '是' : '否'}`) : null,
 						typeof evidence?.tracked_function_write_observed === 'boolean' ? h('div', { className: 'dmo-measure-x' }, `已观察到受追踪的功能域写入：${evidence.tracked_function_write_observed ? '是' : '否'}`) : null,
@@ -1836,6 +1809,17 @@ window.__ModuleLoader__.load({
 		}
 
 		function renderArchitecture(m, onZone, expanded = false, setExpanded) {
+			const evidence = cycleEvidence(m.cycleCoverage);
+			const evidenceButton = (target, label) => h('button', {
+				key: target, type: 'button', className: 'dmo-btn', 'aria-label': `查看周检证据：${label}`,
+				onClick: (event) => {
+					const row = event.currentTarget.closest('[data-dmo="architecture"]').querySelector(`[data-cycle-evidence="${target}"]`);
+					row?.focus({ preventScroll: true });
+					row?.scrollIntoView({ block: 'center' });
+				},
+			}, label);
+			const pushStatus = m.liveMode ? '推送连接正常' : '推送连接不可用 · 轮询（30s）';
+			const refreshStatus = m.refreshError ? '数据刷新失败' : m.refreshLoading ? '数据刷新中' : !m.refreshKnown ? '数据刷新状态未知' : '';
 			const capture = captureEdge(m.capture);
 			const W = 1120;
 			const H = 812;
@@ -1877,6 +1861,12 @@ window.__ModuleLoader__.load({
 			};
 
 			const label = (key, x, y, text) => h('text', { key, x, y, className: 'dmo-edge-label', textAnchor: 'middle' }, text);
+			const recheckLabel = (key, name, observed) => {
+				const { phase, expired } = flowState(m.liveFlow, key);
+				const status = m.flowFeed !== 'available' || !m.liveFlow ? '活动数据不可用'
+					: phase === 'finished' ? observed : expired ? '观测已过期' : '暂无近期观测';
+				return `${name} · ${status}`;
+			};
 			const layers = Object.fromEntries(m.layers.map((l) => [l.key, l]));
 			const nOf = (k) => layers[k]?.count ?? null;
 			const currentFlows = Object.entries(FLOW_LABELS).flatMap(([key, name]) => {
@@ -1903,12 +1893,15 @@ window.__ModuleLoader__.load({
 
 			return h(
 				'div',
-				{ style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+				{ style: { display: 'flex', flexDirection: 'column', gap: 8 }, 'data-dmo': 'architecture' },
 				h(
 					'div',
 					{ className: 'dmo-page-head' },
 					h('h2', { className: 'dmo-page-title' }, '实时架构'),
-					h('span', { className: 'dmo-page-sub' }, `${displayCount(m.activeLayers)} / ${m.layers.length} 层有内容 · 闭环未验证`),
+					h('span', { className: 'dmo-page-sub' }, `${displayCount(m.activeLayers)} / ${m.layers.length} 层有内容`),
+					h('span', { className: 'dmo-page-sub', 'data-dmo': 'arch-closure' }, evidence.missing.length
+						? ['闭环未验证 · 缺少周检证据 ', ...evidence.missing.map((name) => evidenceButton(name, name))]
+						: evidenceButton('verdict', evidence.verdict)),
 					h(
 						'span',
 						{ className: 'dmo-page-tools' },
@@ -1918,11 +1911,8 @@ window.__ModuleLoader__.load({
 						// claims realtime while polling is lying about its own freshness.
 						h(
 							'span',
-							{ className: `dmo-dot ${m.liveMode ? 'ok' : 'warn'}`, 'data-dmo': 'arch-live-badge' },
-							h('i'),
-							m.liveMode
-								? `推送连接正常${m.lastEventAge !== null ? ` · ${m.lastEventAge}s 前` : ''}`
-								: '推送连接不可用 · 轮询（30s）',
+							{ className: `dmo-dot ${m.refreshError ? 'fail' : !m.liveMode || refreshStatus ? 'warn' : 'ok'}`, 'data-dmo': 'arch-live-badge', title: m.liveMode ? `最近推送：${m.lastEventAge}s 前` : undefined },
+							h('i'), [pushStatus, refreshStatus].filter(Boolean).join(' · '),
 						),
 						// Only shown when the overview channel is healthy but the activity
 						// channel is not: otherwise the push badge already explains it, and
@@ -1930,7 +1920,6 @@ window.__ModuleLoader__.load({
 						m.liveMode && m.flowFeed === 'unavailable'
 							? h('span', { className: 'dmo-dot warn', 'data-dmo': 'arch-flow-feed-badge' }, h('i'), '数据流活动不可用 · 箭线状态未知')
 							: null,
-						h('span', { className: `dmo-dot ${m.refreshError ? 'fail' : m.refreshLoading ? 'warn' : m.refreshKnown ? 'ok' : ''}`, 'data-dmo': 'arch-refresh-badge' }, h('i'), m.refreshError ? '数据刷新失败' : m.refreshLoading ? '数据刷新中' : m.refreshKnown ? '数据刷新成功' : '数据刷新状态未知'),
 						h('span', { className: `dmo-dot ${m.health.fail > 0 ? 'fail' : m.health.warn > 0 ? 'warn' : m.health.fail === null || m.health.warn === null ? '' : 'ok'}` }, h('i'), m.health.fail > 0 ? `FAIL ${m.health.fail}` : m.health.warn > 0 ? `WARN ${m.health.warn}` : m.health.fail === null || m.health.warn === null ? '体检状态未知' : '体检正常'),
 						h('span', { className: `dmo-dot ${m.captureOn === false ? 'warn' : ''}` }, h('i'), m.captureOn === true ? '采集已配置启用' : m.captureOn === false ? '采集未启用' : '采集状态未知'),
 					),
@@ -2013,14 +2002,15 @@ window.__ModuleLoader__.load({
 						]),
 						h('g', { key: 'maintenance', 'data-dmo': 'maintenance-flow', 'aria-label': '读取记忆与处置问题' }, [
 							h('text', { key: 'heading', x: 40, y: 610, className: 'dmo-node-tier' }, '问题处置与复检'),
+							h('text', { x: 300, y: 610, key: 'r3-status', 'data-dmo': 'r3-ticket-status', className: 'dmo-edge-label' }, r3TicketSummary(m.inbox)),
 							h('path', { d: 'M230 654 L300 654', ...flowProps('health-file-read') }),
 							label('health-read', 265, 646, '扫描'),
-							h('path', { d: 'M500 649 L570 649', ...flowProps('issue-posted') }),
+							h('path', { d: 'M430 649 L640 649', ...flowProps('issue-posted') }),
 							label('post', 535, 641, '投递'),
-							h('path', { d: 'M500 673 L570 673', ...flowProps('issue-rechecked') }),
-							label('recheck', 535, 666, '复检写回'),
-							h('path', { d: 'M570 692 L500 692', ...flowProps('issue-recheck-input') }),
-							label('recheck-input', 535, 686, 'R3 工单'),
+							h('path', { d: 'M430 673 L640 673', ...flowProps('issue-rechecked') }),
+							label('recheck', 535, 666, recheckLabel('issue-rechecked', '复检写回', '已写回核销结果')),
+							h('path', { d: 'M640 692 L430 692', ...flowProps('issue-recheck-input') }),
+							label('recheck-input', 535, 686, recheckLabel('issue-recheck-input', 'R3 工单', '已进入复检')),
 							h('path', { d: 'M760 649 L850 649', ...flowProps('issue-read') }),
 							label('read-issue', 805, 641, '按指纹读取'),
 							h('path', { d: 'M850 673 L760 673', ...flowProps('issue-disposition') }),
@@ -2028,8 +2018,8 @@ window.__ModuleLoader__.load({
 							h('path', { d: 'M135 694 L135 727 L965 727 L965 694', ...flowProps('memory-body-read') }),
 							label('read-body', 550, 719, '读取原文'),
 							node('files', { x: 40, y: 628, w: 190, h: 66, name: '记忆文件', role: '会话读取 · 体检扫描' }),
-							node('health', { x: 300, y: 628, w: 200, h: 66, name: '体检与复检', role: '按工单回读 R3 摘要' }),
-							node('inbox', { x: 570, y: 628, w: 190, h: 66, name: '问题收件箱', role: '待办 · 处置结果' }),
+							node('health', { x: 300, y: 628, w: 130, h: 66, name: '体检与复检', role: '按工单回读 R3 摘要' }),
+							node('inbox', { x: 640, y: 628, w: 120, h: 66, name: '问题收件箱', role: '待办 · 处置结果' }),
 							node('maintainer', { x: 850, y: 628, w: 230, h: 66, name: 'Agent / 用户', role: '按任务权限核查和处置' }),
 						]),
 						// Legend sits BELOW every diagram region so it cannot split the
@@ -2086,7 +2076,7 @@ window.__ModuleLoader__.load({
 				// Runtime snapshot card intentionally removed from the architecture page:
 				// a live service snapshot is not a data-loop fact and duplicated a status
 				// that already lives elsewhere. Cycle coverage below carries the loop evidence.
-				h(CycleCoverage, { coverage: m.cycleCoverage, patrolDelivery: m.patrolDelivery }),
+				h(CycleCoverage, { coverage: m.cycleCoverage, patrolDelivery: m.patrolDelivery, evidence }),
 				// Second recall channel: three facts, three rows. They fail independently
 				// (no key / service down / key rejected) and each has its own fix, so a
 				// single "unavailable" line would hide which one is broken.
@@ -2128,7 +2118,7 @@ window.__ModuleLoader__.load({
 			);
 		}
 
-		function Diagnostics({ onInbox, health, timeline, capture, usage, preview, previewQ, setPreviewQ, onOpen, onNavigate, open, onToggle }) {
+		function Diagnostics({ onInbox, health, timeline, onOpen, open, onToggle }) {
 			const problems = Array.isArray(health?.results) ? health.results : [];
 			const problemRow = (p, i) => h('li', { key: i }, `[${p.level}] ${p.rule}: ${p.message}`);
 			return h('details', { className: 'dmo-card', 'data-dmo': 'architecture-diagnostics', open, onToggle: (e) => onToggle(e.currentTarget.open) },
@@ -2140,85 +2130,6 @@ window.__ModuleLoader__.load({
 						h('ul', { className: 'dmo-probs' }, problems.slice(0, 3).map(problemRow)),
 						problems.length > 3 ? h('details', null, h('summary', null, `其余 ${problems.length - 3} 条提示`), h('ul', { className: 'dmo-probs' }, problems.slice(3).map(problemRow))) : null) : null,
 					h('section', { 'data-dmo': 'timeline-card' }, h(CardTitle, null, '最近改动'), timeline.length ? h('div', { className: 'dmo-tl' }, timeline.slice(0, 5).map((t, i) => h('button', { key: i, type: 'button', className: 'dmo-tl-row', onClick: () => onOpen(t.zone, t.name), 'data-dmo': 'timeline-row', title: t.name }, h('span', { className: 'dmo-tl-when' }, relTime(t.mtime)), h('span', { className: 'dmo-zone-tag' }, ZONE_LABEL[t.zone]), h('span', { className: 'dmo-tl-name' }, t.name.replace(/\.md$/, '')), t.summary ? h('span', { className: 'dmo-tl-sum' }, t.summary) : null))) : h('div', { className: 'dmo-meta' }, '还没有记忆文件。')),
-					h('details', { 'data-dmo': 'diagnostic-tools' }, h('summary', null, '排查工具'),
-						health?.reviewNotes?.length ? h('details', { 'data-dmo': 'review-notes' },
-							h('summary', null, `复核线索（${health.reviewNotes.length}）`),
-							h('ul', { className: 'dmo-probs' }, health.reviewNotes.map((n, i) => h('li', { key: i }, `${n.rule} · ${n.message}`)))) : null,
-						h(CaptureStatus, { capture }),
-						h('section', { 'data-dmo': 'usage-diagnostics' }, h(CardTitle, null, '使用信号分层与热点'),
-						h('div', { className: 'dmo-meta' }, '召回是曝光，不证明采纳；正向和纠正是调用方声明，来源未经认证。分层是启发式建议。'),
-						h('div', { className: 'dmo-meta', 'data-dmo': 'usage-layers' }, ['实验', '专项', '通用'].map((layer) => `${layer} ${displayCount(usage?.layers?.[layer])}`).join(' · ')),
-						!Array.isArray(usage?.hotspots) ? h('div', { className: 'dmo-meta' }, '热点状态未知。') : usage.hotspots.length === 0 ? h('div', { className: 'dmo-meta' }, '没有检测到热点。') : h('ul', { className: 'dmo-probs', 'data-dmo': 'usage-hotspots' }, usage.hotspots.map((item, i) => h('li', { key: i }, `${item.href} · ${Number.isFinite(item.flips) ? `翻转 ${item.flips} · ` : ''}纠正声明比例 ${Number.isFinite(item.badRate) ? `${Math.round(item.badRate * 100)}%` : '未知'}`))),
-						h('div', { className: 'dmo-meta' }, '纠正声明比例的分母为读取与纠正声明，不含召回曝光。')),
-						preview ? h(RecallPreviewCard, { res: preview, q: previewQ, setQ: setPreviewQ, onNavigate }) : null)));
-		}
-
-		/** Show ranked index rows and the signals behind their scores. */
-		function RecallPreviewCard({ res, q, setQ, onNavigate }) {
-			const data = res?.data;
-			const rows = data?.rows ?? [];
-			return h(
-				Card,
-				null,
-				h(CardTitle, null, '索引召回预览'),
-				h(
-					'div',
-					{ style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-					h('input', {
-						type: 'search', className: 'dmo-filter', placeholder: '输入查询，预览匹配的索引条目…',
-						value: q, 'data-dmo': 'preview-input',
-						onChange: (e) => setQ(e.target.value),
-					}),
-					q.trim().length < 2
-						? h('div', { className: 'dmo-meta' }, '至少 2 个字。实际注入还取决于会话上下文和预算。')
-						: res?.loading
-							? h('div', { className: 'dmo-empty' }, '跑召回中…')
-							: res?.error
-								? h('div', { className: 'dmo-empty' }, `召回失败：${res.error}`)
-								: h(
-										'div',
-										{ className: 'dmo-rows', 'data-dmo': 'preview-rows' },
-										rows.length
-											? rows.map((r, i) => {
-													const t = resolveHref(r.href, r.zone === 'skill' ? 'skills' : r.zone === 'insight' ? 'insights' : 'functions');
-													// recall rows name zones in the SINGULAR (skill/function/
-													// insight); the label table keys them in plural.
-													const zoneKey = r.zone === 'skill' ? 'skills' : r.zone === 'insight' ? 'insights' : r.zone === 'function' ? 'functions' : r.zone;
-													// A bundle row's leaf is SKILL.md — the reader wants the
-													// DIRECTORY name (the skill's identity), not the leaf.
-													const seg = String(r.href).split('/').filter(Boolean);
-													const leaf = seg[seg.length - 1] ?? '';
-													const label = leaf === 'SKILL.md' ? (seg[seg.length - 2] ?? leaf) : leaf.replace(/\.md$/, '');
-													return h(
-														'div',
-														{ key: i, className: 'dmo-row', 'data-dmo': 'preview-row' },
-														h(
-															'button',
-															{
-																type: 'button', className: 'dmo-row-btn', title: r.href,
-																disabled: !t,
-																onClick: () => t && onNavigate(t),
-															},
-															h(
-																'div',
-																{ className: 'dmo-row-top' },
-																h('span', { className: 'dmo-zone-tag' }, ZONE_LABEL[zoneKey] ?? r.zone),
-																h('span', { className: 'dmo-row-name' }, label),
-																h('span', { className: 'dmo-row-meta' }, `得分 ${r.fusedScore}`),
-															),
-															h('div', { className: 'dmo-row-sum' }, r.summary),
-														),
-														r.reasons?.length
-															? h(
-																	'div',
-																	{ className: 'dmo-chips', style: { padding: '0 8px 8px' } },
-																	r.reasons.map((why, j) => h('span', { key: j, className: 'dmo-chip' }, why)),
-																)
-															: null,
-													);
-												})
-											: h('div', { className: 'dmo-empty' }, data?.message ?? '（无命中）'),
-									),
 				),
 			);
 		}
@@ -3140,14 +3051,6 @@ window.__ModuleLoader__.load({
 			// guard; this one is for the button), `reloadMsg` carries the result.
 			const [reloading, setReloading] = useState(false);
 			const [reloadMsg, setReloadMsg] = useState('');
-			// Debounce the separate index-ranking query.
-			const [previewQ, setPreviewQ] = useState('');
-			const [previewLive, setPreviewLive] = useState('');
-			const preview = useApi(previewLive.length >= 2 ? `${API}/recall-preview?q=${enc(previewLive)}` : null, fixtures);
-			useEffect(() => {
-				const t = setTimeout(() => setPreviewLive(previewQ.trim()), 350);
-				return () => clearTimeout(t);
-			}, [previewQ]);
 			const searchRef = useRef(null);
 			const mainRef = useRef(null);
 			const SSE_BOX = useRef({ lastEventAt: null, flow: null, flowAt: null, flowFeed: null }).current;
@@ -3316,7 +3219,7 @@ window.__ModuleLoader__.load({
 			// The panel API answers with `results` (see runHealthCheck); accept the
 			// older `problems` spelling too so a stale server half cannot blank the
 			// health chips silently.
-			const health = ws ? { initialized: ws.initialized, failCount: ws.failCount, warnCount: ws.warnCount, results: ws.results ?? ws.problems ?? null, reviewNotes: ws.reviewNotes } : null;
+			const health = ws ? { initialized: ws.initialized, failCount: ws.failCount, warnCount: ws.warnCount, results: ws.results ?? ws.problems ?? null } : null;
 			const indexText = indexFile.data?.text ?? '';
 			const tables = parseIndexTables(indexText);
 			const lists = { functions: funcs.data?.files ?? [], insights: insights.data?.files ?? [], dao: daos.data?.files ?? [], capabilities: caps.data?.files ?? [], skills: skills.data?.files ?? [], daily: dailies.data?.files ?? [] };
@@ -3523,15 +3426,15 @@ window.__ModuleLoader__.load({
 				h(Btn, { onClick: () => setView({ kind: 'jev-settings' }), 'data-dmo': 'jev-settings-button' }, 'Jev 设置'));
 			else if (view.kind === 'jev-settings') main = h(JevSettings, { fixtures, onBack: () => setView({ kind: 'runtime' }) });
 			else if (!ws && overview.loading) main = h('div', { className: 'dmo-empty' }, '读取记忆体检…');
-			else if (overview.error) main = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } }, h('div', { className: 'dmo-empty' }, '总览 API 不可用。'), h('div', { className: 'dmo-empty' }, `数据刷新失败。${sseFreshness(SSE_BOX).live ? '推送连接正常。' : '推送连接不可用。'}`), h(CaptureStatus, { capture: null }));
-			else if (!ws) main = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } }, h('div', { className: 'dmo-empty' }, '没有已注册的 workspace。'), h(CaptureStatus, { capture: null }));
-			else if (!health?.initialized) main = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } }, h('div', { className: 'dmo-empty' }, '记忆还没有建立。'), h(CaptureStatus, { capture: ws.capture }));
+			else if (overview.error) main = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } }, h('div', { className: 'dmo-empty' }, '总览 API 不可用。'), h('div', { className: 'dmo-empty' }, `数据刷新失败。${sseFreshness(SSE_BOX).live ? '推送连接正常。' : '推送连接不可用。'}`));
+			else if (!ws) main = h('div', { className: 'dmo-empty' }, '没有已注册的 workspace。');
+			else if (!health?.initialized) main = h('div', { className: 'dmo-empty' }, '记忆还没有建立。');
 			else if (view.kind === 'inbox') main = h(InboxPane, { res: inboxRes, statusFilter: inboxFilter, setStatusFilter: setInboxFilter, onStateChange: () => setTick((n) => n + 1) });
 			else if (view.kind === 'insights') main = h(InsightsPane, { res: agentInsights, busy: insightBusy, onRemove: insightAction, actMsg, openName: insightOpen, onOpen: setInsightOpen, onClose: () => setInsightOpen(null) });
 			// 架构图独用一个 view.kind：它不是"分区列表"，是跨层的结构视图。
 			else if (view.kind === 'arch')
 				main = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } }, h(Architecture, {
-					model: buildArchitecture({ counts, usage: overview.data?.[0]?.usage, capture: overview.data?.[0]?.capture, env: overview.data?.[0]?.env, health, sag: overview.data?.[0]?.sag, cycleCoverage: overview.data?.[0]?.cycleCoverage, runtimeSnapshot: overview.data?.[0]?.runtimeSnapshot, patrolDelivery: overview.data?.[0]?.patrolDelivery, edgeStatus: overview.data?.[0]?.edgeStatus, liveFlow: SSE_BOX.flowAt !== null && Date.now() - SSE_BOX.flowAt < FLOW_FRESH_MS ? SSE_BOX.flow : undefined }),
+					model: buildArchitecture({ counts, inbox: inboxRes.error ? null : inboxRes.data, usage: overview.data?.[0]?.usage, capture: overview.data?.[0]?.capture, env: overview.data?.[0]?.env, health, sag: overview.data?.[0]?.sag, cycleCoverage: overview.data?.[0]?.cycleCoverage, runtimeSnapshot: overview.data?.[0]?.runtimeSnapshot, patrolDelivery: overview.data?.[0]?.patrolDelivery, edgeStatus: overview.data?.[0]?.edgeStatus, liveFlow: SSE_BOX.flowAt !== null && Date.now() - SSE_BOX.flowAt < FLOW_FRESH_MS ? SSE_BOX.flow : undefined }),
 					// Freshness is read here (not stored in a hook) so the badge always
 					// reflects the channel's real state at render time.
 					live: sseFreshness(SSE_BOX).live,
@@ -3545,7 +3448,7 @@ window.__ModuleLoader__.load({
 					// The node passes its resolved TARGET (not a bare key), so a node
 					// without a destination can never navigate anywhere.
 					onZone: (target) => setView(target),
-				}), h(Diagnostics, { onInbox: () => { setInboxFilter('pending'); setView({ kind: 'inbox' }); }, health, timeline, capture: ws.capture, usage: ws.usage, preview, previewQ, setPreviewQ, onOpen: openFile, onNavigate: navigate, open: diagnosticsOpen, onToggle: setDiagnosticsOpen }));
+				}), h(MainlineBuildCard, { snapshot: ws.runtimeSnapshot }), h(Diagnostics, { onInbox: () => { setInboxFilter('pending'); setView({ kind: 'inbox' }); }, health, timeline, onOpen: openFile, open: diagnosticsOpen, onToggle: setDiagnosticsOpen }));
 			else if (view.kind === 'zone' && view.zone === 'skills')
 				main = h(SkillLibrary, {
 					data: skillLib.data, loading: skillLib.loading, error: skillLib.error,
@@ -3802,7 +3705,7 @@ window.__ModuleLoader__.load({
 			},
 			// Pure view logic, exposed so ui-test.mjs can assert the panel's
 			// parsing/folding behaviour without a browser.
-			__internalsForTest: { relTime, plain, parseIndexTables, parseProseSections, splitSections, subTablesOf, resolveHref, defaultOpen, SearchPane, RecallPreviewCard, reverseBullets, highlight, tokenizeCode, ZoneList, SkillLibrary, dailyMonthGroups, weekLabelOf, isoWeekOf, DailyMonthList, Architecture, buildArchitecture, InsightsPane },
+			__internalsForTest: { relTime, plain, parseIndexTables, parseProseSections, splitSections, subTablesOf, resolveHref, defaultOpen, SearchPane, reverseBullets, highlight, tokenizeCode, ZoneList, SkillLibrary, dailyMonthGroups, weekLabelOf, isoWeekOf, DailyMonthList, Architecture, buildArchitecture, InsightsPane },
 		};
 	},
 });

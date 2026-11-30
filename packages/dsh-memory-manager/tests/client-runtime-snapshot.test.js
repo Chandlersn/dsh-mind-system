@@ -41,12 +41,12 @@ function expand(value) {
   if (typeof value.type === 'function') return expand(value.type(value.props));
   return [{ type: value.type, props: value.props }, ...expand(value.props?.children)];
 }
-function render(fixture, event = 'overview') {
+function render(fixture, event = 'overview', inbox = { data: null, loading: false, error: null }) {
   if (event === 'overview') {
     source.emit('overview', { liveFlow: fixture.liveFlow });
     if (fixture.liveFlow) source.emit('flow', { dropped: 0, ...fixture.liveFlow });
   } else if (event) source.emit(event);
-  const tree = expand(React.createElement(Panel, { __apiFixtures: { '/api/memory-org/overview?v=0': { data: [fixture], loading: false, error: null } }, initialView: { kind: 'arch' } }));
+  const tree = expand(React.createElement(Panel, { __apiFixtures: { '/api/memory-org/overview?v=0': { data: [fixture], loading: false, error: null }, '/api/memory-org/inbox?v=0': inbox }, initialView: { kind: 'arch' } }));
   return tree.filter((node) => typeof node === 'object' && node.props);
 }
 function textOf(node) {
@@ -101,13 +101,52 @@ test('architecture keeps a clear unverified loop verdict without repetitive pane
     assert.equal(nodes.some((node) => node.props['data-dmo'] === key), false);
   }
 });
-test('refresh status remains unknown until a response is available', () => {
+test('header gaps navigate to the matching rendered evidence rows', () => {
+  const fixture = baseFixture({}, {}, {});
+  function check(expected, targets = expected) {
+    const nodes = render(fixture);
+    const header = nodes.find((node) => node.props['data-dmo'] === 'arch-closure');
+    const buttons = expand(header.props.children).filter((node) => node.type === 'button');
+    assert.deepEqual(buttons.map(textOf), expected);
+    for (const [i, button] of buttons.entries()) {
+      const calls = [];
+      const row = nodes.find((node) => node.props['data-cycle-evidence'] === targets[i]);
+      assert.equal(row.props.tabIndex, -1);
+      button.props.onClick({ currentTarget: { closest(selector) {
+        assert.equal(selector, '[data-dmo="architecture"]');
+        return { querySelector(selector) {
+          assert.equal(selector, `[data-cycle-evidence="${row.props['data-cycle-evidence']}"]`);
+          return { focus() { calls.push('focus'); }, scrollIntoView() { calls.push('scroll'); } };
+        } };
+      } } });
+      assert.deepEqual(calls, ['focus', 'scroll']);
+    }
+  }
+  fixture.cycleCoverage.report.micro_execution.outcome = { status: 'unknown', reason: 'runtime_snapshot_does_not_establish_outcome' };
+  fixture.cycleCoverage.report.cross_step_correlation = { status: 'unknown', reason: 'no_shared_cycle_identity_established' };
+  const rows = render(fixture);
+  const detail = (name) => textOf(rows.find((node) => node.props['data-cycle-evidence'] === name));
+  assert.match(detail('执行结果'), /还缺少这次执行的结果.*runtime_snapshot_does_not_establish_outcome/);
+  assert.match(detail('跨步骤关联'), /各步骤缺少共同的任务标识.*no_shared_cycle_identity_established/);
+  check(['执行结果', '跨步骤关联']);
+  fixture.cycleCoverage.report.micro_execution.outcome = { status: 'observed' };
+  check(['跨步骤关联']);
+  fixture.cycleCoverage.report.cross_step_correlation = { status: 'observed' };
+  check(['已观察到执行结果与跨步骤关联；完整闭环仍未验证'], ['verdict']);
+  fixture.cycleCoverage.status = 'unavailable';
+  check(['闭环未验证（无可读周检报告）'], ['verdict']);
+});
+
+test('one transport badge preserves push fallback and refresh failures', () => {
   const { Architecture, buildArchitecture } = instance.__internalsForTest;
   const badge = (props) => expand(React.createElement(Architecture, { model: buildArchitecture({}), ...props }))
-    .find((node) => node.props?.['data-dmo'] === 'arch-refresh-badge');
-  assert.match(textOf(badge({})), /数据刷新状态未知/);
+    .find((node) => node.props?.['data-dmo'] === 'arch-live-badge');
+  assert.match(textOf(badge({})), /轮询.*数据刷新状态未知/);
   assert.doesNotMatch(badge({}).props.className, /\bok\b/);
-  assert.match(textOf(badge({ refreshKnown: true })), /数据刷新成功/);
+  const live = { live: true, lastEventAt: Date.now(), refreshKnown: true };
+  assert.equal(textOf(badge(live)), '推送连接正常');
+  assert.match(textOf(badge({ ...live, refreshError: true })), /推送连接正常.*数据刷新失败/);
+  assert.match(badge({ ...live, refreshError: true }).props.className, /\bfail\b/);
   assert.match(textOf(badge({ refreshKnown: true, refreshLoading: true })), /数据刷新中/);
   assert.match(textOf(badge({ refreshKnown: true, refreshError: true })), /数据刷新失败/);
 });
@@ -128,6 +167,36 @@ test('a healthy push channel does not hide a missing activity feed', () => {
   assert.equal(badge({ ...live, flowFeed: 'available', flowAt: Date.now() }), undefined);
   // Without a working push channel the push badge already explains the outage.
   assert.equal(badge({ live: false, lastEventAt: null, flowFeed: 'unavailable' }), undefined);
+});
+
+test('latest automatic build opens its own task and separates current implementation evidence', () => {
+  const digest = 'a'.repeat(64);
+  const taskId = 'mainline-build:watched';
+  const snapshot = {
+    runs: [{ taskId: 'manual-task' }],
+    mainlineSourceWatch: { lastRun: { taskId, status: 'completed', reason: 'repair_verified' } },
+    lastSourceBuildDetail: { taskId, trigger: 'source_change', selection: { source: 'builtin_fallback' }, steps: [{ phase: 'verification', exitCode: 0 }] },
+    mainlineBuildLearning: { implementationSha256: digest, evidence: { distinctInputs: 5, successes: 4, thresholdMet: true }, threshold: { minRuns: 5, minSuccessRate: 0.8 } },
+  };
+  const card = nodeByDmo(baseFixture(snapshot, {}), 'mainline-build');
+  assert.match(textOf(card), /源码变更监视器.*修复后验证通过/);
+  const detail = expand(card.props.children).find((n) => n.type === 'details');
+  assert.equal(detail.props.children[0].type, 'summary');
+  assert.match(textOf(detail.props.children[0]), /mainline-build:watched/);
+  assert.match(textOf(detail), /source_change.*builtin_fallback.*复验 · 退出码 0/);
+  assert.doesNotMatch(textOf(detail), /manual-task|当前实现/);
+  assert.ok(textOf(card).includes(digest));
+  assert.match(textOf(card), /验证通过的不同目标快照 · 4.*纳入统计的不同目标快照 · 5.*至少 5.*80%.*已达到/);
+  snapshot.lastSourceBuildDetail.taskId = 'other-task';
+  assert.match(textOf(nodeByDmo(baseFixture(snapshot, {}), 'mainline-build')), /任务详情不可用/);
+  assert.doesNotMatch(textOf(nodeByDmo(baseFixture(snapshot, {}), 'mainline-build')), /builtin_fallback|other-task/);
+});
+
+test('missing build evidence stays unknown while a measured zero is displayed', () => {
+  const renderBuild = (data) => textOf(nodeByDmo(baseFixture(data, {}), 'mainline-build'));
+  assert.match(renderBuild({}), /自动构建记录不可用.*不同目标快照 · 未知.*达标情况未知/);
+  const zero = { mainlineSourceWatch: { lastRun: null }, mainlineBuildLearning: { evidence: { distinctInputs: 0, successes: 0, thresholdMet: false } } };
+  assert.match(renderBuild(zero), /尚无自动构建记录.*验证通过的不同目标快照 · 0.*未达到/);
 });
 
 test('interactive architecture nodes support keyboard activation', () => {
@@ -289,9 +358,9 @@ test('successive finished observations remount the edge for a new pulse', () => 
   const now = Date.now();
   const fixture = baseFixture({}, {}, {});
   const snapshot = (at) => ({ dropped: 0, edges: { e11: { phase: 'finished', at, expiresAt: now + 10000 } } });
-  source.emit('flow', snapshot(now));
+  source.emit('flow', snapshot(now - 1));
   const first = render(fixture, null).find(n => n.props['data-dmo'] === 'flow-edge-e11');
-  source.emit('flow', snapshot(now + 1));
+  source.emit('flow', snapshot(now));
   const second = render(fixture, null).find(n => n.props['data-dmo'] === 'flow-edge-e11');
   assert.match(first.props.className, /flow-finished/);
   assert.match(second.props.className, /flow-finished/);
@@ -331,6 +400,31 @@ test('expiry schedules a local redraw and cleans up without an incoming event', 
   } finally {
     effects = null; globalThis.setTimeout = originalTimeout; globalThis.clearTimeout = originalClear;
   }
+});
+
+test('R3 edge captions follow exact maintenance events independently of ticket state', () => {
+  const now = Date.now();
+  const entered = { phase: 'finished', at: now - 20, expiresAt: now + 30000 };
+  const row = { from: 'memory-manager', code: 'R3', status: 'resolved', note: 'SHA-256' };
+  const items = [row, { ...row, status: 'open' }, { ...row, status: 'acknowledged' }, { ...row, from: 'other' }, { ...row, code: 'R30' }];
+  const labels = (edges, event = 'overview', inbox = { data: { total: items.length, items } }) => {
+    const fixture = { ...baseFixture({}, {}), liveFlow: { edges } };
+    const nodes = render(fixture, event, inbox);
+    return nodes.filter((node) => node.type === 'text').map(textOf).join('\n');
+  };
+  const input = labels({ 'issue-recheck-input': entered });
+  assert.match(input, /全部 R3 工单 · 开放 1 · 已认领 1 · 已解决 1/);
+  assert.match(input, /R3 工单 · 已进入复检/);
+  assert.match(input, /复检写回 · 暂无近期观测/);
+  const writeback = labels({ 'issue-rechecked': entered });
+  assert.match(writeback, /复检写回 · 已写回核销结果/);
+  assert.match(writeback, /R3 工单 · 暂无近期观测/);
+  assert.match(labels({ 'issue-rechecked': { ...entered, expiresAt: now - 1 } }), /复检写回 · 观测已过期/);
+  assert.match(labels({ 'issue-rechecked': { ...entered, at: now + 10000 } }), /复检写回 · 暂无近期观测/);
+  assert.match(labels({}, 'error'), /R3 工单 · 活动数据不可用/);
+  assert.match(labels({}, 'overview', { data: { total: 10, items } }), /R3 工单记录不可用/);
+  assert.match(labels({}, 'overview', { error: 'HTTP 500', data: { total: items.length, items } }), /R3 工单记录不可用/);
+  assert.match(labels({}, 'overview', { data: { total: 0, items: [] } }), /全部 R3 工单 · 开放 0 · 已认领 0 · 已解决 0/);
 });
 
 test('disconnected or stale stream cannot reuse an active HTTP snapshot', () => {

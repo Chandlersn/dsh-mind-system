@@ -92,6 +92,9 @@ export function createExecuteTool({ store, schedulerFor, toolEffects, mount, reg
     async execute(args, exec) {
       if (!exec?.agent) fail('authority_unavailable', 'A runtime task needs the calling agent.');
       requireString(args?.goal, 'goal');
+      if (typeof args.taskId === 'string' && args.taskId.startsWith('mainline-build:')) {
+        fail('reserved_task_id', 'Mainline build run IDs are assigned by the host.');
+      }
       const provenance = validateTaskProvenance(args);
       const deadlineMs = Number.isSafeInteger(args?.deadlineMs) && args.deadlineMs > 0
         ? Math.min(args.deadlineMs, 3_600_000) : 60_000;

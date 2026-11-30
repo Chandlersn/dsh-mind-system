@@ -5,6 +5,7 @@ import { HostExecutor } from './executor.js';
 import { RuntimeScheduler } from './scheduler.js';
 import { AnalysisCoordinator, analyzeWithReassessment, summarizeAnalysis } from './exceptions.js';
 import { isDeepStrictEqual } from 'node:util';
+import { mainlineBuildReceipt } from './mainline-build.js';
 import { readAcceptancePredicate } from './acceptance-predicate-reader.js';
 
 const fail = (code, message) => { throw new RuntimeContractError(code, message); };
@@ -21,7 +22,8 @@ const describe = (error) => (error instanceof Error ? error.message : String(err
  */
 export function createExecutionRuntimePlugin({ store, recipes, tasks, validateArguments, probes = [], owner,
   decisionClient = null, decisionPolicy = null, resolvePattern = null, analyzer = null,
-  analysisMaxBytes = 16_384, bridgePolicy, recordBridgeCheck, getRegistrationSnapshot = null, getOperationalStatus = null }) {
+  analysisMaxBytes = 16_384, bridgePolicy, recordBridgeCheck, getRegistrationSnapshot = null, getOperationalStatus = null,
+  getMainlineBuildLearning = null }) {
   if (!store || !Array.isArray(recipes) || !tasks || typeof tasks !== 'object'
     || typeof validateArguments !== 'function') {
     fail('invalid_runtime_plugin', 'A store, registered recipes, native tasks and argument validation are required.');
@@ -73,7 +75,8 @@ export function createExecutionRuntimePlugin({ store, recipes, tasks, validateAr
       + 'its persisted status, reason, budget usage and recipe binding coverage. Origins are caller declarations; '
       + 'the current producer state does not independently prove the goal. Store identity is a hash of the SQLite-reported '
       + 'main database path, not a file identity; aliases or replacement files may affect comparisons. '
-      + 'Read-only; it never starts or resumes work.',
+      + 'When mainline build is configured, mainlineBuildLearning reports distinct targets and proposal eligibility. '
+      + 'A named build run includes its recorded repair selection. This is a read-only query.',
     parameters: {
       type: 'object',
       properties: { taskId: { type: 'string', description: 'Optional task id to inspect.' } },
@@ -92,9 +95,11 @@ export function createExecutionRuntimePlugin({ store, recipes, tasks, validateAr
         try { storeIdentity = RuntimeStore.prototype.getStoreIdentity.call(store); }
         catch { storeIdentity = { status: 'unavailable', reason: 'sqlite_identity_read_failed' }; }
       }
-      if (args?.taskId === undefined) return { templates: registered, tasks: Object.keys(tasks).sort(), ...runtime, storeIdentity };
+      if (args?.taskId === undefined) return { templates: registered, tasks: Object.keys(tasks).sort(), ...runtime, storeIdentity,
+        ...(getMainlineBuildLearning ? { mainlineBuildLearning: getMainlineBuildLearning() } : {}) };
       const run = store.getRun(args.taskId);
       return { templates: registered, ...runtime, storeIdentity, run: { taskId: args.taskId, status: run.status, reason: run.reason,
+        ...(store.isMainlineBuild?.(args.taskId) ? mainlineBuildReceipt(run) : {}),
         budgetUsage: run.budgetUsage, fence: run.fence, owner: run.owner,
         recipeOutcome: store.getRecipeOutcome(args.taskId) } };
     },
@@ -197,6 +202,14 @@ export function createExecutionRuntimePlugin({ store, recipes, tasks, validateAr
       if (!exec?.agent) fail('authority_unavailable', 'A task-level tool needs the calling agent.');
       const prepared = await factory({ agent: exec.agent });
       if (!prepared || typeof prepared !== 'object') fail('task_not_registered', 'The native task factory returned no task.');
+      if (prepared.runMainlineBuild) {
+        if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, 'taskRef')) {
+          fail('invalid_contract', 'Only taskRef is accepted for the mainline build.');
+        }
+        const work = prepared.runMainlineBuild(exec.signal);
+        active.add(work);
+        try { return await work; } finally { active.delete(work); }
+      }
       let scheduler = schedulerFor(exec.agent);
       let expectedBinding;
       let expectedTask;

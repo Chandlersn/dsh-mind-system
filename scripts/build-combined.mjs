@@ -12,6 +12,7 @@
  *
  * @module scripts/build-combined
  */
+import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { computeTargets, compare, repoRoot } from './build/plan.mjs';
@@ -72,6 +73,15 @@ function writeAtomic(abs, bytes) {
 const { manifest, pkgRoot, files, skipped } = await computeTargets();
 const stampName = manifest.stamp ?? 'build-stamp.json';
 const diff = compare(pkgRoot, files, stampName);
+
+if (argv.has('--repair-target')) {
+	const [flag, expected, ...rest] = process.argv.slice(2);
+	const actual = createHash('sha256').update(files.get(stampName).bytes).digest('hex');
+	if (flag !== '--repair-target' || rest.length || expected !== actual || diff.extra.length || !(diff.changed.length + diff.missing.length)) {
+		console.error('Target-bound repair refused: expected managed drift at the selected target.');
+		process.exit(2);
+	}
+}
 
 console.log(`合成包产物：${files.size} 个文件（来自 ${manifest.members.length} 个成员，排除 ${skipped.length} 项）`);
 

@@ -29,6 +29,8 @@ import { readRepairEvidence } from './repair-evidence-reader.js';
 import { readArtifactEvidence } from './artifact-evidence-reader.js';
 import { HostExecutor } from './executor.js';
 import { RuntimeScheduler } from './scheduler.js';
+import { startMainlineSourceWatch } from './mainline-source-watch.js';
+import { MAINLINE_BUILD, registerMainlineBuild } from './mainline-build.js';
 import { createExecutionRuntimePlugin } from './plugin.js';
 import { createPatternResolver } from './pattern-resolver.js';
 import { createRecipeRegistry } from './recipe-factory.js';
@@ -383,6 +385,10 @@ export async function apply(ctx, config = {}) {
   let registeredTasks = [];
   let disposeStatus = null;
   let stopOutbox = null;
+  let inspectMainlineLearning;
+  let sourceWatch = null;
+  let lastSourceRun = null;
+  let watchStatus = { status: 'disabled' };
   const operationalStatus = () => {
     const analysis = ['disabled', 'configured', 'configured_explicit'].includes(base.analysis) ? base.analysis : 'unknown';
     const states = ['identity_unavailable', 'receiver_unavailable', 'dispatching', 'pending', 'ready', 'error'];
@@ -391,7 +397,8 @@ export async function apply(ctx, config = {}) {
     const keys = ['attempted', 'acknowledged', 'duplicates', 'retried', 'skipped'];
     const valid = pass && keys.every((key) => Number.isSafeInteger(pass[key]) && pass[key] >= 0)
       && typeof pass.unavailable === 'boolean';
-    return { analysis: { configuration: analysis, invocation: 'unknown' },
+    return { mainlineSourceWatch: { ...(sourceWatch?.snapshot() ?? watchStatus), lastRun: lastSourceRun },
+      analysis: { configuration: analysis, invocation: 'unknown' },
       outbox: { startup: state === 'identity_unavailable' ? 'unavailable' : state === 'unknown' ? 'unknown' : 'started',
         state, lastPass: valid ? { ...Object.fromEntries(keys.map((key) => [key, pass[key]])),
           unavailable: pass.unavailable } : null } };
@@ -406,7 +413,16 @@ export async function apply(ctx, config = {}) {
       if (base.state !== 'ready' || store === null) return { state: 'unavailable' };
       try {
         const result = store.snapshotRuns({ limit });
+        const learning = inspectMainlineLearning?.();
+        const evidence = learning?.evidence;
+        const last = lastSourceRun && store.getRun(lastSourceRun.taskId);
         return { state: 'ready', ...result, ...operationalStatus(),
+          lastSourceBuildDetail: last && { taskId: last.task.taskId, status: last.status, reason: last.reason,
+            trigger: last.task.inputs?.trigger, steps: (last.state.steps ?? []).map(({ phase, exitCode }) => ({ phase, exitCode })),
+            selection: last.state.selection ? { source: last.state.selection.source } : null },
+          mainlineBuildLearning: learning ? { status: learning.status, implementationSha256: learning.implementationSha256,
+            threshold: learning.threshold, evidence: evidence ? { distinctInputs: evidence.distinctInputs,
+              successes: evidence.successes, failures: evidence.failures, thresholdMet: evidence.thresholdMet } : null } : null,
           registeredTasks: { taskIds: registeredTasks.slice(0, limit), truncated: registeredTasks.length > limit },
           runs: result.runs.map((run) => ({ ...run, registered: registeredTasks.includes(run.taskId) })) };
       } catch {
@@ -455,6 +471,9 @@ export async function apply(ctx, config = {}) {
     for (const entry of Array.isArray(config?.tasks) ? config.tasks : []) {
       try {
         const template = freezeTree(validateTask(entry));
+        if (template.taskId === MAINLINE_BUILD || template.taskId.startsWith(`${MAINLINE_BUILD}:`)) {
+          throw new Error('The mainline build reference and run IDs are reserved by the host.');
+        }
         let acceptanceBinding;
         let canonicalRoot;
         if (Object.hasOwn(entry, 'acceptanceContract')) {
@@ -491,6 +510,12 @@ export async function apply(ctx, config = {}) {
         logger?.warn?.(`skipped task ${entry?.taskId}: ${error?.code ?? error?.message}`);
       }
     }
+    const patterns = Array.isArray(config?.patterns) ? config.patterns : [];
+    const approvals = Array.isArray(config?.approvals) ? config.approvals : [];
+    const runMainlineBuild = registerMainlineBuild(config?.mainlineBuildRoot, store, { patterns, approvals });
+    inspectMainlineLearning = runMainlineBuild?.inspectLearning;
+    if (runMainlineBuild) lastSourceRun = store.getLatestSourceBuild(realpathSync(config.mainlineBuildRoot));
+    if (runMainlineBuild) tasks[MAINLINE_BUILD] = () => ({ runMainlineBuild });
     registeredTasks = Object.keys(tasks).sort();
     base.tasks = registeredTasks.length;
 
@@ -501,10 +526,7 @@ export async function apply(ctx, config = {}) {
       failure.code = 'schema_validator_unavailable';
       throw failure;
     }
-    const resolvePattern = createPatternResolver({ store,
-      patterns: Array.isArray(config?.patterns) ? config.patterns : [],
-      approvals: Array.isArray(config?.approvals) ? config.approvals : [],
-      automation: config?.automation ?? null });
+    const resolvePattern = createPatternResolver({ store, patterns, approvals, automation: config?.automation ?? null });
     base.patterns = true;
 
     // Analysis needs a reasoning transport. Explicit HTTP config still wins as an override; otherwise the
@@ -578,10 +600,13 @@ export async function apply(ctx, config = {}) {
       recordBridgeCheck: (check, context) => optional(ctx, 'valves')?.recordBridgeCheck?.(check, context) };
     const inner = createExecutionRuntimePlugin({ store, recipes: nativeRecipes, tasks, ...decisionOptions, ...bridgeOptions,
       validateArguments: supplied, owner: ctx, resolvePattern, analyzer, getRegistrationSnapshot,
-      getOperationalStatus: operationalStatus });
+      getOperationalStatus: operationalStatus, getMainlineBuildLearning: runMainlineBuild?.inspectLearning });
     // Delegate with the host ctx: that is the ctx whose `tools` service must receive the registrations.
     const innerDispose = inner.apply(ctx);
-    if (typeof innerDispose === 'function') mountedDisposers.push(innerDispose);
+    if (typeof innerDispose === 'function') mountedDisposers.push(async () => {
+      innerDispose();
+      if (runMainlineBuild) await inner.drain();
+    });
 
     // The general path: a caller may describe a task at runtime instead of naming a declared template.
     // It shares the same store and mount authority, so nothing about scope or effects widens.
@@ -766,6 +791,19 @@ export async function apply(ctx, config = {}) {
       timer.unref?.();
       stopOutbox = async () => { stopped = true; clearInterval(timer); if (active) await active; };
       run();
+    }
+    if (runMainlineBuild && config?.mainlineSourceWatch !== false) {
+      try {
+        sourceWatch = startMainlineSourceWatch(config.mainlineBuildRoot, async () => {
+          const result = await runMainlineBuild(undefined, 'source_change');
+          lastSourceRun = { taskId: result.taskId, status: result.status, reason: result.reason };
+          if (result.status !== 'completed') throw new Error(result.reason);
+        }, { debounceMs: 1000 });
+        mountedDisposers.push(() => sourceWatch.close());
+      } catch (error) {
+        watchStatus = { status: 'unavailable', reason: String(error.message ?? error) };
+        logger?.warn?.(`Mainline source watch unavailable: ${watchStatus.reason}`);
+      }
     }
     logger?.info?.(`execution runtime ready: ${base.recipes.join(', ')}; tasks=${base.tasks}`
       + `; dynamic tools=${base.dynamicTools.join(',') || 'none'}; intervention=${base.intervention}`);

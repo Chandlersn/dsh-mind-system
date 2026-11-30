@@ -2,6 +2,16 @@
 
 本包提供 DSH 任务调度器、SQLite 运行库和 Cordis 宿主入口。合成包可装载它；源码包自身标为 `private`，要求 Node.js ≥22.23.0。默认合成配置启用运行时、允许动态任务分析，并以空原生任务列表启动。`no-tasks` 只影响按引用启动原生任务。宿主装配或 schema 校验器不可用时，应查看 `load-failed` 和具体错误。[宿主装配](src/host-plugin.js) · [启用测试](test/host-enablement.test.js)
 
+## 主线构建一致性
+
+宿主将 `mainlineBuildRoot` 设为可信开发仓库的绝对路径后，可运行 `runtime_run({taskRef: 'mainline-build'})`。每次调用返回一个新的 `taskId`，用 `runtime_status({taskId})` 可回查各阶段退出码。初检通过记录为 `already_current`。只有受管产物缺失或内容过期才进入修复；宿主重建后重新校验，成功记录为 `repair_verified`。多余文件、依赖损坏等故障需单独处理。修复进程中断且写入结果未知时，宿主保留仓库锁，运行进入 `reconciling`。
+
+在线宿主会监听已配置仓库的合成包成员源码。一次保存引起的连续事件合并后，宿主自行运行主线任务；构建输出目录和清单排除项不触发任务。`runtime_status({}).mainlineSourceWatch` 展示本次挂载的监听状态，以及同一数据库中该仓库最近创建的自动运行。宿主重启后会从 SQLite 恢复这条记录，批次和失败计数则从本次挂载重新累计。按 `taskId` 回查持久记录，`trigger` 为 `source_change`、`runtime_run` 或旧记录的 `unknown`。需要保留手动运行时，可在宿主配置中设置 `mainlineSourceWatch: false`。监听只覆盖宿主在线期间。
+
+通过 `runtime_status({}).mainlineBuildLearning` 查看当前仓库和实现版本的历史样本。目标摘要取自预期构建清单，覆盖受管产物应有的内容。同一目标上的重复修复只贡献一个快照，升级前缺少摘要的修复仅供历史回查。不同快照的计数可用于提名复核，任务彼此独立的程度仍需额外证据。
+
+已批准模式命中时，宿主把初检目标摘要传给构建器。构建器使用即将写入的同一批预期字节核对摘要，目标已变化时拒绝写入。普通修复、提名和实际采用已批准模式分别记录。
+
 ## 执行与验收
 
 | 入口 | 输入、权限与结果 |

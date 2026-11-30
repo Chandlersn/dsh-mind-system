@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { isAbsolute, normalize } from 'node:path';
 import { validateRepairAction } from './analyzer.js';
+import { mainlineBuildEvidence } from './mainline-build-evidence.js';
 import { buildRecipeFromSpec, recipeIdentity } from './recipe-factory.js';
 import { assessDistillationOutput } from './distillation-verifier.js';
 import { RuntimeContractError, jsonSnapshot, requireString, validateAcceptanceContract, validateBudget, validateCandidate, validateTask, validateTaskProvenance, validateVerification } from './contracts.js';
@@ -388,7 +389,7 @@ export class RuntimeStore {
   }
 
   /** Bindings are supplied only by trusted host callers; this store is not a trust boundary. */
-  createRun(input, { acceptanceBinding, recipeBinding, distillationGoal } = {}) {
+  createRun(input, { acceptanceBinding, recipeBinding, distillationGoal, mainlineBuild = false, implementationSha256 } = {}) {
     let binding;
     if (acceptanceBinding !== undefined) {
       const value = storageSnapshot(acceptanceBinding);
@@ -432,6 +433,8 @@ export class RuntimeStore {
         .run(task.taskId, recipeBinding.recipeId, recipeBinding.version, recipeBinding.identity,
           JSON.stringify(Object.hasOwn(task, 'origin') ? { kind: 'declared', value: task.origin } : { kind: 'unknown' }));
       this.#event(task.taskId, null, 'run_created', { task,
+        ...(mainlineBuild === true ? { nativeMainlineBuild: true } : {}),
+        ...(mainlineBuild === true && implementationSha256 != null ? { implementationSha256 } : {}),
         ...(distillationGoal === undefined ? {} : { distillationGoal }) });
       if (binding) this.#db.prepare('INSERT INTO acceptance_bindings (task_id, native_ref, contract_json, authority_json) VALUES (?, ?, ?, ?)')
         .run(task.taskId, binding.nativeRef, JSON.stringify(binding.contract), binding.authority === null ? null : JSON.stringify(binding.authority));
@@ -773,6 +776,40 @@ export class RuntimeStore {
       this.#db.prepare('UPDATE runs SET state_json = ?, version = version + 1, updated_at = ? WHERE task_id = ?')
         .run(JSON.stringify(state), this.#now(), taskId);
       this.#event(taskId, null, 'state_updated', { state });
+      return this.getRun(taskId);
+    });
+  }
+
+  getMainlineBuildEvidence(scope) {
+    return mainlineBuildEvidence(this.#db, scope);
+  }
+
+  getLatestSourceBuild(workspaceRoot) {
+    return this.#db.prepare(`SELECT r.task_id AS taskId, r.status, r.reason
+      FROM events c JOIN runs r ON r.task_id = c.task_id
+      WHERE c.kind = 'run_created' AND c.attempt_id IS NULL
+        AND json_type(c.payload_json, '$.nativeMainlineBuild') = 'true'
+        AND json_extract(c.payload_json, '$.task') = r.task_json
+        AND json_extract(r.task_json, '$.workspaceRoot') = ?
+        AND json_extract(r.task_json, '$.inputs.trigger') = 'source_change'
+      ORDER BY c.sequence DESC LIMIT 1`).get(workspaceRoot) ?? null;
+  }
+
+  isMainlineBuild(taskId) {
+    return Boolean(this.#db.prepare(`SELECT 1 FROM events WHERE task_id = ? AND kind = 'run_created'
+      AND json_type(payload_json, '$.nativeMainlineBuild') = 'true' LIMIT 1`).get(taskId));
+  }
+
+  /** Commit subprocess observations and run disposition in one transaction. */
+  recordMainlineBuildState(taskId, state, status, reason, expectedVersion) {
+    if (!['completed', 'failed', 'reconciling'].includes(status)) throw error('invalid_state', 'Invalid build result.');
+    return this.#transaction(() => {
+      const row = this.#row(taskId);
+      this.#version(row, expectedVersion);
+      if (row.status !== 'running') throw error('run_not_running', 'The build run is already closed.');
+      this.#db.prepare('UPDATE runs SET state_json = ?, status = ?, reason = ?, version = version + 1, updated_at = ? WHERE task_id = ?')
+        .run(JSON.stringify(state), status, reason, this.#now(), taskId);
+      this.#event(taskId, null, 'mainline_build_finished', { status, reason, ...state });
       return this.getRun(taskId);
     });
   }

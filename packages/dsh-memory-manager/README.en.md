@@ -307,7 +307,7 @@ them matches, it fails with an explicit message telling you to set `DSH_INSTALL_
 
 ## Web panel
 
-Open 心智管理 in the sidebar. The architecture view shows six zone counts, health findings, capture and SAG status, running version and storage paths. Expand diagnostics to open the index recall preview.
+Open 心智管理 in the sidebar. The architecture view shows six zone counts, health findings, capture and SAG status, running version and storage paths. Expand diagnostics to see health findings and recent changes.
 - **Functions / Insights / Daily**: one row per file, showing the index summary directly (no need to open it
   to know what it is), relative time and size; sort by time or name, filter by name or summary; the daily zone
   groups by month, so it never turns into a wall

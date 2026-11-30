@@ -517,11 +517,9 @@ const indexPage = render({ kind: 'file', zone: '', name: null });
 ok(indexPage.includes('决策共识') && indexPage.includes('环境常量'), 'the index surfaces consensus and environment constants');
 ok(indexPage.includes('索引行摘要只说「这是什么」') && indexPage.includes('C:/x/memory'), 'index prose renders from MEMORY.md');
 ok(!overview.includes('data-dmo="env-card"'), 'diagnostics omit the separate environment card');
-ok(overview.includes('data-dmo="diagnostic-tools"'), 'diagnostics group secondary tools under a disclosure');
+ok(['diagnostic-tools', 'review-notes', 'capture-status', 'usage-diagnostics', 'preview-input'].every(id => !overview.includes(`data-dmo="${id}"`)), 'architecture omits all removed diagnostic tools');
 ok(overview.includes('记忆根') && overview.includes('技能库') && overview.includes('C:/x/.dsh/skills'), 'the architecture view names both roots');
 ok(overview.includes('dmo-meter') && overview.includes('索引容量'), 'the architecture index fill meter renders');
-// The recall self-check card is on the overview: empty query explains itself.
-ok(overview.includes('索引召回预览') && overview.includes('至少 2 个字'), 'the index ranking card invites input');
 // Hot reload (5.25.0): the header offers the in-place server-half swap button.
 ok(overview.includes('热重启'), 'the header offers a 热重启 button');
 // Recent changes show the five newest files across zones.
@@ -531,25 +529,6 @@ ok(tl.indexOf('2026-10-18') < tl.indexOf('beta'), 'timeline is newest-first');
 ok(overview.includes('alpha 已稳定'), 'timeline rows carry the index one-line summary');
 ok(overview.includes('刚刚') || overview.includes('分钟前'), 'timeline shows relative time');
 ok(!overview.includes('data-dmo="daily-trend"'), 'compact diagnostics omit the separate volume chart');
-// Missing usage data must not be presented as an explicitly empty history.
-ok(overview.includes('热点状态未知') && overview.includes('实验 未知'), 'diagnostics report missing usage data as unknown');
-ok(count(overview, 'dmo-card') >= 3, `overview renders health + usage + timeline cards (${count(overview, 'dmo-card')})`);
-// with usage data, the layer histogram + hotspots render
-const overviewWithUsage = serialize(
-	FakeReact.createElement(MemoryPanel, {
-		__apiFixtures: {
-			...fixtures,
-			'/api/memory-org/overview?v=0': { data: [{ root: 'C:/x/memory', initialized: true, failCount: 0, warnCount: 1, results: [{ level: 'WARN', rule: 'TEMP', message: 'functions/beta.md 冷记忆' }], counts: { functions: 2, insights: 1, capabilities: 0, skills: 1, daily: 4, archived: 1 }, usage: { signalCount: 12, layers: { 实验: 2, 专项: 1, 通用: 0 }, hotspots: [{ href: 'functions/beta.md', flips: 2, badRate: 0.5, uses: 3 }] } }], loading: false, error: null },
-		},
-		initialView: { kind: 'overview' },
-	}),
-);
-ok(overviewWithUsage.includes('实验 2') && overviewWithUsage.includes('专项 1'), 'usage card renders the layer histogram');
-ok(overviewWithUsage.includes('分层是启发式建议'), 'usage layers are described as heuristic suggestions');
-ok(overviewWithUsage.includes('召回是曝光，不证明采纳') && overviewWithUsage.includes('来源未经认证'), 'usage distinguishes exposure from adoption and unauthenticated declarations');
-ok(overviewWithUsage.includes('functions/beta.md · 翻转 2'), 'hotspots name flip-heavy memories');
-ok(overviewWithUsage.includes('纠正声明比例 50%') && overviewWithUsage.includes('分母为读取与纠正声明'), 'hotspots show correction ratios and denominator');
-
 // Verify the complete panel header and health card with missing versus zero data.
 {
 	const panel = (workspace) => serialize(FakeReact.createElement(MemoryPanel, {
@@ -1003,39 +982,6 @@ ok(linkBtns === 1, `alpha is a clickable link exactly once in the row (buttons=$
 const dayBody = dayRead.slice(dayRead.indexOf('今日线索'));
 ok(dayBody.indexOf('待验证项') < dayBody.lastIndexOf('alpha'), `daily bullets render newest-first (${dayBody.indexOf('待验证项')} < ${dayBody.lastIndexOf('alpha')})`);
 ok(dayBody.indexOf('今日待观察') < dayBody.lastIndexOf('功能：alpha'), 'daily section order unchanged, only bullet order flips');
-
-// --- recall self-check card (5.26.0) -----------------------------------------
-// The card shows what the REAL pre-step pipeline would inject for a query.
-// Rows carry reasons; a file:/// skill row opens the bundle view, not a reader.
-const previewRes = {
-	data: {
-		query: '重启 宿主',
-		tokens: ['重启', '宿主'],
-		usageSignals: 3,
-		rows: [
-			{ href: 'file:///C:/x/.dsh/skills/detached-restart/SKILL.md', zone: 'skill', summary: '会话跑在宿主内时用分离继电器安全重启', fusedScore: 2.9, reasons: ['名称命中：重启', '使用 6 次 · 认可 2 · 纠正率 0'] },
-			{ href: 'functions/memory-manager.md', zone: 'function', summary: '记忆插件 5.26.0', fusedScore: 1.2, lexicalScore: 1.2, reasons: ['词法分 1.20'] },
-		],
-		message: '',
-	},
-	loading: false,
-	error: null,
-};
-const previewView = serialize(
-	FakeReact.createElement(T.RecallPreviewCard, { res: previewRes, q: '重启 宿主', setQ: () => {}, onNavigate: () => {} }),
-);
-ok(count(previewView, 'data-dmo="preview-row"') === 2, `every recalled row renders (${count(previewView, 'data-dmo="preview-row"')})`);
-ok(previewView.includes('detached-restart') && previewView.includes('得分 2.9'), 'a bundle row labels itself by its DIRECTORY name, with its score');
-ok(previewView.includes('名称命中') && previewView.includes('使用 6 次'), 'the reasons behind each recall land as chips');
-ok(previewView.includes('技能') || previewView.includes('功能'), 'rows carry their zone tags');
-const previewEmpty = serialize(
-	FakeReact.createElement(T.RecallPreviewCard, { res: { data: { query: 'zz', rows: [], message: '（无命中：该输入不会注入任何召回）' }, loading: false, error: null }, q: 'zz', setQ: () => {}, onNavigate: () => {} }),
-);
-ok(previewEmpty.includes('无命中'), 'an empty recall explains itself instead of showing a blank card');
-const previewIdle = serialize(
-	FakeReact.createElement(T.RecallPreviewCard, { res: { data: null, loading: false, error: null }, q: '', setQ: () => {}, onNavigate: () => {} }),
-);
-ok(previewIdle.includes('至少 2 个字'), 'an idle preview invites input');
 
 // --- search results use the API's snippet + heading --------------------------
 let searchZoneCalls = 0;
