@@ -1332,6 +1332,10 @@ export class RuntimeStore {
     });
   }
 
+  /**
+   * Persist one meta check. `attempt` may be null for a run stopped before dispatch: there is no
+   * settled attempt to describe, and the freeze event itself carries the stopped run identity.
+   */
   recordMetaCheck(taskId, { caseRef, freeze, trigger, attempt, check, finalizeCheck, reservation, expectedVersion }) {
     return this.#transaction(() => {
       const row = this.#row(taskId);
@@ -1347,10 +1351,12 @@ export class RuntimeStore {
           .run(caseRef, taskId, freeze.eventId, trigger);
         const eventId = randomUUID();
         const createdAt = this.#now();
-        this.#event(taskId, attempt.attemptId, 'exception_frozen', { schemaVersion: 1, eventId,
-          taskId, stepRef: attempt.attemptId, attemptId: attempt.attemptId, trigger, createdAt, caseRef,
-          ruleVersions: { meta: '1', recipe: attempt.candidate.source.version },
-          observation: { status: attempt.outcome.status, verification: attempt.verification.status },
+        this.#event(taskId, attempt?.attemptId ?? null, 'exception_frozen', { schemaVersion: 1, eventId,
+          taskId, stepRef: attempt?.attemptId ?? `stopped:${freeze.eventId}`, attemptId: attempt?.attemptId ?? null,
+          trigger, createdAt, caseRef,
+          ruleVersions: { meta: '1', recipe: attempt?.candidate?.source?.version ?? null },
+          observation: { status: attempt?.outcome?.status ?? 'not_started',
+            verification: attempt?.verification?.status ?? null },
           evidenceRefs: [freeze.eventId] }, eventId, createdAt);
       }
       if (finalizeCheck) check = finalizeCheck(check);
@@ -1362,11 +1368,12 @@ export class RuntimeStore {
         this.#db.prepare('INSERT INTO meta_checks(check_id,case_ref,ordinal,check_json) VALUES (?,?,0,?)')
           .run(checkId, caseRef, JSON.stringify(check));
       }
-      this.#event(taskId, attempt.attemptId, 'meta_checked', { caseRef, metaCheckId: checkId, ...check });
+      this.#event(taskId, attempt?.attemptId ?? null, 'meta_checked', { caseRef, metaCheckId: checkId, ...check });
       this.#db.prepare(`UPDATE runs SET version=version+1, updated_at=?,
         status=?, reason=? WHERE task_id=?`)
         .run(this.#now(), action === 'human_review' ? 'waiting_human' : 'waiting_analysis',
-          action === 'human_review' ? 'meta_human_review' : reserved ? (freeze.payload.reason ?? attempt.verification.reason ?? trigger) : row.reason, taskId);
+          action === 'human_review' ? 'meta_human_review'
+            : reserved ? (freeze.payload.reason ?? attempt?.verification?.reason ?? trigger) : row.reason, taskId);
       return this.getMetaCase(taskId, freeze.eventId);
     });
   }

@@ -147,7 +147,7 @@ export function createExecutionRuntimePlugin({ store, recipes, tasks, validateAr
     const coordinator = coordinatorFor(agent);
     if (coordinator === null) return null;
     const current = store.getRun(taskId);
-    if (current.status !== 'waiting_analysis') return null;
+    if (!['waiting_analysis', 'waiting_human'].includes(current.status)) return null;
     try {
       const result = await analyzeWithReassessment(coordinator, taskId, { authority, signal });
       return summarizeAnalysis(result, coordinator.lastRoute?.route ?? null);

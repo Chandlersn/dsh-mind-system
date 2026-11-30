@@ -64,6 +64,17 @@ async function setup(t) {
     return new AnalysisCoordinator({ store, agent, analyzer, metaObserver: observe, ...settings }).analyze(id, { authority: caller });
   };
   return { taskId, inputs, newCase, host, observe, analyze, attempt, events: () => store.readEvents(taskId),
+    // A run stopped before dispatch has no attempt row; it is the shape a refused decision leaves behind.
+    async decisionStop(runInputs, settings = {}) {
+      const id = randomUUID();
+      const run = store.createRun({ taskId: id, recipeId: recipe.id, recipeVersion: recipe.version,
+        scopeRef: authority.scopeRef, workspaceRoot: authority.workspaceRoot, goal: 'Read an integer.',
+        inputs: runInputs, deadlineAt: Date.now() + 60_000 });
+      store.stopRun(id, 'waiting_analysis', 'decision_score_below_threshold', { expectedVersion: run.version });
+      const coordinator = new AnalysisCoordinator({ store, agent, analyzer, ...settings });
+      return coordinator.analyze(id, { authority });
+    },
+    store: () => store,
     readMetaCase(id) { return store.getMetaCase(id, store.getMetaFreeze(id).eventId); },
     reserveRecheck(meta) { return store.reserveMetaReassessment(taskId, meta, { expectedVersion: store.getRun(taskId).version }); },
     restart() { store.close(); store = new RuntimeStore(filename); } };
@@ -198,6 +209,44 @@ for (const [label, expected] of [['missing', 'downgrade'], ['foreign', 'downgrad
     assert.equal(env.inputs.length, 0);
   });
 }
+
+test('a decision-stage freeze still runs the bridge check and escalates a blocked proposal', async t => {
+  const env = await setup(t);
+  const bridge = proposal();
+  bridge.causal_type = 'unknown';
+  const result = await env.decisionStop({ bridge });
+  const check = result.meta.checks[0];
+  // Missing execution evidence is reported as missing, never as a passing interpretation.
+  assert.deepEqual(check.answers, { lacksEvidence: true, repeatsFrame: null, changesAcrossFrames: null,
+    requiresHuman: false, reassessed: false });
+  assert.equal(check.route, 'downgrade');
+  assert.equal(check.bridge_check.checked, true);
+  assert.equal(check.bridge_check.result, 'blocked');
+  assert.equal(check.action, 'human_review');
+  assert.equal(result.status, 'human_review');
+  assert.equal(result.run.status, 'waiting_human');
+  assert.equal(result.run.reason, 'meta_human_review');
+  // Nothing executed, so nothing can be analyzed or repaired.
+  assert.equal(result.meta.analysisId, null);
+  assert.equal(env.inputs.length, 0);
+  const frozen = env.store().readEvents(result.run.task.taskId).find(event => event.kind === 'exception_frozen').payload;
+  assert.equal(frozen.attemptId, null);
+  assert.equal(frozen.trigger, 'decision_abstained');
+  env.restart();
+  assert.deepEqual(env.readMetaCase(result.run.task.taskId), result.meta);
+});
+
+test('a decision-stage freeze without a bridge proposal records the skip and does not analyze', async t => {
+  const env = await setup(t);
+  const result = await env.decisionStop({});
+  const check = result.meta.checks[0];
+  assert.equal(check.bridge_check.checked, false);
+  assert.equal(check.bridge_check.result, 'skipped');
+  assert.equal(check.action, 'downgrade');
+  assert.equal(result.status, 'not_required');
+  assert.equal(result.run.status, 'waiting_analysis');
+  assert.equal(env.inputs.length, 0);
+});
 
 test('restart after reassessment reservation preserves the consumed opportunity', async t => {
   const env = await setup(t);

@@ -5,7 +5,8 @@ import { failureCode, jsonSnapshot, requireString, RuntimeContractError, validat
 import { OBSERVATION_FACT } from './exception-projection.js';
 import { validateRepairAction } from './analyzer.js';
 import { classifyFailureRoute } from './diagnosis.js';
-import { applyBridgeCheck, bridgePolicy, checkInterpretation, detectFrozenException } from './meta-evaluation.js';
+import { applyBridgeCheck, bridgePolicy, checkDecisionFreeze, checkInterpretation, detectDecisionFreeze,
+  detectFrozenException } from './meta-evaluation.js';
 
 const fail = (code, message) => { throw new RuntimeContractError(code, message); };
 const bytes = (value) => Buffer.byteLength(JSON.stringify(value), 'utf8');
@@ -157,13 +158,18 @@ export class AnalysisCoordinator {
     const previousCheck = meta?.checks.at(-1) ?? null;
     if (run.status !== 'waiting_analysis') return { status: previousCheck?.action ?? previousCheck?.route ?? 'not_required', run, meta };
     const attempt = this.#store.getLatestAttempt(taskId);
-    const trigger = meta?.trigger ?? detectFrozenException(freeze, attempt, this.#knownErrorCodes,
-      freeze?.payload.reason === 'no_progress' ? this.#store.recentAttemptProgress(taskId) : []);
+    const trigger = meta?.trigger ?? (detectDecisionFreeze({ run, freeze, attempt })
+      ?? detectFrozenException(freeze, attempt, this.#knownErrorCodes,
+        freeze?.payload.reason === 'no_progress' ? this.#store.recentAttemptProgress(taskId) : []));
     if (!trigger) return { status: 'not_required', run };
     if (!previousCheck || (reassess === true && ['downgrade', 're_attribution'].includes(previousCheck.route))) {
       const caseRef = meta?.caseRef ?? randomUUID();
       const reservation = previousCheck && this.#store.reserveMetaReassessment(taskId, meta, { expectedVersion: run.version });
-      const check = checkInterpretation({ store: this.#store, run, attempt, freeze, trigger, previousCheck, caseRef, signal }, this.#metaObserver);
+      // A decision-stage freeze has no settled attempt: the three questions report the missing
+      // execution evidence, and the bridge policy decides whether that is worth a human.
+      const check = attempt === null
+        ? checkDecisionFreeze()
+        : checkInterpretation({ store: this.#store, run, attempt, freeze, trigger, previousCheck, caseRef, signal }, this.#metaObserver);
       meta = this.#store.recordMetaCheck(taskId, { caseRef, freeze, trigger, attempt, check, reservation,
         finalizeCheck: original => applyBridgeCheck(original, { run, attempt, store: this.#store, caseRef, policy: this.#bridgePolicy }),
         expectedVersion: reservation?.version ?? run.version });
@@ -175,6 +181,12 @@ export class AnalysisCoordinator {
         try { await this.#recordBridgeCheck(saved.bridge_check, context); } catch { /* The optional receiver is unavailable. */ }
       }
       run = this.#store.getRun(taskId);
+      if (attempt === null) {
+        // Nothing was executed, so there is no exception package to analyze and no reassessment to
+        // spend. The bridge verdict above is the whole outcome of this check.
+        const verdict = meta.checks.at(-1);
+        return { status: (verdict.action ?? verdict.route) === 'human_review' ? 'human_review' : 'not_required', meta, run };
+      }
     }
     const check = meta.checks.at(-1);
     const action = check.action ?? check.route;

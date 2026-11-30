@@ -15,7 +15,23 @@ export function bridgePolicy(settings = {}) {
   return Object.freeze({ historyFailureThreshold, policyVersion, maxDepth, maxPathNodes, isHighRisk, pathPosition, dualityBridgeType });
 }
 
-// Run after the three answers, inside the same SQLite transaction that records the check.
+/**
+ * A run that stopped before dispatch has no attempt to freeze, so the exception analysis path
+ * cannot reach it. The bridge check still applies to such a run: the decision that was blocked is
+ * exactly where a proposed bridge would have been taken, and leaving it unchecked would mean the
+ * policy only ever runs on runs that already got past admission.
+ */
+export function detectDecisionFreeze({ run, freeze, attempt = null }) {
+  if (attempt !== null || freeze?.kind !== 'run_stopped') return null;
+  if (freeze.payload?.status !== 'waiting_analysis') return null;
+  if (run?.status !== 'waiting_analysis') return null;
+  const reason = typeof freeze.payload.reason === 'string' ? freeze.payload.reason : '';
+  return reason.startsWith('decision_') ? 'decision_abstained' : null;
+}
+
+/**
+ * Run after the three answers, inside the same SQLite transaction that records the check.
+ */
 export function applyBridgeCheck(check, { run, attempt, store, caseRef, policy }, evaluate = checkCausalChainIntegrity) {
   const inputs = run.task.inputs;
   const proposal = inputs.bridge;
@@ -23,7 +39,7 @@ export function applyBridgeCheck(check, { run, attempt, store, caseRef, policy }
   const to = proposal?.to_axis;
   const hasPair = from !== to && [from, to].every(axis => typeof axis === 'string' && axis.trim());
   const manual = inputs.force_bridge_check === true || proposal?.force_bridge_check === true;
-  const highRisk = check.answers.requiresHuman || attempt.candidate.effect === 'irreversible'
+  const highRisk = check.answers.requiresHuman || (attempt !== null && attempt.candidate.effect === 'irreversible')
     || [inputs, proposal].some(value => value?.irreversible === true || value?.external_side_effect === true
       || ['L0', 'L1'].includes(value?.target_layer));
   let trigger = 'skipped';
@@ -96,6 +112,17 @@ function localObservation({ run, attempt, trigger, store }) {
   return null;
 }
 
+/**
+ * A run stopped before dispatch has no settled attempt, so no exception package can exist. The three
+ * questions still cannot be answered from execution evidence, which is reported as missing evidence
+ * rather than as a passing check — the bridge policy then decides whether to escalate.
+ */
+export function checkDecisionFreeze() {
+  const answers = { lacksEvidence: true, repeatsFrame: null, changesAcrossFrames: null,
+    requiresHuman: false, reassessed: false };
+  return { answers, route: phase1MetaRoute(answers), observation: null };
+}
+
 export function checkInterpretation(context, observer) {
   const { run, attempt, previousCheck } = context;
   let observation;
@@ -115,7 +142,7 @@ export function checkInterpretation(context, observer) {
   const independent = bound && observation.frame === 'independent' && !unchangedAttribution;
   const answers = { lacksEvidence: !bound, repeatsFrame: bound ? !independent : null,
     changesAcrossFrames: independent && observation.supportsInterpretation !== null ? !observation.supportsInterpretation : null,
-    requiresHuman: ['irreversible', 'unknown'].includes(attempt.candidate.effect) || run.reason === 'high_risk'
+    requiresHuman: (attempt !== null && ['irreversible', 'unknown'].includes(attempt.candidate.effect)) || run.reason === 'high_risk'
       || observation?.requiresHuman === true, reassessed: previousCheck !== null };
   return { answers, route: phase1MetaRoute(answers), observation: bound ? {
     source: observation.source, version: observation.version, evidenceRef: observation.evidenceRef,

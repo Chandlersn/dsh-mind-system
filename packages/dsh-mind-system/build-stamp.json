@@ -1453,7 +1453,7 @@
     },
     "runtime/src/exceptions.js": {
       "source": "dsh-execution-runtime/src/exceptions.js",
-      "sha256": "db960570066fc7e7e8c83dedc05d780c48291e9365180878e7419728430ffc42"
+      "sha256": "403517571a7864696ddb631a21c8bcec9dcfda65e81569f1068a683335090b92"
     },
     "runtime/src/executor.js": {
       "source": "dsh-execution-runtime/src/executor.js",
@@ -1489,7 +1489,7 @@
     },
     "runtime/src/meta-evaluation.js": {
       "source": "dsh-execution-runtime/src/meta-evaluation.js",
-      "sha256": "c0aae66eb92bcd70d8be1b736f49f6a015391afb754dfeba20571f956e6dad7d"
+      "sha256": "e7306cd54bcff1a1a3b75ef5340979e88d55371bb41751f9073f302940ab169b"
     },
     "runtime/src/outbox-dispatcher.js": {
       "source": "dsh-execution-runtime/src/outbox-dispatcher.js",
@@ -1513,7 +1513,7 @@
     },
     "runtime/src/plugin.js": {
       "source": "dsh-execution-runtime/src/plugin.js",
-      "sha256": "7de8963eb424eb3898e1847db42f0ae09fb334fe455af0b811a69386acd883ac"
+      "sha256": "f2d43d6c35bd884146675fc15117f4e3641eb58137d85497b70dea2195d6da1a"
     },
     "runtime/src/probes.js": {
       "source": "dsh-execution-runtime/src/probes.js",
@@ -1549,7 +1549,7 @@
     },
     "runtime/src/store.js": {
       "source": "dsh-execution-runtime/src/store.js",
-      "sha256": "4f1ee39d5bfb2ed9bd6dc7887ed163b977c01a26d2e062009ea886adcfd2f33a"
+      "sha256": "f4f8947bba51e9437770fe4f611cd80b18fc789409a73d92dc7401dd4e8dd429"
     },
     "runtime/src/valve-bridge.js": {
       "source": "dsh-execution-runtime/src/valve-bridge.js",
@@ -1733,7 +1733,7 @@
     },
     "runtime/test/meta-evaluation.integration.test.js": {
       "source": "dsh-execution-runtime/test/meta-evaluation.integration.test.js",
-      "sha256": "bf628b447a57f8581ae4f5d9d87cb6907b0c63b3739f617257f5d475562884c8"
+      "sha256": "f046c1d6294f450f4aedf50cfbdc50704fdf11912643f08caab67b762e9202a5"
     },
     "runtime/test/native-repair-entry.test.js": {
       "source": "dsh-execution-runtime/test/native-repair-entry.test.js",
