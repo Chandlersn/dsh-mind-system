@@ -7159,9 +7159,30 @@ function memoryPanelApi(opts, connection, inbox) {
 						(owned ? memory : host).push(row);
 					}
 				}
+				// Attach the pyramid tier HERE, not in the client: the tool and the
+				// panel must read one implementation of the thresholds, or the badge
+				// and the list would eventually disagree. Tiers are derived per
+				// request, so they follow usage without a stored field to update.
+				const usage = new Map(summarizeUsage(await readUsage(root, 90)).map((it) => [it.href, it]));
+				const tiered = memory.map((item) => {
+					const u = usage.get(`skills/${item.name}/SKILL.md`);
+					return {
+						...item,
+						...skillTier({
+							status: item.status,
+							uses: u?.uses ?? 0,
+							corrections: u?.corrections ?? 0,
+							badRate: u?.badRate ?? 0,
+							last: u?.last ?? 0,
+							distinctProjects: u?.distinctProjects ?? 0,
+							paramEditRate: u?.paramEditRate,
+						}),
+					};
+				});
+				const pyramid = buildSkillPyramid(tiered.map((r) => ({ ...r, name: r.name, status: r.status, uses: r.uses ?? 0, last: r.last ?? 0 })));
 				memory.sort((a, b) => a.name.localeCompare(b.name));
 				host.sort((a, b) => a.name.localeCompare(b.name));
-				return json(res, 200, { memory, host, activation: SKILL_ACTIVATION });
+				return json(res, 200, { memory: tiered, host, activation: SKILL_ACTIVATION, pyramid: { counts: pyramid.counts, tiers: pyramid.tiers, exceptions: pyramid.exceptions } });
 			}
 			// One stored skill's bundle: the SERVER resolves it from the known roots;
 			// the request only names the skill directory. No paths travel in.

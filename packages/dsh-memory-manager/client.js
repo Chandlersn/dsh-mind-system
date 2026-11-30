@@ -387,6 +387,19 @@ window.__ModuleLoader__.load({
 .dmo-row-name{min-width:0;overflow-wrap:anywhere;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:14px;line-height:22px}
 .dmo-row-meta{margin-left:auto;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);flex-shrink:0;font-variant-numeric:tabular-nums}
 .dmo-row-sum{margin-top:2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* Skill pyramid: the SHAPE carries the ranking (wide base, narrow top), so the
+   reader sees the structure without comparing numbers. Exceptions are drawn
+   separately and labelled as not ranked — mixing them into the bands would
+   imply they compete on frequency. */
+.dmo-pyramid{margin:2px 0 4px}
+.dmo-pyramid-bands{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:8px}
+.dmo-pyramid-band{display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;padding:5px 12px;border-radius:8px;border:1px solid var(--dsw-alias-border-subtle,var(--dsw-alias-bg-layer-2));background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 78%,transparent);font-size:12px;transition:width .18s ease}
+.dmo-pyramid-band.tone-ok{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 55%,transparent)}
+.dmo-pyramid-band.tone-info{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}
+.dmo-pyramid-name{font-weight:600;color:var(--dsw-alias-label-primary)}
+.dmo-pyramid-count{font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+.dmo-pyramid-exceptions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.dmo-row-why{margin-top:2px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
 /* skill library rows: the row is a container (flex), the open button takes the
    remaining width, the lifecycle controls sit at the right edge. */
 .dmo-row-btn{display:block;flex:1;min-width:0;text-align:left;padding:10px 8px;border:none;background:transparent;color:inherit;cursor:pointer;font:inherit}
@@ -2506,6 +2519,66 @@ window.__ModuleLoader__.load({
 					? '可用性状态未知：后端未提供可用事实，启用暂不可用'
 					: null;
 			const canActivate = (s) => s.status === 'active' || activationAvailable === true;
+
+			// ---- The pyramid shelf ----------------------------------------------
+			// Three bands, wide base narrow top, drawn from the tiers the SERVER
+			// already computed (items[].tier). The panel must not re-derive a tier:
+			// two implementations of one threshold is how the display and the data
+			// drift apart. Guardian/circuit are NOT bands — they are exceptions and
+			// sit beside the pyramid, because putting them in the ladder would imply
+			// they compete on frequency, which is the exact claim they deny.
+			const TIER_META = {
+				general: { label: '通用', role: '标配工具箱：跨项目验证过', tone: 'ok' },
+				specialty: { label: '专项', role: '真实任务用过，限定场景', tone: 'info' },
+				experiment: { label: '实验', role: '底座：新技能与未证实技能', tone: 'muted' },
+				guardian: { label: '守护', role: '低频高代价，零纠正，不参与频率排序', tone: 'warn' },
+				circuit: { label: '熔断', role: '底座不稳：纠正率偏高，已隔离观察', tone: 'fail' },
+				archive: { label: '归档', role: '已退役或长期未用', tone: 'muted' },
+			};
+			const PYRAMID_BANDS = ['general', 'specialty', 'experiment'];
+			const tierOf = (s) => (Object.hasOwn(TIER_META, s.tier) ? s.tier : 'experiment');
+			const pyramidRows = tab === 'memory' ? shown : [];
+			const bandCount = (tier) => pyramidRows.filter((s) => tierOf(s) === tier).length;
+			const exceptionRows = pyramidRows.filter((s) => ['guardian', 'circuit', 'archive'].includes(tierOf(s)));
+			// A skill with no recorded use yet is not evidence of anything; say so
+			// instead of rendering "0 次" as if it were a measured failure.
+			const useLabel = (s) => (s.uses > 0
+				? `${s.uses} 次调用${s.reusedAfterRewrite === false ? ' · 改版后未再用' : ''}`
+				: '暂无调用记录');
+			const shelf = tab !== 'memory' || !pyramidRows.length ? null : h(
+				'div',
+				{ className: 'dmo-pyramid', 'data-dmo': 'skill-pyramid' },
+				h('div', { className: 'dmo-eyebrow' }, '技能金字塔 · 层级由调用与纠正数据自组织，不是人工归类'),
+				h(
+					'div',
+					{ className: 'dmo-pyramid-bands' },
+					PYRAMID_BANDS.map((tier, i) => h(
+						'div',
+						{
+							key: tier, className: `dmo-pyramid-band tone-${TIER_META[tier].tone}`,
+							// Narrower toward the top: the SHAPE carries the ranking, so a
+							// reader does not have to compare numbers to see the structure.
+							style: { width: `${100 - i * 18}%` },
+							'data-dmo': `skill-band-${tier}`,
+							// The narrow-top ORDER is data, not only CSS: a test (and a
+							// screen reader) must be able to read the ranking without
+							// parsing inline widths, which most serializers drop.
+							'data-band-rank': i + 1,
+							title: TIER_META[tier].role,
+						},
+						h('span', { className: 'dmo-pyramid-name' }, TIER_META[tier].label),
+						h('span', { className: 'dmo-pyramid-count' }, `${bandCount(tier)} 个`),
+					)),
+				),
+				exceptionRows.length
+					? h(
+							'div',
+							{ className: 'dmo-pyramid-exceptions', 'data-dmo': 'skill-exceptions' },
+							h('span', { className: 'dmo-measure-l' }, '例外，不参与排序：'),
+							exceptionRows.map((s) => h(Chip, { key: s.name, tone: TIER_META[tierOf(s)].tone }, `${TIER_META[tierOf(s)].label} · ${s.name}`)),
+						)
+					: null,
+			);
 			const toggleTitle = (s) => s.status === 'active'
 				? '停用（retire）'
 				: canActivate(s) ? '启用（activate）' : (activationNote || '启用暂不可用');
@@ -2533,6 +2606,7 @@ window.__ModuleLoader__.load({
 					? h('div', { className: 'dmo-empty' }, '宿主技能根不可读，系统技能暂不可列；结晶技能不受影响。')
 					: null,
 				!error && data ? activationNoteNode() : null,
+				shelf,
 				actMsg ? h('div', { className: 'dmo-card tight', role: 'status', 'data-dmo': 'skill-actmsg' }, actMsg) : null,
 				error
 					? h('div', { className: 'dmo-empty' }, `读取技能库失败：${error}`)
@@ -2576,11 +2650,19 @@ window.__ModuleLoader__.load({
 															// (the bridge gate reads this same bundle), so a
 															// separate "已发布宿主" badge would only echo
 															// the status chip. Scope still earns its own.
-															s.scope ? h(Chip, {}, s.scope === 'project' && s.scopeProject ? `${s.scope}:${s.scopeProject}` : s.scope) : null,
+															// The tier is the ranking; the raw count is the evidence behind
+											// it. A badge WITHOUT the count would make the label look
+											// decreed rather than measured.
+											h(Chip, { tone: TIER_META[tierOf(s)].tone, title: `${TIER_META[tierOf(s)].label}：${s.why || TIER_META[tierOf(s)].role}` }, TIER_META[tierOf(s)].label),
+											h(Chip, { tone: 'muted', title: s.why || '' }, useLabel(s)),
+											s.scope ? h(Chip, {}, s.scope === 'project' && s.scopeProject ? `${s.scope}:${s.scopeProject}` : s.scope) : null,
 														),
 											),
 										),
 										s.description ? h('div', { className: 'dmo-row-sum' }, s.description) : null,
+										// Say WHY this tier, in the row: a score with no stated reason
+										// is unfalsifiable, and the reader cannot argue with it.
+										tab === 'memory' && s.why ? h('div', { className: 'dmo-row-why', 'data-dmo': 'skill-tier-why' }, s.why) : null,
 									),
 									// Lifecycle controls, crystallized side only: the enable
 									// switch (activate/retire) and delete. Host bundles are

@@ -198,8 +198,8 @@ const fixtures = {
 			// The false/unknown variants are rendered by overriding this fixture.
 			activation: { available: true, reason: '', detail: '' },
 			memory: [
-				{ name: 'detached-restart', description: '会话跑在宿主内时用分离进程延迟重启', status: 'active', scope: 'global', scopeProject: '', kind: 'memory', dir: 'C:/x/.dsh/skills/detached-restart', files: [{ rel: '', name: 'SKILL.md', bytes: 4056 }, { rel: 'scripts/restart-relay.mjs', name: 'restart-relay.mjs', bytes: 5127 }] },
-				{ name: 'draft-skill', description: '一个还没转正的候选', status: 'candidate', scope: 'project', scopeProject: 'demo', kind: 'memory', dir: 'C:/x/.dsh/skills/draft-skill', files: [{ rel: '', name: 'SKILL.md', bytes: 300 }] },
+				{ name: 'detached-restart', description: '会话跑在宿主内时用分离进程延迟重启', status: 'active', scope: 'global', scopeProject: '', kind: 'memory', tier: 'general', why: '通用：跨 3 个项目使用、参数改写率 5%', uses: 12, last: Date.now() - 86400000, reusedAfterRewrite: true, dir: 'C:/x/.dsh/skills/detached-restart', files: [{ rel: '', name: 'SKILL.md', bytes: 4056 }, { rel: 'scripts/restart-relay.mjs', name: 'restart-relay.mjs', bytes: 5127 }] },
+				{ name: 'draft-skill', description: '一个还没转正的候选', status: 'candidate', scope: 'project', scopeProject: 'demo', kind: 'memory', tier: 'experiment', why: '候选：尚未通过质量闸门，使用次数不能替代批准', uses: 0, last: 0, dir: 'C:/x/.dsh/skills/draft-skill', files: [{ rel: '', name: 'SKILL.md', bytes: 300 }] },
 			],
 			host: [
 				{ name: 'skill-creator', description: 'Guide for creating effective skills.', source: 'user-dsh', kind: 'host', dir: 'C:/x/.dsh/skills/skill-creator', files: [{ rel: '', name: 'SKILL.md', bytes: 17957 }, { rel: 'scripts/init_skill.py', name: 'init_skill.py', bytes: 11627 }, { rel: 'scripts/quick_validate.py', name: 'quick_validate.py', bytes: 2165 }] },
@@ -731,6 +731,36 @@ ok(count(skillMem, 'title="停用（retire）"') === 1 && count(skillMem, 'title
 	ok(nonBoolView.includes('title="可用性状态未知') && !nonBoolView.includes('不可信文案'), 'non-boolean availability stays unknown and does not show untrusted detail');
 }
 ok(count(skillMem, 'data-dmo="skill-delete"') === 2, 'every crystallized row carries a delete button');
+
+// --- the pyramid shelf (2026-12-01) -----------------------------------------
+// The library ranks skills three ways (general/specialty/experiment) from data
+// the SERVER computed; the panel must render that ranking as a SHAPE and say
+// WHY, never re-derive a tier or show a bare score.
+{
+	const band = (tier) => count(skillMem, `data-dmo="skill-band-${tier}"`);
+	ok(band('general') === 1 && band('specialty') === 1 && band('experiment') === 1, 'the pyramid draws its three bands');
+	// The shape is the ranking. The shim drops inline style and custom data
+	// attributes, so assert the DOM ORDER of the three bands: peak first, base
+	// last. That ordering is what a reader sees, independent of how it is styled.
+	const order = ['skill-band-general', 'skill-band-specialty', 'skill-band-experiment']
+		.map((marker) => skillMem.indexOf(marker));
+	ok(order.every((at) => at >= 0), 'all three bands are present in the DOM');
+	ok(order[0] < order[1] && order[1] < order[2], `bands render peak-first (${order.join(' < ')})`);
+	ok(skillMem.includes('技能金字塔'), 'the shelf is labelled as the pyramid');
+	// Guardian/circuit are EXCEPTIONS, never bands: a fixture with one must show
+	// it in the exception strip and must not add a fourth band.
+	const withException = { ...fixtures['/api/memory-org/skills?v=0'].data, memory: [
+		...fixtures['/api/memory-org/skills?v=0'].data.memory,
+		{ name: 'sec-audit', description: '守护型', status: 'active', kind: 'memory', tier: 'guardian', why: '守护型：低频且零纠正', uses: 1, last: Date.now(), dir: 'C:/x/security', files: [] },
+	] };
+	const exceptHtml = serialize(FakeReact.createElement(T.SkillLibrary, { data: withException, loading: false, error: null, tab: 'memory', onTab() {}, onOpenMemory() {}, onOpenHost() {}, onToggle() {}, onDelete() {}, actMsg: '', toggleBusy: '', filter: '', setFilter() {} }));
+	ok(exceptHtml.includes('例外，不参与排序') && exceptHtml.includes('sec-audit'), 'guardian skills are listed as exceptions');
+	ok(count(exceptHtml, 'dmo-pyramid-band ') === 3, 'an exception does not create a fourth band');
+}
+// Every crystallized row states its tier AND the measurement behind it.
+ok(count(skillMem, 'data-dmo="skill-tier-why"') === 2, 'each crystallized row says why it holds its tier');
+ok(skillMem.includes('暂无调用记录'), 'a skill with no measured use says so instead of rendering a fake zero');
+ok(!skillMem.includes('data-dmo="skill-pyramid"') || count(skillHost, 'data-dmo="skill-pyramid"') === 0, 'the system tab carries no pyramid (it ranks only crystallized skills)');
 ok(count(skillHost, 'data-dmo="skill-toggle"') === 0 && count(skillHost, 'data-dmo="skill-delete"') === 0, 'system rows carry no lifecycle controls');
 // ONE renderer for ONE store: opening a bundle from either tab gives the same
 // view — SKILL.md body, clickable file tree, and the way back lands the reader
