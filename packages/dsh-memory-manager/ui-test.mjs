@@ -1390,6 +1390,7 @@ ok(T.relTime(new Date(Date.now() - 3600_000).toISOString()) === '1 小时前', '
 	}
 	// index has a page too (the MEMORY.md registry at zone '').
 	ok(/role="button"/.test(nodeTags.index), 'the index node links to the MEMORY.md registry');
+	ok(/role="button"/.test(nodeTags.inbox), 'the issue inbox opens its real panel');
 
 	// Structural nodes: no button role, no clickable class — nothing to dead-end on.
 	for (const key of ['src', 'sag', 'ctx', 'gate', 'sig']) {
@@ -1398,14 +1399,13 @@ ok(T.relTime(new Date(Date.now() - 3600_000).toISOString()) === '1 小时前', '
 		ok(!/clickable/.test(nodeTags[key]), `${key} must not look clickable`);
 	}
 
-	// And the targets themselves: click through a wrapper that records the arg.
 	const seen = [];
-	const probe = T.renderArchitectureForTest
-		? T.renderArchitectureForTest(model, (t) => seen.push(t))
-		: null;
-	if (!probe) {
-		// Fall back to asserting the mapping table's effect through the rendered
-		// handlers is covered by the role checks above; nothing more to add here.
+	const nodes = elements(FakeReact.createElement(T.Architecture, { model, onZone: (target) => seen.push(target) }));
+	nodes.find((n) => n.props?.['data-dmo'] === 'arch-node-inbox')?.props.onClick();
+	ok(seen[0]?.kind === 'inbox', 'the diagram navigates to the issue inbox');
+	for (const key of ['memory-body-read', 'health-file-read', 'issue-posted', 'issue-read', 'issue-disposition', 'issue-recheck-input', 'issue-rechecked']) {
+		const edge = nodes.find((n) => n.props?.['data-dmo'] === `flow-edge-${key}`);
+		ok(edge?.props.className.includes('flow-unknown'), `${key} stays unknown without an observation`);
 	}
 }
 

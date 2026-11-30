@@ -1,6 +1,8 @@
 const MINUTE = 60_000;
 const REVIEW_INTERVAL = 24 * 60 * MINUTE;
 
+export const isInboxFingerprint = value => typeof value === 'string' && /^(?:[0-9a-f]{8}|i1-[0-9a-f]{64})$/.test(value);
+
 /** Select a due item without updating its observation or disposition history. */
 export function selectInboxWork(items, now = Date.now()) {
   if (!Array.isArray(items) || !Number.isFinite(now)) return null;

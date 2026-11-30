@@ -159,6 +159,12 @@ records *why* we believed it then.
 
 The overview’s `closureEvidence` reports whether recall completion, an active tool or a completed tool appeared in a short activity window. The public query accepts neither a task ID nor a review answer. Task correlation and human review remain unverified. `memory_read(kind=live_flow)` returns live edges and drop counts in this release.
 
+### Memory files and issue handling
+
+The architecture shows two readers of memory files. Sessions use `memory_read` to inspect the original content. `memory_check` scans function files and sends findings to the issue inbox. Use `memory_inbox(action=list, fingerprint=...)` to read the ticket selected in a maintenance hint.
+
+After fixing a stale function summary, call `memory_check(fingerprint=...)` on the default memory root. The check scans the root and attempts to resolve only the selected R3 ticket. It rereads the file and checks the summary date, latest iteration and file hash before recording a resolution. A recurring finding reopens the same ticket. Other tickets require their own evidence. Decisions involving human trust stay with the user. The activity arrows show observed reads, deliveries, status changes and verified resolutions.
+
 ### Distillation governance pilot
 
 1. Use `memory_distill_review(action=list)` to find the current `area:<feature>` material version and source passages. Read the passages and record a conclusion with `review`.

@@ -4,6 +4,9 @@ const ACTIVE_TIMEOUT_MS = 60_000;
 const MIN_TTL_MS = 5_000;
 const DEFAULT_TTL_MS = 120_000;
 const MAX_TTL_MS = 300_000;
+export const MAINTENANCE_EDGES = Object.freeze([
+  'memory-body-read', 'health-file-read', 'issue-posted', 'issue-read', 'issue-disposition', 'issue-recheck-input', 'issue-rechecked',
+]);
 const DIRECT = new Map([
   ['memory_write', 'e2'], ['memory_insight', 'e3'],
 ]);
@@ -131,6 +134,13 @@ export function createLiveFlow({ now = Date.now, ttlMs = DEFAULT_TTL_MS } = {}) 
     },
     usageMatched() {
       remember('e13', 'finished', clock());
+      notify();
+    },
+    maintenanceObserved(edge) {
+      if (!MAINTENANCE_EDGES.includes(edge)) return;
+      const time = clock();
+      expire(time);
+      remember(edge, 'finished', time);
       notify();
     },
     indexMatched(source) {

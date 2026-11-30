@@ -506,7 +506,8 @@ export class MemoryInbox {
    */
   async list(filter = {}) {
     return this.mutate(async () => {
-      let items = [...this.items.values()];
+      const item = filter.fingerprint === undefined ? undefined : this.items.get(filter.fingerprint);
+      let items = filter.fingerprint === undefined ? [...this.items.values()] : item ? [item] : [];
       if (filter.status !== undefined) items = items.filter((item) => item.status === filter.status);
       if (filter.from !== undefined) items = items.filter((item) => item.from === filter.from);
       if (filter.severity !== undefined) items = items.filter((item) => item.severity === filter.severity);

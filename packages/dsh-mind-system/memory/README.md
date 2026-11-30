@@ -158,6 +158,12 @@ memory/
 
 [`closure-stream.js`](src/closure-stream.js) 保留 legacy `live_flow` 作为活动诊断；没有任务绑定的全局活动不能在查询时补上 `taskId` 或 `review` 变为关联证据。显式事件须在进入时绑定任务与前序事件引用；已完成动作可以保留，工具 finished 不等于持久结果。冲突或容量截断标记不完整；`independentReview` 始终为 `false`，`declaredIndependentReview` 仅表示调用方声明的参与者不同，不认证真人身份。
 
+### 记忆文件与工单处置
+
+实时架构中的记忆文件有两个消费端。会话用 `memory_read` 读取原文，`memory_check` 扫描功能文件并把发现投递到问题收件箱。agent 可用 `memory_inbox(action=list, fingerprint=...)` 读取提示中指定的工单，按当前任务的授权核查和处置。
+
+修复功能域摘要过期后，用 `memory_check(fingerprint=...)` 在默认记忆根执行全库体检，并只尝试核销指定的 R3 工单。它回读对应文件，核对摘要日期、最新迭代和文件哈希后才写回处置结果。同类问题再次出现时会重开原工单。其他问题仍按各自证据处置，涉及人工信任边界的工单由用户决定。活动箭头分别显示真实发生的读取、投递、状态更新和复检核销。
+
 ### 蒸馏治理试点
 
 1. 用 `memory_distill_review(action=list)` 定位 `area:<功能域>` 的原文和素材版本。读完原文后用 `review` 提交当前版本的结论。

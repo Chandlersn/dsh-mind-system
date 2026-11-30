@@ -80,12 +80,14 @@ export function summaryCandidate(item, canonical, scope) {
 }
 
 // Only the registered memory_check path supplies an actual completed scan.
-export async function reconcileSummaries({ root, scope, inbox, snapshots, scanned, current }) {
+export async function reconcileSummaries({ root, scope, inbox, snapshots, scanned, current, onCandidate }) {
   const outcomes = [];
   for (const { item, canonical } of snapshots) {
     try {
       const candidate = summaryCandidate(item, canonical, scope);
-      if (!candidate || current.has(item.fingerprint)) continue;
+      if (!candidate) continue;
+      onCandidate?.();
+      if (current.has(item.fingerprint)) continue;
       const { subject, originalNewest } = candidate;
       const slug = subject.slice('functions/'.length, -'.md'.length);
       if (!scanned.has(slug)) throw Error('本次完整检查未读到对应受管文件');

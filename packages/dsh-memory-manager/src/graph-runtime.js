@@ -52,11 +52,11 @@ export function classifyEdges(f) {
     `confirmed negative rules=${f.activeNegativeRules}`);
   add('valves -> decision ledger', 'V->L', f.ledgerRows > 0 ? 'running' : 'no_data',
     `ledger rows=${f.ledgerRows}`);
-  add('valves -> weekly patrol', 'V->I', f.patrolReports > 0 ? 'running' : 'no_data',
+  add('valves -> weekly patrol', 'V->D', f.patrolReports > 0 ? 'running' : 'no_data',
     `patrol reports=${f.patrolReports}`);
   add('valves -> recall probe', 'V->K', f.recallProbeChecked ? 'running' : 'no_data',
     `patrol recall_boundary.probe.checked=${f.recallProbeChecked}`);
-  add('memory -> issue inbox', 'R->I', f.inboxEntries > 0 ? 'running' : 'no_data',
+  add('memory -> issue inbox', 'H->I', f.inboxEntries > 0 ? 'running' : 'no_data',
     `inbox entries=${f.inboxEntries}`);
   add('execution -> runtime store', 'X->S', f.totalRuns > 0 && f.recipeLibrary > 0 ? 'running' : 'no_data',
     `runs=${f.totalRuns}, recipe_library=${f.recipeLibrary}`);
@@ -119,6 +119,14 @@ export function classifyEdges(f) {
   for (const [id, edge] of unobservable) {
     add(id, edge, 'unknown', `${edge}: model decision / optional bridge; tool-call rows cannot attribute the choice`);
   }
+  for (const [id, edge, detail] of [
+    ['memory -> stored files', 'R->D', 'requires a write receipt bound to the stored version'],
+    ['stored files -> agent', 'D->A', 'requires a read bound to a named file and session'],
+    ['stored files -> health check', 'D->H', 'file reads are available as recent activity'],
+    ['issue inbox -> agent', 'I->A', 'exact ticket reads are available as recent activity'],
+    ['agent -> issue disposition', 'A->I', 'disposition updates are available as recent activity'],
+    ['issue inbox -> health recheck', 'I->H', 'verified R3 resolutions are available as recent activity'],
+  ]) add(id, edge, 'unknown', detail);
   // Aggregate counts cannot establish that records belong to the same operation,
   // signature, agent, or producer. Preserve those limits even when counts are positive.
   const uncorrelated = new Set(['clis.run -> outbox',

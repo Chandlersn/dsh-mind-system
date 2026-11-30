@@ -1682,7 +1682,7 @@ window.__ModuleLoader__.load({
 		/**
 		 * Live architecture diagram — a REAL drawing (SVG), not a row of cards.
 		 *
-		 * Layout (all coordinates fixed, viewBox 0 0 1120 600):
+		 * Layout uses fixed coordinates for recall and maintenance.
 		 *   band 1  y  20- 82   来源：会话 / 外部知识库
 		 *   band 2  y 150-228   蒸馏链：每日 → 功能 → 思想 → 道   (+ 台账/技能 支撑面)
 		 *   band 3  y 296-366   索引 MEMORY.md（派生物，各层收行于此）
@@ -1692,7 +1692,12 @@ window.__ModuleLoader__.load({
 		 * Nodes show server counts; structural edges show direction without claiming
 		 * that historical counts verify stage health or a closed loop.
 		 */
-		const FLOW_LABELS = { e2: '每日线索 → 功能域', e3: '功能域 → 思想', e4: '思想 → 道', e6: '功能域 → 索引', e7: '思想 → 索引', e9: '能力台账 → 索引', e10: '索引匹配已进入步骤的召回候选', e11: '索引读取工具调用', e12: '召回消息插入已进入的步骤（未证明模型使用）', e13: '使用数据 → 召回匹配', e14: '会话 → 使用信号记录', e15: 'SAG 搜索调用' };
+		const MAINTENANCE_LABELS = {
+			'memory-body-read': '会话读取记忆正文', 'health-file-read': '体检读取功能文件',
+			'issue-posted': '体检发现写入收件箱', 'issue-read': '按指纹读取工单',
+			'issue-disposition': '工单处置状态写入', 'issue-recheck-input': 'R3 工单进入复检', 'issue-rechecked': 'R3 回读复核后写回结果',
+		};
+		const FLOW_LABELS = { e2: '每日线索 → 功能域', e3: '功能域 → 思想', e4: '思想 → 道', e6: '功能域 → 索引', e7: '思想 → 索引', e9: '能力台账 → 索引', e10: '索引匹配已进入步骤的召回候选', e11: '索引读取工具调用', e12: '召回消息插入已进入的步骤（未证明模型使用）', e13: '使用数据 → 召回匹配', e14: '会话 → 使用信号记录', e15: 'SAG 搜索调用', ...MAINTENANCE_LABELS };
 		function flowState(flow, key, now = Date.now()) {
 			const edge = Object.hasOwn(FLOW_LABELS, key) && flow?.edges && Object.hasOwn(flow.edges, key) ? flow.edges[key] : null;
 			const validTime = (value) => Number.isFinite(value) && Number.isFinite(new Date(value).getTime());
@@ -1759,6 +1764,8 @@ window.__ModuleLoader__.load({
 			insights: { kind: 'zone', zone: 'insights' },
 			dao: { kind: 'zone', zone: 'dao' },
 			capabilities: { kind: 'zone', zone: 'capabilities' },
+			files: { kind: 'zone', zone: 'functions' },
+			inbox: { kind: 'inbox' },
 			// The index node is the MEMORY.md registry. Its page is a zone view with an
 			// EMPTY zone name (the panel's existing convention: zone '' === index), not
 			// a `kind:'index'` view — that kind belongs to the Reader, not the router.
@@ -1831,7 +1838,7 @@ window.__ModuleLoader__.load({
 		function renderArchitecture(m, onZone, expanded = false, setExpanded) {
 			const capture = captureEdge(m.capture);
 			const W = 1120;
-			const H = 600;
+			const H = 754;
 			const flowProps = (key) => {
 				const { phase, at, expired } = flowState(m.liveFlow, key);
 				const status = { active: '进行中', finished: '已观察到完成事件', failed: '失败', unknown: expired ? '活动已过期' : '暂无近期观测' }[phase];
@@ -1875,6 +1882,7 @@ window.__ModuleLoader__.load({
 			const currentFlows = Object.entries(FLOW_LABELS).flatMap(([key, name]) => {
 				const { phase, expired, at, expiresAt } = flowState(m.liveFlow, key);
 				const edge = m.liveFlow?.edges?.[key];
+				if (Object.hasOwn(MAINTENANCE_LABELS, key)) return phase === 'finished' ? [name] : [];
 				if (key === 'e15' && edge?.source === 'automatic') {
 					if (expired || at === null || expiresAt === null || expiresAt <= at) return [];
 					const outcomes = { success: '已返回', failed: '失败', timeout: '超时', cancelled: '已取消', unknown: '结果未知' };
@@ -2014,6 +2022,27 @@ window.__ModuleLoader__.load({
 							h('text', { key: 'k8', x: 662, y: 582, className: 'dmo-edge-label' }, '未知或已过期'),
 							h('line', { key: 'k9', x1: 825, y1: 578, x2: 860, y2: 578, className: 'dmo-edge muted' }),
 							h('text', { key: 'k10', x: 867, y: 582, className: 'dmo-edge-label' }, '静态关系（无实时观测）'),
+						]),
+						h('g', { key: 'maintenance', 'data-dmo': 'maintenance-flow', 'aria-label': '读取记忆与处置问题' }, [
+							h('text', { key: 'heading', x: 40, y: 610, className: 'dmo-node-tier' }, '问题处置与复检'),
+							h('path', { d: 'M230 654 L300 654', ...flowProps('health-file-read') }),
+							label('health-read', 265, 646, '扫描'),
+							h('path', { d: 'M500 649 L570 649', ...flowProps('issue-posted') }),
+							label('post', 535, 641, '投递'),
+							h('path', { d: 'M500 673 L570 673', ...flowProps('issue-rechecked') }),
+							label('recheck', 535, 666, '复检写回'),
+							h('path', { d: 'M570 692 L500 692', ...flowProps('issue-recheck-input') }),
+							label('recheck-input', 535, 686, 'R3 工单'),
+							h('path', { d: 'M760 649 L850 649', ...flowProps('issue-read') }),
+							label('read-issue', 805, 641, '按指纹读取'),
+							h('path', { d: 'M850 673 L760 673', ...flowProps('issue-disposition') }),
+							label('update', 805, 666, '记录处置'),
+							h('path', { d: 'M135 694 L135 727 L965 727 L965 694', ...flowProps('memory-body-read') }),
+							label('read-body', 550, 719, '读取原文'),
+							node('files', { x: 40, y: 628, w: 190, h: 66, name: '记忆文件', role: '会话读取 · 体检扫描' }),
+							node('health', { x: 300, y: 628, w: 200, h: 66, name: '体检与复检', role: '按工单回读 R3 摘要' }),
+							node('inbox', { x: 570, y: 628, w: 190, h: 66, name: '问题收件箱', role: '待办 · 处置结果' }),
+							node('maintainer', { x: 850, y: 628, w: 230, h: 66, name: 'Agent / 用户', role: '按任务权限核查和处置' }),
 						]),
 					),
 				),

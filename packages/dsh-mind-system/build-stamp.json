@@ -137,11 +137,11 @@
     },
     "memory/README.en.md": {
       "source": "dsh-memory-manager/README.en.md",
-      "sha256": "4ca073cf14be0fffb51b2d62f45738517b8d310431ebe242dccb6948c29299ab"
+      "sha256": "61fcfb1c5d44572ca7f0c9b0d9ae77b8d851c31d894a85508dd6395730f63b6b"
     },
     "memory/README.md": {
       "source": "dsh-memory-manager/README.md",
-      "sha256": "055500e4b8441cc533cfe56cd7ddbe2faca980015cafc5069b00653615f08442"
+      "sha256": "4a8e3447bbf183e1876e93eb65475fe2fa36c50e521ec4897a50078d36269edd"
     },
     "memory/api-test.mjs": {
       "source": "dsh-memory-manager/api-test.mjs",
@@ -149,7 +149,7 @@
     },
     "memory/client.js": {
       "source": "dsh-memory-manager/client.js",
-      "sha256": "d8f0906bd38a319eb147bf9987fa6d8e93f0ac33d07ae673be60f03c2f7deb4b"
+      "sha256": "c69ef4b449873014b3535bdca0cb226bc92272fed9788db6faa89ab1150c420f"
     },
     "memory/harness-test.mjs": {
       "source": "dsh-memory-manager/harness-test.mjs",
@@ -157,7 +157,7 @@
     },
     "memory/health-inbox.js": {
       "source": "dsh-memory-manager/health-inbox.js",
-      "sha256": "cba50182296b9e29e5b1df3bcf440f15b37920870bd45428bdb27847f86fbd6a"
+      "sha256": "285af8fe8ce1bd14ae498440670eebe92805f3d383019909b3b40f04cf5d1634"
     },
     "memory/icon.svg": {
       "source": "dsh-memory-manager/icon.svg",
@@ -177,7 +177,7 @@
     },
     "memory/server.js": {
       "source": "dsh-memory-manager/server.js",
-      "sha256": "e6e26962fb69e94e7266366d8d3b3f6673e73f3a530b0fc35c8fa42c63d3b1a1"
+      "sha256": "15e21743990edb9d53ceb8fad65684a08b62373f7df8f8b0d4ce2bce170ec45b"
     },
     "memory/src/activity-health-check.js": {
       "source": "dsh-memory-manager/src/activity-health-check.js",
@@ -261,7 +261,7 @@
     },
     "memory/src/graph-runtime.js": {
       "source": "dsh-memory-manager/src/graph-runtime.js",
-      "sha256": "172f9124509a3ac01aa29e29b951410bb65635e0dca4f348efafebcf0aad241a"
+      "sha256": "eceb937db116b41e7ce61ef3d2cc8f9af0d70fce7529f6c075afb0d9d69675e6"
     },
     "memory/src/growth-artifact.js": {
       "source": "dsh-memory-manager/src/growth-artifact.js",
@@ -293,7 +293,7 @@
     },
     "memory/src/inbox-work.js": {
       "source": "dsh-memory-manager/src/inbox-work.js",
-      "sha256": "447aa62927dfcc714aecb3cacf5fbaaa88d21d4d39eeb0b075cd57f611c55837"
+      "sha256": "6e376ba10cadf9e79c48e243dbadd6c819dbd8c471b6dd6cf9fb2d10c2fc7a57"
     },
     "memory/src/layer-gate.js": {
       "source": "dsh-memory-manager/src/layer-gate.js",
@@ -305,7 +305,7 @@
     },
     "memory/src/live-flow.js": {
       "source": "dsh-memory-manager/src/live-flow.js",
-      "sha256": "b5fb2190f92369c78cba0b0abd368adb2acf0c0a7470a6848b9a943fec7249b9"
+      "sha256": "897574c4374cbf6dd8f9ca2ff613d9f58b86a6dab04c989d907582df94668869"
     },
     "memory/src/markdown.js": {
       "source": "dsh-memory-manager/src/markdown.js",
@@ -369,7 +369,7 @@
     },
     "memory/src/summary-reconcile.js": {
       "source": "dsh-memory-manager/src/summary-reconcile.js",
-      "sha256": "438ad587534478fa46e4282ac103e9d35b15ed6c8740fc407cc9996d18a806e0"
+      "sha256": "c31269a710449e5be3e45e488d454bce9ea94d1893f09315fd0f91688cc58d58"
     },
     "memory/src/usage-correlation-reader.js": {
       "source": "dsh-memory-manager/src/usage-correlation-reader.js",
@@ -993,7 +993,7 @@
     },
     "memory/tests/summary-reconcile.test.js": {
       "source": "dsh-memory-manager/tests/summary-reconcile.test.js",
-      "sha256": "02c394238e8711b5ea8c0814871e1c9107570afd11d4d5c1fdcb90f3dac55a10"
+      "sha256": "4ce8e0f6b6d997ba9f6309b9de4a9e8935eece9462cf6f902613496664d8ef88"
     },
     "memory/tests/supersede-safety.test.js": {
       "source": "dsh-memory-manager/tests/supersede-safety.test.js",
@@ -1093,7 +1093,7 @@
     },
     "memory/ui-test.mjs": {
       "source": "dsh-memory-manager/ui-test.mjs",
-      "sha256": "99f77de83bd6ba94f42d3cf26be1d72ae32056745fa949a075384e50a6438a60"
+      "sha256": "5fe4ed01fb463d9e882a5c59b81fbc6294f58130dbb69d323747e4a46732db64"
     },
     "meta/README.md": {
       "source": "dsh-meta-framework/README.md",
