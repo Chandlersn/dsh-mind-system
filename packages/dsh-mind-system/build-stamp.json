@@ -149,7 +149,7 @@
     },
     "memory/client.js": {
       "source": "dsh-memory-manager/client.js",
-      "sha256": "c69ef4b449873014b3535bdca0cb226bc92272fed9788db6faa89ab1150c420f"
+      "sha256": "c270715d5d8943a6ec2d4cec4d74be2c87a3ea7ef64309d3bdcc7c8a76787198"
     },
     "memory/harness-test.mjs": {
       "source": "dsh-memory-manager/harness-test.mjs",
@@ -177,7 +177,7 @@
     },
     "memory/server.js": {
       "source": "dsh-memory-manager/server.js",
-      "sha256": "15e21743990edb9d53ceb8fad65684a08b62373f7df8f8b0d4ce2bce170ec45b"
+      "sha256": "43f591f15c53897e27a37dc4e8ea5244de955caff6e66bea16ccadb5fab06ccf"
     },
     "memory/src/activity-health-check.js": {
       "source": "dsh-memory-manager/src/activity-health-check.js",
@@ -261,7 +261,7 @@
     },
     "memory/src/graph-runtime.js": {
       "source": "dsh-memory-manager/src/graph-runtime.js",
-      "sha256": "eceb937db116b41e7ce61ef3d2cc8f9af0d70fce7529f6c075afb0d9d69675e6"
+      "sha256": "ee7a30a48ffaee072190d13bca887dbec8fa689e775c1139ee3364d7b0aa4e28"
     },
     "memory/src/growth-artifact.js": {
       "source": "dsh-memory-manager/src/growth-artifact.js",
@@ -354,6 +354,10 @@
     "memory/src/root-transaction.js": {
       "source": "dsh-memory-manager/src/root-transaction.js",
       "sha256": "edd5122503c02b5f3bfb2acbb1eff45623aa50d190736314e5db4707dcc801fb"
+    },
+    "memory/src/sag-activity.js": {
+      "source": "dsh-memory-manager/src/sag-activity.js",
+      "sha256": "5f2fe829e12e5599c2afcb3c146411aaf37719ebc8464036f48538c5d574f86e"
     },
     "memory/src/sag.js": {
       "source": "dsh-memory-manager/src/sag.js",
@@ -481,7 +485,7 @@
     },
     "memory/tests/client-runtime-snapshot.test.js": {
       "source": "dsh-memory-manager/tests/client-runtime-snapshot.test.js",
-      "sha256": "7ba4112e24d51f7c205f75d18a0124b1f2af7a5f7f1d881a7979ae84eda24d9e"
+      "sha256": "c89e3e7fd935c46e7b72a67caf68d7a09d174128fe70ccb87490e85b9d80c871"
     },
     "memory/tests/client-skill-activation.test.js": {
       "source": "dsh-memory-manager/tests/client-skill-activation.test.js",
@@ -954,6 +958,10 @@
     "memory/tests/run-all.mjs": {
       "source": "dsh-memory-manager/tests/run-all.mjs",
       "sha256": "4a3e2db5978237a2b5494c1154059a827593d334af2c5ed1d18dd2aaf248e7cc"
+    },
+    "memory/tests/sag-activity-graph.test.js": {
+      "source": "dsh-memory-manager/tests/sag-activity-graph.test.js",
+      "sha256": "671cb8b47416aefe35c67632fe0d3206c90d8dd6b0a6a90a6ec7f38f5dc13a94"
     },
     "memory/tests/sag-bridge.test.js": {
       "source": "dsh-memory-manager/tests/sag-bridge.test.js",

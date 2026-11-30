@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { summarizeSagActivity } from './sag-activity.js';
 
 /** Resolve store paths from env/cwd so server and CLI share one implementation. */
 export function resolveGraphPaths(env = process.env, cwd = 'D:/dsh') {
@@ -15,6 +16,53 @@ export function resolveGraphPaths(env = process.env, cwd = 'D:/dsh') {
   const runtimeDb = runtimeCandidates.map(root => join(root, '.execution-runtime', 'runtime.sqlite')).find(p => existsSync(p))
     ?? join(cwd, '.execution-runtime', 'runtime.sqlite');
   return { dshHome, clisDb: join(dshHome,'storages','clis-events.sqlite'), valveDb: join(dshHome,'storages','clis-event-inbox.sqlite'), runtimeDb };
+}
+
+/**
+ * Bounded read-only counts from the execution runtime's own SQLite store.
+ *
+ * Every value is either a number from a completed query or null. A closed or
+ * missing store returns nulls so the classifier reports `unknown` rather than a
+ * zero that would read as "nothing ever ran".
+ */
+export function collectRuntimeFacts(dbPath) {
+  const empty = {
+    totalRuns: null, recipeLibrary: null, dispatchEvents: null, completedRuns: null, settledAttempts: null,
+    analyses: null, proposedAnalyses: null, autoEligibleProposals: null, reviewProposals: null,
+    repairs: null, repairFailures: null, independentRepairTasks: null,
+  };
+  if (typeof dbPath !== 'string' || !existsSync(dbPath)) return empty;
+  let db;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    // A missing table means an older store, not an empty one: report unknown.
+    const count = (sql) => {
+      try { return db.prepare(sql).get()?.n ?? null; } catch { return null; }
+    };
+    return {
+      totalRuns: count('SELECT COUNT(*) AS n FROM runs'),
+      recipeLibrary: count('SELECT COUNT(*) AS n FROM recipe_library'),
+      dispatchEvents: count("SELECT COUNT(*) AS n FROM events WHERE kind = 'dispatch_started'"),
+      completedRuns: count("SELECT COUNT(*) AS n FROM runs WHERE status = 'completed'"),
+      settledAttempts: count("SELECT COUNT(*) AS n FROM attempts WHERE status = 'settled'"),
+      analyses: count('SELECT COUNT(*) AS n FROM analyses'),
+      proposedAnalyses: count("SELECT COUNT(*) AS n FROM analyses WHERE json_extract(result_json,'$.status') = 'proposed'"),
+      // A proposal that may run without a human and one that may not are different
+      // facts; collapsing them would make "blocked by review" look like a repair.
+      autoEligibleProposals: count(`SELECT COUNT(*) AS n FROM analyses
+        WHERE json_extract(result_json,'$.status') = 'proposed'
+        AND json_extract(result_json,'$.repair.requiresHumanReview') = 0`),
+      reviewProposals: count(`SELECT COUNT(*) AS n FROM analyses
+        WHERE json_extract(result_json,'$.status') = 'proposed'
+        AND json_extract(result_json,'$.repair.requiresHumanReview') = 1`),
+      repairs: count('SELECT COUNT(*) AS n FROM repairs'),
+      repairFailures: count('SELECT COUNT(*) AS n FROM repair_failures'),
+      // Counted per task so one task repairing itself cannot fake a cross-task pattern.
+      independentRepairTasks: count('SELECT COUNT(DISTINCT task_id) AS n FROM repairs'),
+    };
+  } catch {
+    return empty;
+  } finally { try { db?.close(); } catch { /* A failed close must not hide the counts. */ } }
 }
 
 /**
@@ -108,11 +156,22 @@ export function classifyEdges(f) {
   add('agent -> memory (read events)', 'A->R', f.memoryReadEvents > 0 ? 'running' : 'no_data',
     `memory read events=${f.memoryReadEvents} (recall excluded as self-produced)`);
 
+  // A->K is the diagram's dashed "agent 调用 memory_sag 检索正文" edge. It used to
+  // have no check at all, which is why a real retrieval path was invisible here.
+  // Two sources, kept apart on purpose: the persisted activity ledger records that
+  // this plugin dispatched a search; the usage ledger's `read` rows cannot show a
+  // search happened. Neither authenticates who asked for it.
+  add('agent -> SAG recall', 'A->K', f.sagSearches > 0 || f.sagJoined > 0 ? 'observed' : 'no_data',
+    `sag dispatches=${f.sagSearches}, joins=${f.sagJoined}, source=${f.sagSource ?? 'unavailable'}` +
+    (f.sagRecent > 0 ? `, observed in last 24h=${f.sagRecent}` : '; no observation in the last 24h'));
+  edges[edges.length - 1].evidenceScope = 'historical';
+  edges[edges.length - 1].currentActivity = 'unknown';
+  edges[edges.length - 1].latestReceiptAt = f.sagLatestAt ?? null;
+
   const unobservable = [
     ['agent -> meta-framework', 'A->F'],
     ['agent -> valves', 'A->V'],
     ['agent -> execution-runtime', 'A->X'],
-    ['agent -> SAG recall', 'A->K'],
     ['CLIS -> meta optional classification', 'C->F'],
     ['memory -> valves optional bridge', 'R->V'],
   ];
@@ -133,6 +192,11 @@ export function classifyEdges(f) {
     'execution -> runtime store', 'execution -> verifier evidence',
     'analysis proposal -> repair execution', 'repair -> cross-task pattern',
     'agent -> CLIS (adopted intervention)', 'agent -> memory (read events)']);
+  // Historical correlation is what the dashed A->K bridge can claim: this plugin
+  // dispatched a body search at a known time. It still does not attribute the
+  // choice to the agent, so it never becomes a "running" verdict.
+  const historical = new Set(['outbox -> valves inbox', 'valves consumption -> clis feedback',
+    'agent -> SAG recall']);
   const required = {
     'clis.run -> outbox': ['events', 'pending'],
     'outbox -> valves inbox': ['receiptMatch'],
@@ -146,6 +210,7 @@ export function classifyEdges(f) {
     'execution -> analysis (proposal)': ['analyses', 'proposedAnalyses'],
     'analysis proposal -> repair execution': ['repairs', 'proposedAnalyses', 'autoEligibleProposals', 'reviewProposals'],
     'agent-mind -> situation judgment': ['dispatchSamples', 'dispatchMatched'],
+    'agent -> SAG recall': ['sagSearches', 'sagJoined'],
   };
   for (const edge of edges) {
     if (uncorrelated.has(edge.id)) {
@@ -161,7 +226,7 @@ export function classifyEdges(f) {
   // No remaining collector observation provides that linkage.
   for (const edge of edges) {
     edge.detail = edge.detail.replace(/\b(?:undefined|null)\b/g, 'unavailable');
-    if (!['outbox -> valves inbox', 'valves consumption -> clis feedback'].includes(edge.id) && edge.status !== 'unknown') {
+    if (!historical.has(edge.id) && edge.status !== 'unknown') {
       edge.status = 'unknown';
       edge.detail += '; source does not establish this graph edge';
     }
@@ -176,7 +241,7 @@ export function classifyEdges(f) {
 }
 
 /** Match bounded producer receipts with consumer identities, read-only. */
-export function collectFacts({ clisDb, valveDb, dshHome } = {}) {
+export function collectFacts({ clisDb, valveDb, dshHome, runtimeDb } = {}) {
   const facts = {
     events: null, pending: null, receiptMatch: null, feedbackMatch: null,
     receiptLatestAt: null, feedbackReceiptLatestAt: null,
@@ -187,9 +252,25 @@ export function collectFacts({ clisDb, valveDb, dshHome } = {}) {
     completedRuns: null, settledAttempts: null, analyses: null, proposedAnalyses: null,
     autoEligibleProposals: null, reviewProposals: null, repairs: null,
     repairFailures: null, independentRepairTasks: null,
+    sagSearches: null, sagJoined: null, sagRecent: null, sagLatestAt: null, sagSource: null,
   };
   const paths = resolveGraphPaths();
   const root = dshHome ?? paths.dshHome;
+  // The runtime store is a separate process's database; its counts are read
+  // independently so a missing one degrades only those edges. A caller passing
+  // explicit store paths is isolating one source, so the others must not fall
+  // back to the live machine's files behind its back.
+  const isolated = clisDb !== undefined || valveDb !== undefined || runtimeDb !== undefined;
+  Object.assign(facts, isolated && runtimeDb === undefined ? {} : collectRuntimeFacts(runtimeDb ?? paths.runtimeDb));
+  // A missing or empty SAG ledger stays null: it is "never observed", not zero.
+  const sag = isolated && dshHome === undefined ? { status: 'missing' } : summarizeSagActivity(root);
+  if (sag.status === 'available') {
+    facts.sagSearches = sag.explicit + sag.automatic;
+    facts.sagJoined = sag.joined;
+    facts.sagRecent = sag.recent;
+    facts.sagLatestAt = sag.latestAt;
+    facts.sagSource = 'declared activity ledger';
+  }
   const producerPath = clisDb ?? join(root, 'storages', 'clis-events.sqlite');
   const consumerPath = valveDb ?? join(root, 'storages', 'clis-event-inbox.sqlite');
   let producer, consumer;

@@ -1838,7 +1838,7 @@ window.__ModuleLoader__.load({
 		function renderArchitecture(m, onZone, expanded = false, setExpanded) {
 			const capture = captureEdge(m.capture);
 			const W = 1120;
-			const H = 754;
+			const H = 812;
 			const flowProps = (key) => {
 				const { phase, at, expired } = flowState(m.liveFlow, key);
 				const status = { active: '进行中', finished: '已观察到完成事件', failed: '失败', unknown: expired ? '活动已过期' : '暂无近期观测' }[phase];
@@ -2011,18 +2011,6 @@ window.__ModuleLoader__.load({
 							node('gate', { x: 390, y: 430, w: 262, h: 74, name: '召回准入', role: '预算 / 分层 / 阀门规则' }),
 							node('sig', { x: 730, y: 430, w: 350, h: 74, name: '使用信号', count: m.recallEvents, unit: '条召回曝光（未去重）', role: `总事件 ${displayCount(m.signals)} · 正向/纠正 ${displayCount(m.verdicts)}` }),
 						]),
-						h('g', { key: 'legend' }, [
-							h('line', { key: 'k1', x1: 40, y1: 578, x2: 75, y2: 578, className: 'dmo-edge business' }),
-							h('text', { key: 'k2', x: 82, y: 582, className: 'dmo-edge-label' }, '操作进行中'),
-							h('line', { key: 'k3', x1: 210, y1: 578, x2: 245, y2: 578, className: 'dmo-edge warn' }),
-							h('text', { key: 'k4', x: 252, y: 582, className: 'dmo-edge-label' }, '调用结束，结果待核验'),
-							h('line', { key: 'k5', x1: 465, y1: 578, x2: 500, y2: 578, className: 'dmo-edge danger' }),
-							h('text', { key: 'k6', x: 507, y: 582, className: 'dmo-edge-label' }, '调用失败'),
-							h('line', { key: 'k7', x1: 620, y1: 578, x2: 655, y2: 578, className: 'dmo-edge muted dashed' }),
-							h('text', { key: 'k8', x: 662, y: 582, className: 'dmo-edge-label' }, '未知或已过期'),
-							h('line', { key: 'k9', x1: 825, y1: 578, x2: 860, y2: 578, className: 'dmo-edge muted' }),
-							h('text', { key: 'k10', x: 867, y: 582, className: 'dmo-edge-label' }, '静态关系（无实时观测）'),
-						]),
 						h('g', { key: 'maintenance', 'data-dmo': 'maintenance-flow', 'aria-label': '读取记忆与处置问题' }, [
 							h('text', { key: 'heading', x: 40, y: 610, className: 'dmo-node-tier' }, '问题处置与复检'),
 							h('path', { d: 'M230 654 L300 654', ...flowProps('health-file-read') }),
@@ -2043,6 +2031,21 @@ window.__ModuleLoader__.load({
 							node('health', { x: 300, y: 628, w: 200, h: 66, name: '体检与复检', role: '按工单回读 R3 摘要' }),
 							node('inbox', { x: 570, y: 628, w: 190, h: 66, name: '问题收件箱', role: '待办 · 处置结果' }),
 							node('maintainer', { x: 850, y: 628, w: 230, h: 66, name: 'Agent / 用户', role: '按任务权限核查和处置' }),
+						]),
+						// Legend sits BELOW every diagram region so it cannot split the
+						// main flow from the maintenance flow it does not describe.
+						h('g', { key: 'legend', 'data-dmo': 'arch-legend', 'aria-label': '箭线图例' }, [
+							h('text', { key: 'k0', x: 40, y: 762, className: 'dmo-node-tier' }, '图例'),
+							h('line', { key: 'k1', x1: 100, y1: 758, x2: 135, y2: 758, className: 'dmo-edge business' }),
+							h('text', { key: 'k2', x: 142, y: 762, className: 'dmo-edge-label' }, '操作进行中'),
+							h('line', { key: 'k3', x1: 250, y1: 758, x2: 285, y2: 758, className: 'dmo-edge warn' }),
+							h('text', { key: 'k4', x: 292, y: 762, className: 'dmo-edge-label' }, '调用结束，结果待核验'),
+							h('line', { key: 'k5', x1: 490, y1: 758, x2: 525, y2: 758, className: 'dmo-edge danger' }),
+							h('text', { key: 'k6', x: 532, y: 762, className: 'dmo-edge-label' }, '调用失败'),
+							h('line', { key: 'k7', x1: 640, y1: 758, x2: 675, y2: 758, className: 'dmo-edge muted dashed' }),
+							h('text', { key: 'k8', x: 682, y: 762, className: 'dmo-edge-label' }, '未知或已过期'),
+							h('line', { key: 'k9', x1: 830, y1: 758, x2: 865, y2: 758, className: 'dmo-edge muted' }),
+							h('text', { key: 'k10', x: 872, y: 762, className: 'dmo-edge-label' }, '静态关系（无实时观测）'),
 						]),
 					),
 				),

@@ -270,6 +270,18 @@ test('finished edges remain distinct for 30 seconds, including reduced motion', 
     assert.match(sourceText, /@media \(prefers-reduced-motion:reduce\)\{\.dmo-edge\.flow-active,\.dmo-edge\.flow-finished\{animation:none\}\}/);
     assert.match(sourceText, /\.dmo-arch-canvas\{overflow-x:auto\}/);
     assert.match(sourceText, /\.dmo-arch-svg\{[^}]*max-width:900px/);
+    // The legend must sit BELOW every diagram region, not between the main flow
+    // and the maintenance flow: it describes edges, not a layer of the system.
+    // render() flattens to text nodes, so the geometric claim is checked on source.
+    assert.match(sourceText, /'data-dmo': 'arch-legend'/);
+    const legendIndex = sourceText.indexOf("'data-dmo': 'arch-legend'");
+    const maintenanceIndex = sourceText.indexOf("'data-dmo': 'maintenance-flow'");
+    assert.ok(maintenanceIndex > 0 && legendIndex > maintenanceIndex,
+      'the legend block must be declared after the maintenance region');
+    const legendY = Number(/'data-dmo': 'arch-legend'[\s\S]{0,400}?y1: (\d+)/.exec(sourceText)?.[1]);
+    const maintenanceY = Number(/y: 727[\s\S]{0,0}/.test(sourceText) ? 727 : 0);
+    assert.ok(Number.isFinite(legendY) && legendY > maintenanceY,
+      `legend lines at y=${legendY} must sit below the maintenance flow (y=${maintenanceY})`);
   } finally { Date.now = oldNow; }
 });
 

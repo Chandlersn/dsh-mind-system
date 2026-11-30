@@ -47,6 +47,7 @@ import { usagePath, appendUsage, usageWriteHealth, readUsage, createUsageSnapsho
 // SAG bridge (second recall channel): startSagService is fire-and-forget at
 // apply() time — `sag api start` measured 512ms and must never block the host.
 import { planSagRecall, recallSagPassages } from './src/recall-sag.js';
+import { recordSagActivity } from './src/sag-activity.js';
 import { sagSearch, sagPing, sagStatus, sagIsIndexed, startSagService, readSagEndpoint, resolveSagApiKey } from './src/sag.js';
 // Architecture-edge verdicts: shared with `npm run verify-graph` so the live
 // panel and the CLI can never disagree about what "running" means.
@@ -3105,7 +3106,14 @@ function memorySagTool(opts) {
 			if (Array.isArray(args.paths)) scope.paths = args.paths;
 			if (Array.isArray(args.exclude)) scope.exclude = args.exclude;
 			const timeoutMs = Math.min(5000, Math.max(1, args.timeoutMs ?? 5000));
+			// An explicit search is the same edge as an automatic one: record the
+			// dispatch and its outcome so the architecture check can see both.
+			recordSagActivity(dshHome(), { kind: 'dispatch', source: 'explicit',
+				t: new Date().toISOString(), outcome: 'unknown' });
 			const r = await sagSearch(q, { limit, ...scope, timeoutMs, signal: exec?.signal });
+			recordSagActivity(dshHome(), { kind: 'result', source: 'explicit',
+				t: new Date().toISOString(),
+				outcome: exec?.signal?.aborted === true ? 'cancelled' : r.ok === true ? 'success' : r.reason === 'timeout' ? 'timeout' : 'failed' });
 			if (!r.ok) return { ok: false, action: 'search', reason: r.reason ?? 'unknown', hostElapsedMs: r.hostElapsedMs };
 			return {
 				ok: true,
@@ -7960,6 +7968,12 @@ export function apply(ctx, config, dependencies = {}) {
 					if (sagAttempts.size >= 512 && !sagAttempts.has(agentId)) sagAttempts.delete(sagAttempts.keys().next().value);
 					sagAttempts.set(agentId, signature);
 					const signal = payload.signal ? AbortSignal.any([payload.signal, sagLifetime.signal]) : sagLifetime.signal;
+					// The panel animation lives in memory and expires; these rows are what make
+					// "a body search was dispatched here, and did it return" answerable later.
+					// Declared observations only: they do not authenticate who asked for it.
+					const sagStartedAt = new Date().toISOString();
+					recordSagActivity(dshHome(), { kind: 'dispatch', source: 'automatic',
+						t: sagStartedAt, outcome: 'unknown' });
 					const text = await recallSagPassages(plan, {
 						root: resolveRoot(opts), search: dependencies.sagSearch ?? sagSearch,
 						signal, deadline, budget: remaining - separator.length, onSearchStart: opts.observeSagSearch,
@@ -7969,6 +7983,11 @@ export function apply(ctx, config, dependencies = {}) {
 								canReuseDistillation(opts.ctx, resolveRoot(opts), href.slice('functions/'.length, -3), { excerpt, indexText });
 						},
 					});
+					// Record what the search actually returned, so a dispatch without a result
+					// is visible as such instead of looking like a slow success.
+					recordSagActivity(dshHome(), { kind: 'result', source: 'automatic',
+						t: new Date().toISOString(),
+						outcome: signal.aborted ? 'cancelled' : text ? 'success' : 'failed' });
 					if (text && !signal.aborted && sagAttempts.get(agentId) === signature) {
 						const prefix = recall?.message.content[0]?.text ?? '';
 						const message = createUserMessage({ role: 'user', source: { kind: 'memory-manager/recall', form: 'recall' }, content: [{ type: 'text', text: text + separator + prefix }] });
@@ -7977,6 +7996,8 @@ export function apply(ctx, config, dependencies = {}) {
 						recall.optionalBytes += byteLen(separator + text);
 						recall.foreground = true;
 						recall.sagJoined = true;
+						recordSagActivity(dshHome(), { kind: 'recall_join', source: 'automatic',
+							t: new Date().toISOString(), outcome: 'success' });
 					}
 				}
 			}
