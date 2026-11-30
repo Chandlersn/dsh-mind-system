@@ -78,6 +78,48 @@ export const SKILL_STATUSES = ['candidate', 'active', 'retired'];
 // A skill with ZERO recorded uses is NOT aged: absence of evidence is not
 // staleness (Hermes' rule, kept because it is correct).
 export const SKILL_STALE = { staleAfterDays: 90, archiveAfterDays: 180, enabled: true };
+
+// The SKILL PYRAMID: three tiers that a skill climbs and falls by DATA, not by
+// a maintainer's judgement. Structure borrowed from the self-organizing pyramid
+// in "技能库管理 3.0" (三层齿轮), with the thresholds as OUR provisional values —
+// they are guesses until real usage exists, and they are labelled as such.
+//
+// The asymmetric part is the point: PROMOTION looks at being NEEDED (calls +
+// human confirmation); DEMOTION looks at being UNRELIABLE (correction rate).
+// Ranking on one number cannot express that, which is why the earlier
+// use-count-only tiering was wrong.
+//
+//   experiment (底层) — new or barely used. Everything starts here.
+//   specialty  (专项) — needed in real tasks AND confirmed by the user.
+//   general    (通用) — proven across DIFFERENT projects and stable without
+//                       per-use rewriting.
+//
+// Two exit hatches keep the shape from eating its own best assets:
+//   · guardian  — low frequency, near-zero corrections, catastrophic if wrong
+//                 (security review, legal risk). Never aged, never demoted by
+//                 frequency. Frequency is the wrong instrument for these.
+//   · circuit   — a BASE-tier skill whose corrections spike threatens the whole
+//                 pyramid, so it is flagged instead of quietly ignored.
+export const SKILL_PYRAMID = Object.freeze({
+	// Promotion: experiment → specialty. Both conditions must hold.
+	specialtyCallsIn30d: 3,
+	specialtyNeedsUserConfirm: true,
+	// Promotion: specialty → general. Cross-project is the whole claim.
+	generalDistinctProjects: 3,
+	generalMaxParamEditRate: 0.2,
+	// Demotion: specialty → experiment (systematically unreliable).
+	demoteCorrectionRate: 0.4,
+	demoteWindowDays: 15,
+	// Demotion: general → specialty (generality was fake).
+	generalDemoteCorrectionRate: 0.3,
+	// Circuit breaker: base-tier instability, measured in days, not events.
+	baseCircuitDays: 3,
+	baseCircuitCorrectionRate: 0.2,
+	// A skill with NO corrections and NO uses in the window is unmeasured, not
+	// "perfect" — these stay at their tier instead of floating up.
+	guardianMaxCorrections: 0,
+});
+
 export const SKILL_TABLE_HEADING = '## 技能台账（可复用操作程序）';
 export const SKILL_TABLE_HEADER = '| 技能 | 一句话用途 | 状态 |';
 // Nomination thresholds (the mechanical half of MemOS's support/gain floors,

@@ -805,7 +805,7 @@ import { createPatrolReportDelivery } from './src/patrol-report-delivery.js';
 import {
 	name, inject, DEFAULTS, FUNC_TABLE_HEADING, INSIGHT_TABLE_HEADING, CAP_TABLE_HEADING,
 	CAP_TABLE_HEADER, FUNC_TABLE_HEADER, INSIGHT_TABLE_HEADER,
-	SKILL_TABLE_HEADING, SKILL_TABLE_HEADER, SKILL_NOMINATE, SKILL_STALE, CAP_DIR, FED_TABLE_HEADING,
+	SKILL_TABLE_HEADING, SKILL_TABLE_HEADER, SKILL_NOMINATE, SKILL_STALE, SKILL_PYRAMID, CAP_DIR, FED_TABLE_HEADING,
 	FED_TABLE_HEADER, FED_CONSENSUS_HEADING, DAILY_SECTION, DAILY_OPEN_SECTION, RESULT_LABEL,
 	GUARD_MARK, GUARD_LINE, MAX_BLOCK_CHARS, MAX_ROW_SUMMARY_CHARS, MAX_PRINCIPLE_CHARS,
 	MAX_CONSENSUS_CHARS, CONSENSUS_HEADING, LEGACY_TABLE_HEADERS, INSIGHT_BUDGET, VANISHED_FILES_WARN,
@@ -3005,6 +3005,115 @@ export function skillGenerationOf(text) {
 }
 
 /**
+ * Rank ONE skill on the pyramid: three tiers, promoted by NEED and demoted by
+ * UNRELIABILITY. The two directions read DIFFERENT signals on purpose.
+ *
+ *   experiment (底层) — not yet proven. Everything starts here.
+ *   specialty  (专项) — called in real tasks AND confirmed by the user, and not
+ *                       systematically corrected.
+ *   general    (通用) — proven across different projects, stable enough that the
+ *                       caller rarely rewrites its parameters.
+ *
+ * Two overrides run before the ladder:
+ *   guardian — near-zero corrections and low frequency: security review, legal
+ *              risk. Frequency is the wrong instrument, so these are held out of
+ *              the ranking entirely instead of sinking to the bottom.
+ *   circuit  — a BASE-tier skill whose corrections spike. The base carries the
+ *              pyramid, so instability there is flagged, not averaged away.
+ *
+ * Measurements come from the usage ledger; a tier is NEVER written to disk, it
+ * is recomputed. That is what makes the pyramid self-organize instead of
+ * needing someone to re-file skills by hand.
+ *
+ * `loadable` answers a separate question — will the HOST serve it right now —
+ * and lifecycle wins: a candidate is never loadable however often it was read.
+ */
+export function skillTier(entry, now = Date.now(), policy = SKILL_PYRAMID) {
+	const status = String(entry?.status ?? 'candidate');
+	const uses = Number(entry?.uses ?? 0);
+	const corrections = Number(entry?.corrections ?? 0);
+	const last = Number(entry?.last ?? 0);
+	const badRate = Number.isFinite(entry?.badRate) ? Number(entry.badRate) : 0;
+
+	// Lifecycle still gates what the host may run.
+	if (status === 'retired') return { tier: 'archive', why: '已退役：保留为历史，宿主不再加载', loadable: false };
+	if (status === 'candidate') {
+		return { tier: 'experiment', why: '候选：尚未通过质量闸门，使用次数不能替代批准', loadable: false };
+	}
+	if (status === 'stale') {
+		return { tier: 'experiment', why: '长期未用：库内可读但不再自动发布', loadable: false };
+	}
+
+	// Active from here. Guardian check first: a skill that is never wrong and
+	// rarely needed must not be ranked by frequency at all.
+	const guardian = corrections <= policy.guardianMaxCorrections && uses > 0 && uses < policy.specialtyCallsIn30d;
+	if (guardian) {
+		return { tier: 'guardian', why: `守护型：低频（${uses} 次）且零纠正，错误成本高，不参与频率排序`, loadable: true };
+	}
+
+	// Circuit breaker: base-tier instability threatens everything above it.
+	if (corrections > 0 && badRate >= policy.baseCircuitCorrectionRate && uses < policy.specialtyCallsIn30d) {
+		return { tier: 'circuit', why: `底座不稳：纠正率 ${Math.round(badRate * 100)}% 且调用很少，先隔离观察`, loadable: true };
+	}
+
+	const distinctProjects = Number(entry?.distinctProjects ?? 0);
+	const paramEditRate = Number.isFinite(entry?.paramEditRate) ? Number(entry.paramEditRate) : null;
+
+	// Promotion: specialty → general needs CROSS-PROJECT proof, not one busy repo.
+	if (uses >= policy.specialtyCallsIn30d
+		&& distinctProjects >= policy.generalDistinctProjects
+		&& paramEditRate !== null && paramEditRate <= policy.generalMaxParamEditRate
+		&& badRate < policy.generalDemoteCorrectionRate) {
+		return { tier: 'general', why: `通用：跨 ${distinctProjects} 个项目使用、参数改写率 ${Math.round(paramEditRate * 100)}%`, loadable: true };
+	}
+
+	// Demotion: a general-tier claim contradicted by corrections goes back down.
+	if (uses >= policy.specialtyCallsIn30d && badRate >= policy.generalDemoteCorrectionRate) {
+		return { tier: 'specialty', why: `通用性不成立：纠正率 ${Math.round(badRate * 100)}%，限定回专项适用范围`, loadable: true };
+	}
+
+	if (uses >= policy.specialtyCallsIn30d) {
+		return { tier: 'specialty', why: `专项：真实任务调用 ${uses} 次`, loadable: true };
+	}
+	if (uses === 0) {
+		return { tier: 'experiment', why: '已批准但还没有使用记录：缺少证据，不据此升降', loadable: true };
+	}
+	return { tier: 'experiment', why: `实验：调用 ${uses} 次，尚未达到专项门槛`, loadable: true };
+}
+
+/**
+ * Aggregate the pyramid for a set of skills, plus the ordering to display.
+ *
+ * Order follows the pyramid: general on top, then specialty, then experiment.
+ * guardian and circuit are held OUT of the ranking bands (they are exceptions,
+ * not steps) and surfaced separately, because putting them in the order would
+ * imply they compete on frequency — the one claim both rules exist to deny.
+ */
+export function buildSkillPyramid(entries, now = Date.now(), policy = SKILL_PYRAMID) {
+	const BANDS = ['general', 'specialty', 'experiment'];
+	const EXCEPTIONS = ['guardian', 'circuit', 'archive'];
+	const rows = (Array.isArray(entries) ? entries : []).map((entry) => ({
+		name: String(entry?.name ?? ''),
+		status: String(entry?.status ?? 'candidate'),
+		uses: Number(entry?.uses ?? 0),
+		last: Number(entry?.last ?? 0),
+		...(skillTier(entry, now, policy)),
+	}));
+	rows.sort((a, b) => {
+		const aBand = BANDS.indexOf(a.tier);
+		const bBand = BANDS.indexOf(b.tier);
+		const aRank = aBand === -1 ? 100 + EXCEPTIONS.indexOf(a.tier) : aBand;
+		const bRank = bBand === -1 ? 100 + EXCEPTIONS.indexOf(b.tier) : bBand;
+		if (aRank !== bRank) return aRank - bRank;
+		if (b.uses !== a.uses) return b.uses - a.uses;
+		return b.last - a.last;
+	});
+	const counts = Object.fromEntries([...BANDS, ...EXCEPTIONS].map((tier) => [tier, 0]));
+	for (const row of rows) counts[row.tier] += 1;
+	return { rows, counts, tiers: BANDS, exceptions: EXCEPTIONS };
+}
+
+/**
  * Decide the lifecycle of ONE active bundle from its last real activity.
  *
  * Pure on purpose: the decision is the contract, and it must be testable
@@ -3707,7 +3816,25 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 			}
 			if (args.action === 'list') {
 				const project = oneLine(args.project ?? '');
-				return { action: 'list', items: await listAll(project || undefined), warnings };
+				const listed = await listAll(project || undefined);
+				// Attach the pyramid tier so callers see the ranking WITHOUT having
+				// to recompute it, and so the panel and the tool can never disagree.
+				// A tier is derived, never stored: it changes as usage accrues.
+				const usage = new Map(summarizeUsage(await readUsage(root, 90)).map((it) => [it.href, it]));
+				const withTier = listed.map((item) => {
+					const u = usage.get(`skills/${item.name}/SKILL.md`);
+					const tier = skillTier({
+						status: item.status,
+						uses: u?.uses ?? 0,
+						corrections: u?.corrections ?? 0,
+						badRate: u?.badRate ?? 0,
+						last: u?.last ?? 0,
+						distinctProjects: u?.distinctProjects ?? 0,
+						paramEditRate: u?.paramEditRate,
+					});
+					return { ...item, ...tier };
+				});
+				return { action: 'list', items: withTier, warnings };
 			}
 			// A skill's name IS its host bundle directory name, so it must satisfy
 			// the host grammar (kebab-case). safeSlug is the MEMORY-file slug rule
