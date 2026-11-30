@@ -1561,7 +1561,7 @@
     },
     "runtime/src/scheduler.js": {
       "source": "dsh-execution-runtime/src/scheduler.js",
-      "sha256": "1526771dfaa83feadf805711a96344ea9a90c12e5bafe24716e9a46e01be2d47"
+      "sha256": "62e3ed07eb022e8562e340eca3ad2ec8cb70342012157fefcd14786cf5d95cf9"
     },
     "runtime/src/step-decisions.js": {
       "source": "dsh-execution-runtime/src/step-decisions.js",
@@ -1569,7 +1569,7 @@
     },
     "runtime/src/store.js": {
       "source": "dsh-execution-runtime/src/store.js",
-      "sha256": "f4f8947bba51e9437770fe4f611cd80b18fc789409a73d92dc7401dd4e8dd429"
+      "sha256": "4a0ebe22b897bdc21838daa0df938042fa49ffa4a903b90d32ace0d300c59090"
     },
     "runtime/src/valve-bridge.js": {
       "source": "dsh-execution-runtime/src/valve-bridge.js",
@@ -1938,6 +1938,10 @@
     "runtime/test/store-runtime.test.js": {
       "source": "dsh-execution-runtime/test/store-runtime.test.js",
       "sha256": "53b1aa336b9b0db982fafc0fce8edfb964b1bf797e28cc47e122ddf777fe164c"
+    },
+    "runtime/test/store-status-semantics.test.js": {
+      "source": "dsh-execution-runtime/test/store-status-semantics.test.js",
+      "sha256": "317ff6b3e38f15fe44eeae5f17a9b14403e6780733bde2a34c45da0472022ec9"
     },
     "runtime/test/store.test.js": {
       "source": "dsh-execution-runtime/test/store.test.js",

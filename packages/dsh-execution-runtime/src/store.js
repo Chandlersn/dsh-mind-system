@@ -1244,6 +1244,27 @@ export class RuntimeStore {
     });
   }
 
+  /**
+   * A run frozen as `reconciling` whose reconciliation cannot be performed must surface as
+   * work for a human instead of sitting in a state that reads as "in progress" forever.
+   * This does not claim the effect is known; it moves the decision to the only actor who
+   * can make it, and records why.
+   */
+  escalateUnreconcilable(taskId, { expectedVersion, reason } = {}) {
+    requireString(reason, 'escalation reason');
+    return this.#transaction(() => {
+      const row = this.#row(taskId);
+      this.#version(row, expectedVersion);
+      if (row.status !== 'reconciling') {
+        throw error('invalid_escalation', 'Only a reconciling run may be escalated.');
+      }
+      this.#db.prepare(`UPDATE runs SET status = 'waiting_human', reason = ?, version = version + 1,
+        updated_at = ? WHERE task_id = ?`).run(reason, this.#now(), taskId);
+      this.#event(taskId, null, 'reconciliation_escalated', { reason });
+      return this.getRun(taskId);
+    });
+  }
+
   /** Reconciliation is unavailable until per-attempt terminal evidence is authenticated by the host. */
   reconcileAttempt(taskId, attemptId, { expectedVersion, resolution, evidenceRef, note = null } = {}) {
     if (this.getAcceptanceBinding(taskId)) throw error('acceptance_recovery_unavailable', 'Bound task reconciliation is unavailable.');

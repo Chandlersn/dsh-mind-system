@@ -500,7 +500,14 @@ export class RuntimeScheduler {
             if (verification.verifierId !== recipe.verifier.id || verification.verifierVersion !== recipe.verifier.version) {
               fail('verifier_binding_mismatch', 'Verification must come from the registered verifier version.');
             }
-          } catch (failure) { verification = unknownVerification(failureCode(failure, 'verification_unavailable')); }
+          } catch (failure) {
+            const code = failureCode(failure, 'verification_unavailable');
+            // A malformed verifier is a CALLER defect, not an incident to analyse: no amount
+            // of analysis can repair a declaration the caller wrote wrong, so routing it to
+            // the analyzer would spend budget on a question that has one answer.
+            if (code === 'invalid_verifier_primitive') throw failure;
+            verification = unknownVerification(code);
+          }
         } else if (outcome.status === 'not_started' || outcome.status === 'failed') {
           verification = failVerification(outcome.error?.code ?? outcome.status);
         } else verification = unknownVerification(outcome.error?.code ?? 'outcome_unknown');
