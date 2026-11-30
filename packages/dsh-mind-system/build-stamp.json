@@ -1505,7 +1505,7 @@
     },
     "runtime/src/meta-evaluation.js": {
       "source": "dsh-execution-runtime/src/meta-evaluation.js",
-      "sha256": "e7306cd54bcff1a1a3b75ef5340979e88d55371bb41751f9073f302940ab169b"
+      "sha256": "7ee1580ae4a97b8bf6efbcf90b66ae66d347d062c173ea0c2f719a7e458f70dc"
     },
     "runtime/src/outbox-dispatcher.js": {
       "source": "dsh-execution-runtime/src/outbox-dispatcher.js",
@@ -1762,6 +1762,10 @@
     "runtime/test/outcome-checkpoint-atomic.test.js": {
       "source": "dsh-execution-runtime/test/outcome-checkpoint-atomic.test.js",
       "sha256": "d52ddacfc52fca5159873510a79399a47cbd1a8e2bf8561fc49d1140dfaf4b08"
+    },
+    "runtime/test/output-path-resolution.test.js": {
+      "source": "dsh-execution-runtime/test/output-path-resolution.test.js",
+      "sha256": "2017ef16eabef15b712e4839b6d515e7a8b222f8f692585d7594ee7b10f268ff"
     },
     "runtime/test/pattern-approval.test.js": {
       "source": "dsh-execution-runtime/test/pattern-approval.test.js",

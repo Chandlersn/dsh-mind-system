@@ -92,10 +92,15 @@ function localObservation({ run, attempt, trigger, store }) {
   const { candidate } = attempt;
   const args = candidate.arguments;
   const outputFile = run.task.inputs.outputFile;
+  // A recipe may pass a bare `{{outputFile}}`, which renders as a workspace-relative
+  // path. Resolving it here is what lets the independent artifact check run at all;
+  // requiring an absolute argument silently skipped every such case.
+  const candidatePath = typeof args.path === 'string'
+    ? (isAbsolute(args.path) ? args.path : resolve(run.task.workspaceRoot, args.path)) : null;
   if (trigger === 'result_out_of_bounds' && ['runtime_write_text', 'runtime_write_json'].includes(candidate.toolName)
     && typeof outputFile === 'string' && typeof args.content === 'string'
-    && typeof args.path === 'string' && isAbsolute(args.path) && resolve(args.path) === resolve(run.task.workspaceRoot, outputFile)) {
-    const target = resolve(args.path);
+    && candidatePath !== null && resolve(candidatePath) === resolve(run.task.workspaceRoot, outputFile)) {
+    const target = resolve(candidatePath);
     const refs = attempt.verification.evidenceRefs.filter(ref => {
       const match = /^file:(.+)#sha256:[0-9a-f]{64}$/s.exec(ref);
       return match && isAbsolute(match[1]) && resolve(match[1]) === target;
