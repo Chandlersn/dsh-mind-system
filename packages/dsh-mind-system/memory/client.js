@@ -2556,14 +2556,23 @@ window.__ModuleLoader__.load({
 						'div',
 						{
 							key: tier, className: `dmo-pyramid-band tone-${TIER_META[tier].tone}`,
-							// Narrower toward the top: the SHAPE carries the ranking, so a
-							// reader does not have to compare numbers to see the structure.
-							style: { width: `${100 - i * 18}%` },
+							// A pyramid is NARROW AT THE APEX and WIDE AT THE BASE. The base
+							// (experiment) is where most skills live and must be the widest
+							// band; the apex (general) is the thin tip. The earlier formula
+							// made the top widest, which drew an INVERTED pyramid — visually
+							// claiming the opposite of what the ranking means.
+							// Width counts UP with the index: i=0 general (tip), last = base.
+							style: { width: `${100 - (PYRAMID_BANDS.length - 1 - i) * 18}%` },
 							'data-dmo': `skill-band-${tier}`,
 							// The narrow-top ORDER is data, not only CSS: a test (and a
 							// screen reader) must be able to read the ranking without
 							// parsing inline widths, which most serializers drop.
 							'data-band-rank': i + 1,
+							// Width direction as DATA, so the shape can be verified without
+							// trusting inline CSS (serializers drop style; a screen reader
+							// and a test both need the ratio in text). 100 = base, smaller
+							// toward the apex.
+							'data-band-width': 100 - (PYRAMID_BANDS.length - 1 - i) * 18,
 							title: TIER_META[tier].role,
 						},
 						h('span', { className: 'dmo-pyramid-name' }, TIER_META[tier].label),

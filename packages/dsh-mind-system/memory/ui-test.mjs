@@ -746,6 +746,25 @@ ok(count(skillMem, 'data-dmo="skill-delete"') === 2, 'every crystallized row car
 		.map((marker) => skillMem.indexOf(marker));
 	ok(order.every((at) => at >= 0), 'all three bands are present in the DOM');
 	ok(order[0] < order[1] && order[1] < order[2], `bands render peak-first (${order.join(' < ')})`);
+	// ORDER alone cannot catch an INVERTED pyramid (a real bug, 2026-12-01): the
+	// bands were in the right sequence but the widths ran the wrong way, drawing
+	// a tip-down triangle. Assert the geometry itself: the base must be widest
+	// and each band narrower than the one below it.
+	// The render shim only serializes whitelisted attributes, so the WIDTH is read
+	// from the React props instead of the HTML string. The shape itself is the
+	// contract: a list of correct tiers can still be drawn upside down (that bug
+	// shipped and was caught by eye, not by these tests).
+	const shelfNodes = elements(FakeReact.createElement(T.SkillLibrary, { data: fixtures['/api/memory-org/skills?v=0'].data, loading: false, error: null, tab: 'memory', onTab() {}, onOpenMemory() {}, onOpenHost() {}, onToggle() {}, onDelete() {}, actMsg: '', toggleBusy: '', filter: '', setFilter() {} }));
+	const bandNodes = shelfNodes.filter((n) => typeof n.props?.['data-dmo'] === 'string' && n.props['data-dmo'].startsWith('skill-band-'));
+	const bandWidth = (tier) => {
+		const node = bandNodes.find((n) => n.props['data-dmo'] === `skill-band-${tier}`);
+		const width = node?.props?.style?.width;
+		return typeof width === 'string' && width.endsWith('%') ? Number(width.slice(0, -1)) : NaN;
+	};
+	const widths = ['general', 'specialty', 'experiment'].map(bandWidth);
+	ok(widths.every((w) => Number.isFinite(w)), `band widths are declared (${widths.join(',')})`);
+	ok(widths[0] < widths[1] && widths[1] < widths[2], `the apex is narrowest and the base widest — a pyramid, not an inverted one (${widths.join(' < ')})`);
+
 	ok(skillMem.includes('技能金字塔'), 'the shelf is labelled as the pyramid');
 	// Guardian/circuit are EXCEPTIONS, never bands: a fixture with one must show
 	// it in the exception strip and must not add a fourth band.
