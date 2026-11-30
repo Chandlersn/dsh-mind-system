@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, lstat, opendir, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { MONTH_ARCHIVE_DIR, MONTH_ARCHIVE_NAME_RE } from './constants.js';
 import { parseArchiveBoundaries } from './daily-archive.js';
 
 const AREA_MODULES = {
@@ -110,8 +111,8 @@ export async function detectDistillationBacklog(root, opts = {}, options = {}) {
       const raw = await load(f);
       if (raw !== undefined) material.set(day,{raw,path:f,firstLine:1});
     }
-    for (const f of await list('daily', /^\d{4}-\d{2}\.md$/)) {
-      const file = `daily/${f}`, text = await load(file);
+    for (const f of await list(MONTH_ARCHIVE_DIR, MONTH_ARCHIVE_NAME_RE)) {
+      const file = `${MONTH_ARCHIVE_DIR}/${f}`, text = await load(file);
       if (text === undefined) continue;
       const parsed = parseArchiveBoundaries(text);
       if (parsed.status !== 'parsed' || !parsed.boundaries.some(b=>b.day)) { unknown(file, parsed.reason ?? 'no_day_sections'); continue; }

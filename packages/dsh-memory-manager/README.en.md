@@ -34,7 +34,7 @@ For `no_key`, check whether the DSH process can read the key. For `http_401`, ch
 ```text
 memory/
 ├── YYYY-MM-DD.md          first-hand daily material
-├── daily/YYYY-MM.md       existing monthly archives
+├── month/YYYY-MM.md       one archive per month, with entries retrievable by date
 ├── functions/<area>.md    current practice, evidence and dated conclusions
 ├── insights/<theme>.md    reusable principles, sources and boundaries
 ├── dao/                   formal propositions, with candidates in _candidates/

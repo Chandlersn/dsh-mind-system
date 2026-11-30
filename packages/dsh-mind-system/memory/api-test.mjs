@@ -55,8 +55,9 @@ const mod = await import(new URL('./server.js', import.meta.url).href);
 const noop = () => {};
 function makeInstance(conn, extraCtx = {}) {
 	let routeHandler = null;
+	const tools = new Map();
 	const fakeCtx = {
-		tools: { register: () => noop },
+		tools: { register: (definition) => { tools.set(definition.name, definition); return noop; } },
 		on: () => noop,
 		inject(names, fn) {
 			fn({
@@ -75,7 +76,7 @@ function makeInstance(conn, extraCtx = {}) {
 		systemPrompt: { getSectionOrder: () => 2900, section: () => noop },
 		...extraCtx,
 	};
-	return { fakeCtx, get handler() { return routeHandler; } };
+	return { fakeCtx, tools, get handler() { return routeHandler; } };
 }
 
 // loader/registry shapes so opts.canReload is TRUE (the reload route's real
@@ -198,7 +199,7 @@ ok(list.status === 200 && Array.isArray(JSON.parse(list.body).files), 'zone list
 // Daily zone must expose ONLY decision threads — the index (MEMORY.md) belongs
 // to its own section and must never show up under 每日.
 // 月/周折叠方案（2026-11）：月归档（YYYY-MM.md）从 files 移入 archive 数组；
-// 两个数组都只收严格的日期形文件名。归档文件按布局约定住在 daily/ 子目录下。
+// 两个数组都只收严格的日期形文件名。归档文件按布局约定住在 month/ 子目录下。
 const daily = await call('/api/memory-org/list?zone=daily');
 ok(daily.status === 200, 'daily listing 200');
 const dailyBody = JSON.parse(daily.body);
@@ -209,8 +210,8 @@ ok(!dailyFiles.includes('MEMORY.md'), 'MEMORY.md excluded from daily zone');
 const dailyArchiveNames = (dailyBody.archive ?? []).map((f) => f.name);
 ok(dailyFiles.every((n) => !/^\d{4}-\d{2}\.md$/.test(n)), 'daily files exclude month archives');
 ok(dailyArchiveNames.every((n) => /^\d{4}-\d{2}\.md$/.test(n)), `daily archive holds only YYYY-MM.md (${dailyArchiveNames.join(', ') || 'empty'})`);
-// 归档文件的读取走同一个 /file?zone=daily 通道（在临时根上验证：月归档固定在 daily/ 下）。
-await mkdir(path.join(root, 'daily'), { recursive: true });
+// 归档文件的读取走同一个 /file?zone=daily 通道（在临时根上验证：月归档固定在 month/ 下）。
+await mkdir(path.join(root, 'month'), { recursive: true });
 const archiveText = [
 	'# 2026-08 每日归档',
 	'',
@@ -224,12 +225,30 @@ const archiveText = [
 	'',
 	'- 第二天的补充',
 ].join('\n');
-await writeFile(path.join(root, 'daily', '2026-08.md'), `${archiveText}\n`, 'utf8');
+const archiveFile = path.join(root, 'month', '2026-08.md');
+await writeFile(archiveFile, '### [2026-08-05]\n\n- 归档月的一天\n');
+await mkdir(path.join(root, 'daily'), { recursive: true });
+await writeFile(path.join(root, 'daily', '2026-09.md'), '### [2026-09-01]\n\nretiredarchivemarker\n');
+const retiredSearch = await tcall('/api/memory-org/search?zone=daily&q=retiredarchivemarker');
+ok(retiredSearch.status === 200 && JSON.parse(retiredSearch.body).hits.length === 0, 'search excludes files under the retired daily directory');
+const retiredRead = await tcall('/api/memory-org/file?zone=daily&name=2026-09.md');
+ok(retiredRead.status === 404, 'a retired archive cannot open through the daily reader');
+const readDay = (date) => tempInst.tools.get('memory_read').execute({ kind: 'daily', date }, {});
+const toolRead = await readDay('2026-08-05');
+ok(toolRead.path === path.join(root, 'month', '2026-08.md') && toolRead.content.includes('归档月的一天'), 'memory_read resolves a day to its canonical archive');
+ok(!(await readDay('2026-09-01')).found, 'memory_read ignores a day present only in the retired directory');
+const { readUsage } = await import('./src/usage.js');
+ok((await readUsage(root, 1)).some((row) => row.kind === 'read' && row.href === 'month/2026-08.md'), 'the read signal references the physical archive');
+// The panel also supports browsing historical headings with a title suffix.
+await writeFile(archiveFile, `${archiveText}\n`);
 const archiveRead = await tcall('/api/memory-org/file?zone=daily&name=2026-08.md');
 ok(archiveRead.status === 200 && JSON.parse(archiveRead.body).text.includes('归档月的一天'), 'a month archive reads through /file?zone=daily');
 const archiveListed = JSON.parse((await tcall('/api/memory-org/list?zone=daily')).body);
 ok((archiveListed.archive ?? []).some((f) => f.name === '2026-08.md'), 'the month archive appears in the archive array');
 ok(!archiveListed.files.some((f) => f.name === '2026-08.md'), 'the month archive does not leak into files');
+ok(!archiveListed.archive.some((f) => f.name === '2026-09.md'), 'the retired archive is excluded from the daily list');
+const archiveOverview = JSON.parse((await tcall('/api/memory-org/overview')).body)[0];
+ok(archiveOverview.counts.archived === 1, 'overview counts only canonical month archives');
 // 日线索（月/周折叠方案 2026-11）：/daily-days 只解析 ### [YYYY-MM-DD] 标题行，
 // 返回 { date, title }；正文不随行返回（按需再走 /file）。
 const dailyDays = await tcall('/api/memory-org/daily-days?name=2026-08.md');
@@ -254,7 +273,7 @@ const ddMissing = await tcall('/api/memory-org/daily-days?name=2026-09.md');
 ok(ddMissing.status === 404, `a missing archive is 404, not a fake empty list (${ddMissing.status})`);
 const ddDenied = await gcall('/api/memory-org/daily-days?name=2026-08.md');
 ok(ddDenied.status === 401, 'daily-days inherits the host auth fence');
-await rm(path.join(root, 'daily', '2026-08.md'), { force: true });
+await rm(path.join(root, 'month', '2026-08.md'), { force: true });
 
 const file = await call('/api/memory-org/file?name=MEMORY.md');
 ok(file.status === 200 || file.status === 404, `read MEMORY.md (${file.status})`);

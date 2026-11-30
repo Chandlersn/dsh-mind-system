@@ -22,8 +22,8 @@
  *
  * 放：
  *   - 根目录每日记录 `<root>/YYYY-MM-DD.md`：内容筛选由提示词引导，不作为硬拦截。
- *   - `daily/YYYY-MM.md`（月/周归档，2026-11）：归档文件也是数据文件，允许
- *     编辑工具维护；daily/ 下其他名字仍拒。
+ *   - `month/YYYY-MM.md`（月/周归档，2026-11）：归档文件也是数据文件，允许
+ *     编辑工具维护；month/ 下其他名字仍拒。
  *   - 根目录其它文档（README.md 之类）：不承载层级数据，不走层闸门。
  *   - 记忆根和宿主技能根以外的路径：本守卫不管其他位置。
  *
@@ -40,10 +40,11 @@
  */
 import path from 'node:path';
 import { existsSync } from 'node:fs';
+import { MONTH_ARCHIVE_DIR, isMonthArchiveKey } from './constants.js';
 import { dshHome } from './util.js';
 
 /** 受守卫保护的层目录（相对记忆根第一段）。 */
-export const GUARDED_ZONES = Object.freeze(['functions', 'insights', 'dao', 'capabilities', 'legacy', 'skills', 'daily']);
+export const GUARDED_ZONES = Object.freeze(['functions', 'insights', 'dao', 'capabilities', 'legacy', 'skills', MONTH_ARCHIVE_DIR]);
 
 /** 索引文件：派生物，只能由 memory_index / 插件写。 */
 export const INDEX_FILE = 'MEMORY.md';
@@ -53,14 +54,6 @@ export const WRITE_DENIED = 'MEMORY_LAYER_WRITE_DENIED';
 
 /** 根目录每日记录文件名，与账本的严格键匹配保持一致。 */
 const DAILY_RE = /^\d{4}-\d{2}-\d{2}\.md(?![\s\S])/;
-
-/**
- * 按月归档文件名（daily/ 下唯一放行的形态）。
- *
- * 月/周折叠方案（2026-11）：归档文件也是数据文件，由插件归档通道维护并
- * 经写入账本登记，允许编辑工具做人为修正；daily/ 下其他名字一律仍拒。
- */
-const DAILY_MONTH_RE = /^\d{4}-(?:0[1-9]|1[0-2])\.md(?![\s\S])/;
 
 /** 顶层旁路账本（被改就对不了账）。 */
 const LEDGER_RE = /^[^/\\]+\.jsonl$/i;
@@ -150,9 +143,7 @@ export function classifyWrite(root, abs, { exists = false, now = new Date() } = 
 	}
 	// 暂存目录（2026-11-13）：仅插件提交通道使用，编辑工具一律拒绝。
 	if (top === '.stage') return { block: true, key, reason: 'stage' };
-	// 月/周归档（2026-11）：daily/YYYY-MM.md 也是数据文件，放行；daily/ 下
-	// 其他名字（含 daily/YYYY-MM-DD.md 等非月形）仍按层目录拒绝。
-	if (parts.length === 2 && parts[0] === 'daily' && DAILY_MONTH_RE.test(parts[1])) return { block: false, key, reason: 'daily-archive' };
+	if (isMonthArchiveKey(key)) return { block: false, key, reason: 'daily-archive' };
 	// 索引：派生物。
 	if (parts.length === 1 && top.toLowerCase() === INDEX_FILE.toLowerCase()) {
 		return { block: true, key, reason: 'index' };

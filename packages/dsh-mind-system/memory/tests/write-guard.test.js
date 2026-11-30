@@ -178,7 +178,7 @@ test('invalid or unresolved skill root fails closed while read-only operations p
 
 test('index, layers, ledger and capture metadata remain protected while root daily logs are writable', () => {
 	const root = path.resolve('memory-root');
-	for (const file of ['MEMORY.md', '.usage.jsonl', '.write-ledger.jsonl', '.capture-mutex.sqlite', '.capture-mutex.sqlite-wal', '.daily-capture.pending', 'functions/2026-11-10.md', 'insights/x.md', 'dao/_candidates/x.md', 'capabilities/x.md', 'legacy/x.md', 'skills/old.md', 'daily/legacy.md']) assert.equal(classifyWrite(root, path.join(root, file)).block, true, file);
+	for (const file of ['MEMORY.md', '.usage.jsonl', '.write-ledger.jsonl', '.capture-mutex.sqlite', '.capture-mutex.sqlite-wal', '.daily-capture.pending', 'functions/2026-11-10.md', 'insights/x.md', 'dao/_candidates/x.md', 'capabilities/x.md', 'legacy/x.md', 'skills/old.md', 'month/legacy.md']) assert.equal(classifyWrite(root, path.join(root, file)).block, true, file);
 	// 暂存目录（2026-11-13）：仅插件提交通道使用，编辑工具一律拒绝。
 	for (const file of ['.stage', '.stage/x.stage-abc.tmp', '.stage/nested/deep.tmp']) {
 		const verdict = classifyWrite(root, path.join(root, file));
@@ -220,20 +220,21 @@ test('creating a new past daily log is refused; an existing one stays writable',
 	assert.match(message, /今天的文件/, 'the refusal must say what to do instead');
 });
 
-test('daily/YYYY-MM.md archives are writable; other names under daily/ stay denied', () => {
+test('month/YYYY-MM.md archives are writable; other names under month/ stay denied', () => {
 	const root = path.resolve('memory-root');
 	// 月/周折叠方案（2026-11）：归档文件也是数据文件，放行。
-	for (const file of ['daily/2026-10.md', 'daily/1999-12.md']) {
+	for (const file of ['month/2026-10.md', 'month/1999-12.md']) {
 		const verdict = classifyWrite(root, path.join(root, file));
 		assert.equal(verdict.block, false, file);
 		assert.equal(verdict.reason, 'daily-archive', file);
 	}
-	// daily/ 下其他名字一律仍拒：非月形名、日线程形、嵌套、错误扩展名。
-	for (const file of ['daily/2026.md', 'daily/2026-1.md', 'daily/2026-123.md', 'daily/2026-10-05.md', 'daily/notes.md', 'daily/2026-10.txt', 'daily/sub/2026-10.md', 'daily/2026-10.md.bak', 'daily/.2026-10.md']) {
+	// month/ 下其他名字一律仍拒：非月形名、日线程形、嵌套、错误扩展名。
+	for (const file of ['month/2026.md', 'month/2026-1.md', 'month/2026-123.md', 'month/2026-10-05.md', 'month/notes.md', 'month/2026-10.txt', 'month/sub/2026-10.md', 'month/2026-10.md.bak', 'month/.2026-10.md']) {
 		assert.equal(classifyWrite(root, path.join(root, file)).block, true, file);
 	}
 	// 根层的 YYYY-MM.md 不是归档形态：既非日线程也非受管层文件——不归守卫拦，
-	// 但绝不与 daily/ 放行分支混淆。
+	// 但绝不与 month/ 放行分支混淆。
+	assert.notEqual(classifyWrite(root, path.join(root, 'daily/2026-10.md')).reason, 'daily-archive');
 	assert.equal(classifyWrite(root, path.join(root, '2026-10.md')).block, false, 'root-level month file is unmanaged, not an archive');
 });
 

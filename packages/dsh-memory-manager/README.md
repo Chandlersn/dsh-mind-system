@@ -34,7 +34,7 @@
 ```text
 memory/
 ├── YYYY-MM-DD.md          当天的一手材料
-├── daily/YYYY-MM.md       已有的月归档
+├── month/YYYY-MM.md       月归档，每月一份，按日期查阅日记录
 ├── functions/<area>.md    某功能的当前做法、依据及按日标注的结论
 ├── insights/<theme>.md    附来源与适用边界的原则
 ├── dao/                   正式命题，候选另放 _candidates/

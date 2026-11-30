@@ -1,5 +1,6 @@
 import { lstat, opendir } from 'node:fs/promises';
 import path from 'node:path';
+import { MONTH_ARCHIVE_DIR, MONTH_ARCHIVE_NAME_RE } from './constants.js';
 import { AUTO_DAILY_ARCHIVE_ENABLED } from './daily-archive.js';
 
 const MAX_ENTRIES = 10000;
@@ -24,6 +25,7 @@ export async function retentionInventory({ memoryRoot, storageRoot, maxEntries =
 
   const categories = {};
   const specs = [
+    ['month_archives', memoryRoot, [MONTH_ARCHIVE_DIR], 'directory', MONTH_ARCHIVE_NAME_RE],
     ['usage_shards', memoryRoot, ['.usage'], 'directory', MONTH],
     ['usage_archive', memoryRoot, ['.usage', 'archive'], 'directory', MONTH],
     ['usage_legacy', memoryRoot, ['.usage.jsonl'], 'file'],

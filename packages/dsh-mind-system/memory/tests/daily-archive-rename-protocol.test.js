@@ -1,5 +1,5 @@
 // Rename-first daily archive protocol (5.30.0): one top-level YYYY-MM-DD.md is
-// MOVED into .stage/daily-archive/ and only then merged into daily/YYYY-MM.md.
+// MOVED into .stage/daily-archive/ and only then merged into month/YYYY-MM.md.
 // The point of the protocol is that no live source path is ever read-then-
 // unlinked, so an appender holding an open handle cannot lose bytes.
 //
@@ -20,7 +20,7 @@ import {
 } from '../src/daily-archive.js';
 
 const STAGE_REL = path.join('.stage', 'daily-archive');
-const archiveFile = (root, month) => path.join(root, 'daily', `${month}.md`);
+const archiveFile = (root, month) => path.join(root, 'month', `${month}.md`);
 const stageDir = (root) => path.join(root, STAGE_REL);
 
 const exists = async (file) => {
@@ -187,7 +187,7 @@ test('two staged copies for one day are never guessed between', async (t) => {
 
 test('an ambiguous archive is refused without writing or moving anything', async (t) => {
 	const root = await fixture(t);
-	await mkdir(path.join(root, 'daily'), { recursive: true });
+	await mkdir(path.join(root, 'month'), { recursive: true });
 	const ambiguous = '### [2026-10-01]\nfirst\n### [2026-10-01]\nsecond\n';
 	await writeFile(archiveFile(root, '2026-10'), ambiguous, 'utf8');
 	const source = path.join(root, '2026-10-07.md');
@@ -320,7 +320,7 @@ test('two days in the same ISO week share one week heading, both parseable', asy
 
 test('an empty archive file is replaced with a header rather than appended blindly', async (t) => {
 	const root = await fixture(t);
-	await mkdir(path.join(root, 'daily'), { recursive: true });
+	await mkdir(path.join(root, 'month'), { recursive: true });
 	await writeFile(archiveFile(root, '2026-10'), '', 'utf8');
 	await writeFile(path.join(root, '2026-10-07.md'), '- 正文\n', 'utf8');
 
@@ -400,7 +400,7 @@ for (const mode of ['post', 'pre']) {
 			const source = path.join(root, `${day}.md`);
 			const payload = `RACE-${mode}-${i}-APPENDED\n`;
 			// Reset the fixture for each iteration: one fresh day, one fresh root.
-			await rm(path.join(root, 'daily'), { recursive: true, force: true });
+			await rm(path.join(root, 'month'), { recursive: true, force: true });
 			await rm(stageDir(root), { recursive: true, force: true });
 			await rm(source, { force: true });
 			for (const flag of ['ready', 'go', 'done', 'error', 'open-error']) {

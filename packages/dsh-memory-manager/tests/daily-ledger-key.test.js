@@ -20,10 +20,10 @@ test('根层每日文件名以 YYYY-MM-DD.md 严格形状受管，拒绝路径�
   for (const key of ['2026-11-10.md', '0000-00-00.md', '9999-99-99.md']) {
     assert.equal(isTracked(key), true, key);
   }
-  for (const key of ['2026-1-10.md', '26-11-10.md', '2026-11-1.md', '2026-11-10.MD', '2026-11-10.md\n', ' 2026-11-10.md', '2026-11-10.md ', 'README.md', '.write-ledger.jsonl', '../2026-11-10.md', './2026-11-10.md', '/2026-11-10.md', 'nested/2026-11-10.md', 'daily/../2026-11-10.md', 'daily\\..\\2026-11-10.md']) {
+  for (const key of ['2026-1-10.md', '26-11-10.md', '2026-11-1.md', '2026-11-10.MD', '2026-11-10.md\n', ' 2026-11-10.md', '2026-11-10.md ', 'README.md', '.write-ledger.jsonl', '../2026-11-10.md', './2026-11-10.md', '/2026-11-10.md', 'nested/2026-11-10.md', 'daily/2026-11.md', 'daily/../2026-11-10.md', 'daily\\..\\2026-11-10.md']) {
     assert.equal(isTracked(key), false, key);
   }
-  for (const key of ['functions/x.md', 'insights/x.md', 'dao/_candidates/x.md', 'capabilities/x.md', 'daily/x.md']) assert.equal(isTracked(key), true, key);
+  for (const key of ['functions/x.md', 'insights/x.md', 'dao/_candidates/x.md', 'capabilities/x.md', 'month/2026-11.md']) assert.equal(isTracked(key), true, key);
 });
 
 test('writeText 登记根层每日键，修改后对账指出 hash_mismatch', async (t) => {

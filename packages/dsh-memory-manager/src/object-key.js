@@ -13,10 +13,10 @@
  * rejection and never an invented identity. No IO, no state, no throwing on
  * ordinary unknown input.
  */
-import { FILE_ZONES } from './constants.js';
+import { FILE_ZONES, isMonthArchiveKey } from './constants.js';
 
 // Only file-backed zones with <zone>/<slug>.md identity. `daily` is handled
-// separately (top-level YYYY-MM-DD.md / daily/YYYY-MM.md archives).
+// separately (top-level YYYY-MM-DD.md / month/YYYY-MM.md archives).
 const ZONE_DIR = new Set(FILE_ZONES);
 
 /** Normalize separators and drop harmless ./ and trailing slash forms (no path traversal). */
@@ -61,14 +61,14 @@ function isSlug(part) {
  * Return the canonical object key, or `undefined` when unknown.
  * Accepts: MEMORY.md, functions|insights|dao|capabilities/<slug>.md,
  * dao/_candidates/<slug>.md, skills/<name>/SKILL.md, top-level YYYY-MM-DD.md,
- * daily/YYYY-MM.md. Case is preserved (Windows paths are not case-folded).
+ * month/YYYY-MM.md. Case is preserved (Windows paths are not case-folded).
  */
 export function canonicalObjectKey(input) {
   const s = normalize(input);
   if (!s) return undefined;
   if (s === 'MEMORY.md') return 'MEMORY.md';
   if (/^\d{4}-\d{2}-\d{2}\.md$/.test(s)) return s;
-  if (/^daily\/\d{4}-\d{2}\.md$/.test(s)) return s;
+  if (isMonthArchiveKey(s)) return s;
   const skill = /^skills\/([^/]+)\/SKILL\.md$/.exec(s);
   if (skill) return isSlug(skill[1]) ? `skills/${skill[1]}/SKILL.md` : undefined;
   const parts = s.split('/');

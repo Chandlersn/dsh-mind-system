@@ -6,7 +6,7 @@ test('canonical keys are stable for every tracked object form', () => {
   const cases = [
     ['MEMORY.md', 'MEMORY.md'],
     ['2026-11-23.md', '2026-11-23.md'],
-    ['daily/2026-11.md', 'daily/2026-11.md'],
+    ['month/2026-11.md', 'month/2026-11.md'],
     ['functions/foo.md', 'functions/foo.md'],
     ['insights/foo.md', 'insights/foo.md'],
     ['dao/foo.md', 'dao/foo.md'],
@@ -29,7 +29,7 @@ test('alias spellings fold to the same key, case preserved', () => {
 test('cross-zone same name stays distinct; unknown forms are undefined, never invented', () => {
   assert.notEqual(canonicalObjectKey('functions/foo.md'), canonicalObjectKey('insights/foo.md'));
   for (const bad of [undefined, '', '../x/functions/foo.md', '/abs/functions/foo.md', 'C:\\x\\foo.md',
-    'functions/../insights/foo.md', 'other/foo.md', 'functions/.hidden.md', 'functions/MEMORY.md',
+    'functions/../insights/foo.md', 'other/foo.md', 'daily/2026-11.md', 'month/2026-13.md', 'functions/.hidden.md', 'functions/MEMORY.md',
     'functions/2026-11-23.md', 'skills/a%2Fb/SKILL.md', 'file:///C:/x/readme.md']) {
     assert.equal(canonicalObjectKey(bad), undefined, String(bad));
   }

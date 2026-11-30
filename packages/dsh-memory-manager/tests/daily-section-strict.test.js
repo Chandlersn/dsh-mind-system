@@ -7,7 +7,7 @@ import * as archive from '../src/daily-archive.js';
 
 async function fixture(t, text) {
   const home = await mkdtemp(path.join(tmpdir(), 'daily-section-strict-'));
-  const dir = path.join(home, 'daily');
+  const dir = path.join(home, 'month');
   await mkdir(dir);
   const file = path.join(dir, '2026-10.md');
   if (text !== undefined) await writeFile(file, text);
@@ -29,6 +29,27 @@ test('preserves topic headings and stops at the next day or week', async (t) => 
   assert.match(second.text, /second/);
   assert.doesNotMatch(second.text, /third|2026-W41/);
   assert.equal(await readFile(file, 'utf8'), text);
+});
+
+test('date lookup, latest lookup and new writes use only the month directory', async (t) => {
+  const { home, file } = await fixture(t);
+  const legacyDir = path.join(home, 'daily');
+  await mkdir(legacyDir);
+  const legacyFile = path.join(legacyDir, '2026-10.md');
+  const legacy = '### [2026-10-01]\n\nold version\n\n### [2026-10-31]\n\nlegacy-only day\n';
+  await writeFile(legacyFile, legacy);
+  assert.equal((await archive.readArchivedDayStrict(home, '2026-10-01')).status, 'missing');
+  assert.equal(await archive.latestArchivedDay(home), undefined);
+  await assert.rejects(readFile(file), { code: 'ENOENT' });
+
+  await writeFile(path.join(home, '2026-10-01.md'), 'current version\n');
+  assert.equal((await archive.archiveDayRenameFirst(home, '2026-10-01')).status, 'archived');
+  const day = await archive.readArchivedDay(home, '2026-10-01');
+  assert.equal(day.file, file);
+  assert.match(day.text, /current version/);
+  assert.equal((await archive.latestArchivedDay(home)).date, day.date);
+  assert.equal((await archive.readArchivedDayStrict(home, '2026-10-31')).status, 'missing');
+  assert.equal(await readFile(legacyFile, 'utf8'), legacy);
 });
 
 test('strict results distinguish empty, missing and valid sections', async (t) => {
@@ -102,14 +123,14 @@ test('an ambiguous later month prevents earlier month writes', async (t) => {
   assert.equal(result.errors[0].code, 'MEMORY_ARCHIVE_AMBIGUOUS');
   assert.equal(await readFile(file, 'utf8'), before);
   for (const source of [september, october]) assert.equal(await readFile(source, 'utf8'), 'preserve source\n');
-  await assert.rejects(readFile(path.join(home, 'daily', '2026-09.md')), { code: 'ENOENT' });
+  await assert.rejects(readFile(path.join(home, 'month', '2026-09.md')), { code: 'ENOENT' });
 });
 
 test('a broken ancestor is unavailable and a genuinely absent archive is missing', async (t) => {
   const { home } = await fixture(t);
   assert.equal((await archive.readArchivedDayStrict(home, '2026-10-01')).status, 'missing');
-  await rm(path.join(home, 'daily'), { recursive: true });
-  await writeFile(path.join(home, 'daily'), 'not a directory');
+  await rm(path.join(home, 'month'), { recursive: true });
+  await writeFile(path.join(home, 'month'), 'not a directory');
   const result = await archive.readArchivedDayStrict(home, '2026-10-01');
   assert.equal(result.status, 'unavailable');
   assert.equal(result.code, 'MEMORY_READ_STATE_UNKNOWN');
@@ -117,9 +138,9 @@ test('a broken ancestor is unavailable and a genuinely absent archive is missing
 
 test('a dangling archive directory is unavailable', async (t) => {
   const { home } = await fixture(t);
-  await rm(path.join(home, 'daily'), { recursive: true });
+  await rm(path.join(home, 'month'), { recursive: true });
   try {
-    await symlink(path.join(home, 'missing-target'), path.join(home, 'daily'), process.platform === 'win32' ? 'junction' : 'dir');
+    await symlink(path.join(home, 'missing-target'), path.join(home, 'month'), process.platform === 'win32' ? 'junction' : 'dir');
   } catch (error) {
     if (error.code === 'EPERM' || error.code === 'EACCES') return t.skip('symlink creation is not permitted');
     throw error;

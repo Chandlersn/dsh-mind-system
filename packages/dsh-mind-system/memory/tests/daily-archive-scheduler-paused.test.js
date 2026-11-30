@@ -24,7 +24,7 @@ test('enabled configuration cannot start the paused automatic daily archive', as
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(calls, []);
     assert.equal(await readFile(source, 'utf8'), original);
-    await assert.rejects(readFile(path.join(root, 'daily', '2020-01.md')), { code: 'ENOENT' });
+    await assert.rejects(readFile(path.join(root, 'month', '2020-01.md')), { code: 'ENOENT' });
   } finally {
     dispose?.(); t.mock.timers.reset();
     if (oldHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = oldHome;

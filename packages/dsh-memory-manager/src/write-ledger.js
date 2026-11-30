@@ -38,6 +38,7 @@
  */
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { MONTH_ARCHIVE_DIR, MONTH_ARCHIVE_NAME_RE } from './constants.js';
 import { currentOperationId } from './operation-context.js';
 import { dirname, join, posix, relative, sep } from 'node:path';
 
@@ -51,12 +52,12 @@ import { dirname, join, posix, relative, sep } from 'node:path';
 export const LEDGER_REL = '.write-ledger.jsonl';
 
 /** Tracked zones, relative to the memory root.
- *  daily is INCLUDED on purpose: daily logs are written with file tools by
+ *  Monthly archives are tracked along with root daily logs written with file tools by
  *  design, and the discipline accepts that such writes may trigger R26
  *  reconciliation. Exempting it would hide that accounting instead of
  *  reporting it. Do not re-add an exemption without the rule changing first.
  */
-export const TRACKED_ZONES = Object.freeze(['functions', 'insights', 'dao', 'capabilities', 'daily']);
+export const TRACKED_ZONES = Object.freeze(['functions', 'insights', 'dao', 'capabilities', MONTH_ARCHIVE_DIR]);
 
 /** 报告代号（体检与面板共用稳定字符串）。 */
 export const UNVERIFIED_WRITE = 'unverified_write';
@@ -97,7 +98,7 @@ export function ledgerKey(root, absPath) {
  */
 export function isTracked(key) {
 	const value = String(key ?? '');
-	// Daily logs live at the root, not under daily/. Require the complete
+	// Daily logs live at the root. Require the complete
 	// filename; JS `$` alone also matches before a trailing newline.
 	if (/^\d{4}-\d{2}-\d{2}\.md(?![\s\S])/u.test(value)) return true;
 	const parts = value.split('/');
@@ -117,7 +118,7 @@ export async function recordWrite(root, entry) {
 	const requestId = currentOperationId();
 	const key = String(entry?.key ?? '').trim();
 	const hash = String(entry?.hash ?? '').trim();
-	if (!key || !hash) return false;
+	if (!isTracked(key) || !hash) return false;
 	try {
 		await mkdir(root, { recursive: true });
 		const line = JSON.stringify({
@@ -137,13 +138,18 @@ export async function recordWrite(root, entry) {
 }
 
 /** A missing destination is distinct from an invalid or differently targeted destination. */
-function normalizeDeleteTarget(to) {
+function isRecordedKey(key) {
+	// Old archive names can occur in immutable ledger rows. Replay never opens these paths.
+	return isTracked(key) || (key.startsWith('daily/') && MONTH_ARCHIVE_NAME_RE.test(key.slice(6)));
+}
+
+function normalizeDeleteTarget(to, acceptsKey = isTracked) {
 	if (to === undefined) return undefined;
 	if (typeof to !== 'string' || !to || /[\x00-\x1f\x7f]/.test(to)) throw new TypeError('invalid delete target');
 	const portable = to.replace(/\\/g, '/');
 	if (portable.split('/').includes('..')) throw new TypeError('invalid delete target');
 	const normalized = posix.normalize(portable);
-	if (!isTracked(normalized)) throw new TypeError('invalid delete target');
+	if (!acceptsKey(normalized)) throw new TypeError('invalid delete target');
 	return normalized;
 }
 
@@ -180,8 +186,8 @@ export async function readLedger(root) {
 			const e = JSON.parse(s);
 			if (typeof e?.key !== 'string' || !e.key) return undefined;
 			if (e.op === 'delete_intent' || e.op === 'delete') {
-				if (!isTracked(e.key) || typeof e.id !== 'string' || !e.id || (e.tool !== undefined && (typeof e.tool !== 'string' || !e.tool))) return undefined;
-				const target = normalizeDeleteTarget(e.to);
+				if (!isRecordedKey(e.key) || typeof e.id !== 'string' || !e.id || (e.tool !== undefined && (typeof e.tool !== 'string' || !e.tool))) return undefined;
+				const target = normalizeDeleteTarget(e.to, isRecordedKey);
 				if (e.op === 'delete_intent') {
 					if (last.get(e.key)?.op === 'delete_intent') return undefined;
 					pendingIdentities.set(e.key, { tool: e.tool, target });

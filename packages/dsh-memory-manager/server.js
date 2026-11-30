@@ -739,7 +739,7 @@ import {
 	FED_TABLE_HEADER, FED_CONSENSUS_HEADING, DAILY_SECTION, DAILY_OPEN_SECTION, RESULT_LABEL,
 	GUARD_MARK, GUARD_LINE, MAX_BLOCK_CHARS, MAX_ROW_SUMMARY_CHARS, MAX_PRINCIPLE_CHARS,
 	MAX_CONSENSUS_CHARS, CONSENSUS_HEADING, LEGACY_TABLE_HEADERS, INSIGHT_BUDGET, VANISHED_FILES_WARN,
-	MEMORY_ZONES, FILE_ZONES, INDEXED_ZONES, ZONE_ALT, SEARCH_ZONES, DAO_DIR,
+	MEMORY_ZONES, FILE_ZONES, INDEXED_ZONES, ZONE_ALT, SEARCH_ZONES, DAO_DIR, MONTH_ARCHIVE_DIR, MONTH_ARCHIVE_NAME_RE, isMonthArchiveKey,
 } from './src/constants.js';
 
 // Derived zone matchers — built ONCE from MEMORY_ZONES so a new layer cannot be
@@ -1378,26 +1378,26 @@ async function runHealthCheck(root, opts, onComplete, usageSnapshot = createUsag
 		scanForSecrets(dtext, f, add);
 	}
 
-	// 月归档（2026-11 月/周折叠方案）：daily/YYYY-MM.md 与顶层日记同属 daily 层，
+	// 月归档（2026-11 月/周折叠方案）：month/YYYY-MM.md 与顶层日记同属 daily 层，
 	// 体检同样跑链接与 R21（文件级扫描即可，不要求周节粒度）。枚举失败只报
 	// 该范围未知，不把"没有归档"冒充成"已检查"。
 	let archiveNames = [];
 	try {
-		archiveNames = (await readdir(path.join(root, 'daily'))).filter((n) => /^\d{4}-\d{2}\.md$/.test(n));
+		archiveNames = (await readdir(path.join(root, MONTH_ARCHIVE_DIR))).filter((n) => MONTH_ARCHIVE_NAME_RE.test(n));
 	} catch (err) {
-		if (err?.code !== 'ENOENT') add('WARN', 'R10', `每日归档目录无法枚举（${err?.code ?? 'unknown'}），daily/YYYY-MM.md 的链接及 R21 检查状态未知`);
+		if (err?.code !== 'ENOENT') add('WARN', 'R10', `每日归档目录无法枚举（${err?.code ?? 'unknown'}），month/YYYY-MM.md 的链接及 R21 检查状态未知`);
 	}
 	for (const f of archiveNames) {
-		const fp = path.join(root, 'daily', f);
+		const fp = path.join(root, MONTH_ARCHIVE_DIR, f);
 		let atext;
 		try {
 			atext = await readFile(fp, 'utf8');
 		} catch (err) {
-			add('WARN', 'R10', `每日归档 daily/${f} 无法读取（${err?.code ?? 'unknown'}），该归档的链接及 R21 检查状态未知`);
+			add('WARN', 'R10', `每日归档 month/${f} 无法读取（${err?.code ?? 'unknown'}），该归档的链接及 R21 检查状态未知`);
 			continue;
 		}
 		await checkLinks(atext, fp, root, add);
-		scanForSecrets(atext, `daily/${f}`, add);
+		scanForSecrets(atext, `month/${f}`, add);
 	}
 
 	try {
@@ -1824,9 +1824,8 @@ async function runHealthCheck(root, opts, onComplete, usageSnapshot = createUsag
 		const ledger = await readLedger(root);
 		const files = [];
 		const unknown = new Set();
-		// daily included on purpose: direct edits to daily logs may trigger R26, which
-			// the memory discipline explicitly accepts (it forbids forging the ledger).
-			const zones = ['functions', 'insights', 'dao', 'capabilities', 'daily'];
+		// Reconcile month archives under the same physical keys as archive writes.
+		const zones = ['functions', 'insights', 'dao', 'capabilities', MONTH_ARCHIVE_DIR];
 		const scan = async (key, optionalRoot = false) => {
 			let entries;
 			try {
@@ -1855,7 +1854,7 @@ async function runHealthCheck(root, opts, onComplete, usageSnapshot = createUsag
 			}
 		};
 		for (const zone of zones) await scan(zone, true);
-		// The actual daily layer lives at the root, not just in daily/.
+		// Reconcile top-level daily records separately.
 		let dailyRootUnknown = false;
 		try {
 			for (const entry of await readdir(root, { withFileTypes: true })) {
@@ -2037,13 +2036,13 @@ function memoryReadTool(opts) {
 	return defineTool({
 		name: 'memory_read',
 		description:
-			'Read the function-area project memory. Start with kind=index (MEMORY.md: dual tables whose one-line summaries let you judge relevance without opening files, plus consensus and env constants), then open the exact function/insight file you need. Daily logs are one-line decision threads (kind=daily defaults to the latest day). kind=function/insight WITHOUT a name lists that directory with sizes. kind=operation requires request_id and returns a bounded read-only ledger scan; matching rows do not prove success or adoption. kind=object_trace requires objectKey (canonical logical object key) and returns a read-only write->index->recall->read->adoption trace; every hop reports present/missing/unknown/not_observed; adoption present means a matching positive/correction signal was recorded, with caller identity unverified, and querying changes nothing. kind=adoption_evidence with objectKey (and optional cursor/limit) pages matching positive/correction declarations or unverified historical records for that object; exposure/reads never appear. Neither result authenticates a user or proves adoption, goal achievement or principle attribution; signals are not governance-eligible.',
+			'Read the function-area project memory. Start with kind=index (MEMORY.md: dual tables whose one-line summaries let you judge relevance without opening files, plus consensus and env constants), then open the exact function/insight file you need. Daily logs use YYYY-MM-DD.md at the root and month/YYYY-MM.md for archived day sections. With no date, kind=daily reads the newest top-level log, falling back to the newest archived day. kind=function/insight WITHOUT a name lists that directory with sizes. kind=operation requires request_id and returns a bounded read-only ledger scan; matching rows do not prove success or adoption. kind=object_trace requires objectKey (canonical logical object key) and returns a read-only write->index->recall->read->adoption trace; every hop reports present/missing/unknown/not_observed; adoption present means a matching positive/correction signal was recorded, with caller identity unverified, and querying changes nothing. kind=adoption_evidence with objectKey (and optional cursor/limit) pages matching positive/correction declarations or unverified historical records for that object; exposure/reads never appear. Neither result authenticates a user or proves adoption, goal achievement or principle attribution; signals are not governance-eligible.',
 		parameters: {
 			kind: {
 				type: 'string',
 				required: true,
 				enum: ['index', 'function', 'insight', 'dao', 'capability', 'skill', 'daily', 'operation', 'object_trace', 'adoption_evidence', 'live_flow', 'graph_evidence'],
-				description: 'index=MEMORY.md; function=functions/<name>.md; insight=insights/<name>.md; dao=dao/<name>.md (最抽象层); capability=capabilities/<name>.md (CLI/MCP ledger); skill=<skillRoot>/<name>/SKILL.md (the host bundle — one store, no memory-root copy); daily=YYYY-MM-DD.md (latest when date omitted); live_flow=current bounded live edge observations; graph_evidence=historical architecture checks from the overview classifier, not live activity; both accept only kind.',
+				description: 'index=MEMORY.md; function=functions/<name>.md; insight=insights/<name>.md; dao=dao/<name>.md (最抽象层); capability=capabilities/<name>.md (CLI/MCP ledger); skill=<skillRoot>/<name>/SKILL.md (the host bundle — one store, no memory-root copy); daily=YYYY-MM-DD.md or its day section in month/YYYY-MM.md; live_flow=current bounded live edge observations; graph_evidence=historical architecture checks from the overview classifier, not live activity; both accept only kind.',
 			},
 			name: {
 				type: 'string',
@@ -2235,12 +2234,15 @@ function memoryReadTool(opts) {
 				const day = args.date.trim();
 				const p = path.join(root, `${day}.md`);
 				const text = await readIfExists(p);
-				if (text !== undefined) await appendUsage(root, { href: day, kind: 'read' });
+				if (text !== undefined) await appendUsage(root, { href: `${day}.md`, kind: 'read' });
 				if (text !== undefined) return { found: true, path: p, content: text, listing: [] };
 				// 月/周折叠方案（2026-11）：顶层没有这份日记时回落到按月归档的
 				// 日节（只读，不补造文件）。回落命中如实标注来源路径是归档文件。
 				const archived = await readArchivedDay(root, day);
-				if (archived) return { found: true, path: archived.file, content: archived.text, listing: [] };
+				if (archived) {
+					await appendUsage(root, { href: ledgerKey(root, archived.file), kind: 'read' });
+					return { found: true, path: archived.file, content: archived.text, listing: [] };
+				}
 				return { found: false, path: p, content: '', listing: [] };
 			}
 			let latest;
@@ -2254,12 +2256,16 @@ function memoryReadTool(opts) {
 			if (latest) {
 				const p = path.join(root, latest);
 				const text = await readIfExists(p);
+				if (text !== undefined) await appendUsage(root, { href: latest, kind: 'read' });
 				return { found: text !== undefined, path: p, content: text ?? '', listing: [] };
 			}
 			// 月/周折叠方案（2026-11）：顶层无任何日文件（可能全部已归档）时，
 			// 回落到最新归档文件的最新日节；再没有就保持旧行为（指向今天路径）。
 			const latestArch = await latestArchivedDay(root);
-			if (latestArch) return { found: true, path: latestArch.file, content: latestArch.text, listing: [] };
+			if (latestArch) {
+				await appendUsage(root, { href: ledgerKey(root, latestArch.file), kind: 'read' });
+				return { found: true, path: latestArch.file, content: latestArch.text, listing: [] };
+			}
 			const p = path.join(root, `${localDateStr()}.md`);
 			return { found: false, path: p, content: '', listing: [] };
 		},
@@ -2274,12 +2280,12 @@ function memorySearchTool(opts) {
 	return defineTool({
 		name: 'memory_search',
 		description:
-			'Ranked full-text search across the ENTIRE memory root (index, functions/, insights/, daily logs) and return the best matching lines with their zone, file, line number, section heading and a snippet. Use it when you remember something was recorded but cannot tell which function area or which day: memory_read kind=index only scans one-line summaries, while this scans the bodies. Ranking is lexical (query substring, token hits, section heading, file name) with per-file caps, so a broad keyword does not return one file\'s whole history. Read the file afterwards with memory_read before re-deriving anything. Temporal queries (「上个月怎么解决的」) use after/before: every hit carries its attributed date (iteration-block tag → file-head date → filename → mtime) and the bounds filter inclusively.',
+			'Ranked full-text search across the ENTIRE memory root (index, functions/, insights/, daily logs) and return the best matching lines with their zone, file, line number, section heading and a snippet. Use it when you remember something was recorded but cannot tell which function area or which day: memory_read kind=index only scans one-line summaries, while this scans the bodies. Ranking is lexical (query substring, token hits, section heading, file name) with per-file caps, so a broad keyword does not return one file\'s whole history. Read the file afterwards with memory_read before re-deriving anything. Temporal queries (「上个月怎么解决的」) use after/before: every hit carries its attributed date (archive day heading, iteration-block tag, file-head date, filename or mtime) and the bounds filter inclusively.',
 		parameters: {
 			q: { type: 'string', required: true, description: '检索词：一个词或短句（≥2 字符）。中文子串与英文单词都支持。' },
 			zone: { type: 'string', enum: ['all', ...SEARCH_ZONES], description: '限定检索分区，缺省 all（含索引）。能力台账（CLI/MCP/本地工具）在 capabilities，技能程序在 skills。' },
 			limit: { type: 'integer', description: '最多返回多少条命中（默认 20，最大 50）。' },
-			after: { type: 'string', description: '时间下限 YYYY-MM-DD（含）：只看这天及之后的内容。迭代块按 [日期] 标签归属，文件其余按头部「截至」日期，每日按文件名，无日期文件按 mtime——问“上个月怎么解决的”用它。' },
+			after: { type: 'string', description: '时间下限 YYYY-MM-DD（含）：只看这天及之后的内容。迭代块按 [日期] 标签归属，文件其余按头部「截至」日期，每日按文件名，月归档按日节标题，无日期文件按 mtime——问“上个月怎么解决的”用它。' },
 			before: { type: 'string', description: '时间上限 YYYY-MM-DD（含）。与 after 成对使用框出一个区间。' },
 		},
 		output: {
@@ -2406,7 +2412,7 @@ function memoryUsageTool(opts) {
 			'Record and read usage signals. positive and correction are caller-declared signals with unauthenticated origin; they do not establish human confirmation or adoption. recall/read are logged automatically. The report aggregates signals and suggests heuristic layers: 实验 (<3 uses), 专项 (>=3 uses + >=1 positive), 通用 (>=10 uses + >=2 positives + correction rate <20%). Uses count reads and declared verdicts; recall counts as exposure. Layer suggestions do not verify outcomes, and this tool never moves files.',
 		parameters: {
 			action: { type: 'string', required: true, enum: ['record', 'report'], description: 'record=记一次信号；report=按天聚合出分层建议。' },
-			href: { type: 'string', description: 'record 必填：目标记忆文件，如 `functions/批印坊工程加固.md`、`insights/逐帧渲染取帧三闸.md`、`2026-10-18.md`、`daily/2026-10.md`（月归档）。' },
+			href: { type: 'string', description: 'record 必填：目标记忆文件，如 `functions/批印坊工程加固.md`、`insights/逐帧渲染取帧三闸.md`、`2026-10-18.md`、`month/2026-10.md`（月归档）。' },
 			kind: { type: 'string', enum: ['correction', 'positive', 'recall', 'read'], description: 'record 必填：correction/positive 为调用方声明的纠正/正向信号，来源未认证；recall/read 一般由插件自动记录。' },
 			note: { type: 'string', description: 'record 强烈建议填写：一句话说明这次判定针对的是**哪件事**（例如用户原话）。它不只是备注——翻转计数靠它区分「同一结论被推翻」与「同一个文件被纠正了不同的事」；不写就只能按相邻判定猜，容易把无关纠正误报成结论不稳定。' },
 			days: { type: 'integer', description: 'report 的统计窗口（天，默认 30）。' },
@@ -2508,12 +2514,8 @@ function memoryUsageTool(opts) {
 				// evidence gate reads positives on `skills/<name>/SKILL.md`, and until
 				// now the contract REJECTED exactly that href (hit twice in practice).
 				const skillM = /^skills\/([^/]+)\/SKILL\.md$/.exec(href);
-				// 月/周折叠方案（2026-11）：daily/YYYY-MM.md 月归档也是可记录
-				// 信号的数据文件（读它/纠正它都要能记账），与 isTracked 的
-				// daily/ 前缀口径一致；严格月号校验，其他 daily/ 路径仍拒。
-				const dailyArchiveM = /^daily\/\d{4}-(?:0[1-9]|1[0-2])\.md$/.exec(href);
-				if (!ZONE_RE_FILE_EXACT.test(href) && !/^\d{4}-\d{2}-\d{2}\.md$/.test(href) && !skillM && !dailyArchiveM) {
-					throw new Error('href 必须是 functions/<名>.md、insights/<名>.md、dao/<名>.md、capabilities/<名>.md、skills/<技能>/SKILL.md、YYYY-MM-DD.md 或 daily/YYYY-MM.md');
+				if (!ZONE_RE_FILE_EXACT.test(href) && !/^\d{4}-\d{2}-\d{2}\.md$/.test(href) && !skillM && !isMonthArchiveKey(href)) {
+					throw new Error('href 必须是 functions/<名>.md、insights/<名>.md、dao/<名>.md、capabilities/<名>.md、skills/<技能>/SKILL.md、YYYY-MM-DD.md 或 month/YYYY-MM.md');
 				}
 				if (skillM && !isSkillName(skillM[1])) throw new Error(`技能名必须是 kebab-case，收到：${skillM[1]}`);
 				const kind = ['correction', 'positive', 'recall', 'read'].includes(args.kind) ? args.kind : null;
@@ -2680,9 +2682,9 @@ function memoryFederationTool(opts) {
 				const counts = {
 					functions: await count(path.join(p.root, 'functions'), (n) => n.endsWith('.md')),
 					insights: await count(path.join(p.root, 'insights'), (n) => n.endsWith('.md')),
-					// 月/周折叠方案（2026-11）：日线索计数含顶层日文件与 daily/ 下的
+					// 月/周折叠方案（2026-11）：日线索计数含顶层日文件与 month/ 下的
 					// 月归档（与面板 zoneCounts 同口径）。
-					daily: await count(p.root, (n) => /^\d{4}-\d{2}-\d{2}\.md$/.test(n)) + await count(path.join(p.root, 'daily'), (n) => /^\d{4}-\d{2}\.md$/.test(n)),
+					daily: await count(p.root, (n) => /^\d{4}-\d{2}-\d{2}\.md$/.test(n)) + await count(path.join(p.root, MONTH_ARCHIVE_DIR), (n) => MONTH_ARCHIVE_NAME_RE.test(n)),
 				};
 				const bytes = source.status === 'present' ? byteLen(source.text) : 0;
 				let copyStatus = 'unknown';
@@ -2838,7 +2840,7 @@ export function srcsOfExisting(text) {
  * Parse an archive month file into day entries, NEWEST FIRST.
  *
  * Exported because the ordering is a data contract, not a rendering detail:
- * archive files (`daily/YYYY-MM.md`) are append-only, so document order is
+ * archive files (`month/YYYY-MM.md`) are append-only, so document order is
  * oldest-first, and rendering it verbatim put the most recent days at the bottom
  * of the panel (user request 2026-11-19: newest on top). Sorting in one place
  * means every consumer of `/daily-days` agrees, instead of each one flipping it.
@@ -3745,7 +3747,7 @@ function memoryWriteTool(opts) {
 	return defineTool({
 		name: 'memory_write',
 		description:
-			'Append ONE iteration block to functions/<feature>.md (distilled conclusion, not a process log; dates are tags, blocks are append-only) and refresh the file-head stable-state summary via `currentState`. The daily log (YYYY-MM-DD.md) is the RAW evidence layer and is never rewritten by this tool; agent editing is permitted, but direct edits are not authenticated plugin collection and their provenance may be unknown. **Cadence rule (user, 2026-11-09): a block synthesizes >=3 TOPIC-RELEVANT days of daily-log material, not a single day and not a sliding 3-day window** — pick the days yourself: define the theme, search ALL daily logs (memory_search), select the dates genuinely related to it (may be non-contiguous, weeks apart), and note in the block why those days were chosen. Evidence relevance, not calendar adjacency. Write what HOLDS across those days (evolution, recurrence, reversal). The tool requires three distinct nonempty material days and a selection reason (sourceReason, reason or verification). With one or two verified days, supply cadenceException as a documented category and concrete reason. Zero verified days are rejected. Dates and reason are caller declarations; topical relevance and authorization are not independently verified. The MEMORY.md index row is written separately (memory_index) once a feature area stabilizes, so distillation flows daily → functions → index, one direction per step. Hard limits enforced on write: block body ≤900 chars, 概括 ≤110 chars (over-length is rejected as a process log, not a distilled conclusion). A block is a DISTILLED conclusion (动因 / 改动 / 判据 / 待观察, one line each): per-step changelists, code-level enumerations and debugging process stay in the session, the daily log and the code — writing them into the block is the failure R14 flags.',
+			'Append ONE iteration block to functions/<feature>.md (distilled conclusion, not a process log; dates are tags, blocks are append-only) and refresh the file-head stable-state summary via `currentState`. The daily log (YYYY-MM-DD.md or its section in month/YYYY-MM.md) is the RAW evidence layer and is never rewritten by this tool; agent editing is permitted, but direct edits are not authenticated plugin collection and their provenance may be unknown. **Cadence rule (user, 2026-11-09): a block synthesizes >=3 TOPIC-RELEVANT days of daily-log material, not a single day and not a sliding 3-day window** — pick the days yourself: define the theme, search ALL daily logs (memory_search), select the dates genuinely related to it (may be non-contiguous, weeks apart), and note in the block why those days were chosen. Evidence relevance, not calendar adjacency. Write what HOLDS across those days (evolution, recurrence, reversal). The tool requires three distinct nonempty material days and a selection reason (sourceReason, reason or verification). With one or two verified days, supply cadenceException as a documented category and concrete reason. Zero verified days are rejected. Dates and reason are caller declarations; topical relevance and authorization are not independently verified. The MEMORY.md index row is written separately (memory_index) once a feature area stabilizes, so distillation flows daily → functions → index, one direction per step. Hard limits enforced on write: block body ≤900 chars, 概括 ≤110 chars (over-length is rejected as a process log, not a distilled conclusion). A block is a DISTILLED conclusion (动因 / 改动 / 判据 / 待观察, one line each): per-step changelists, code-level enumerations and debugging process stay in the session, the daily log and the code — writing them into the block is the failure R14 flags.',
 		parameters: {
 			// Declaration order is display order: the host's generic tool card shows
 			// `name · first string argument`, so the FIRST parameter must be the
@@ -3764,7 +3766,7 @@ function memoryWriteTool(opts) {
 			sources: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '调用方声明的每日记录日期列表（YYYY-MM-DD，去重）。顶层每日文件非空，或顶层缺失时严格解析归档日节正文非空，才可接受；空、缺失或状态不确定及重复日期均拒绝。至少 3 个可回查日期；有分类及具体事由的豁免仍须 1 个。只核对记录可读且非空，主题相关性及来源由调用方说明。',
+				description: '调用方声明的每日记录日期列表（YYYY-MM-DD，去重）。顶层每日文件非空，或顶层缺失时严格解析 month/YYYY-MM.md 的日节正文非空，才可接受；空、缺失或状态不确定及重复日期均拒绝。至少 3 个可回查日期；有分类及具体事由的豁免仍须 1 个。只核对记录可读且非空，主题相关性及来源由调用方说明。',
 			},
 			sourceReason: { type: 'string', description: '调用方说明为何挑选这些素材日。也可在 reason 或 verification 中说明；豁免时可在具体事由中说明。' },
 			distillVersion: { type: 'string', description: '受治理蒸馏试点。使用同一功能域已审阅候选的完整素材版本，并提交该候选的全部素材日。' },
@@ -5213,11 +5215,11 @@ async function searchMemory(root, rawQuery, { zone = 'all', limit = 20, after = 
 		// 同口径——不确定就如实标注，不冒充已确认）。
 		let archNames = [];
 		try {
-			archNames = (await readdir(path.join(root, 'daily'))).filter((n) => /^\d{4}-\d{2}\.md$/.test(n)).sort().reverse();
+			archNames = (await readdir(path.join(root, MONTH_ARCHIVE_DIR))).filter((n) => MONTH_ARCHIVE_NAME_RE.test(n)).sort().reverse();
 		} catch {
-			/* daily/ absent: no archives */
+			/* month/ absent: no archives */
 		}
-		for (const n of archNames) files.push({ zone: 'daily', name: n, file: path.join(root, 'daily', n), archive: true });
+		for (const n of archNames) files.push({ zone: 'daily', name: n, file: path.join(root, MONTH_ARCHIVE_DIR, n), archive: true });
 	}
 	const hits = [];
 	for (const f of files) {
@@ -5812,7 +5814,7 @@ const DISCIPLINE_TEXT = [
 	'',
 	'本 Harness 维护**全局**跨会话记忆（`~/.dsh/memory/`，即 dshHome 的 memory/ 目录；十九个工具：memory_read / memory_retention_inventory / memory_search / memory_sag / memory_capability / memory_write / memory_index / memory_insight / memory_dao / memory_fold / memory_rename / memory_delete / memory_check / memory_usage / memory_federation / memory_skill / memory_inbox / memory_cycle / memory_distill_review；结构见 memory/MEMORY.md）。记忆对全部项目、全部会话通用，按功能域组织而非按项目隔离。**数据流单向五层，每层只吃上一层的产出**：',
 	'',
-	'- **第 0 层 · 每日记录（原始层）**：`YYYY-MM-DD.md` 可由 agent 使用编辑工具记录；每天留意有价值的判断、取舍、经验、踩坑因果和待验证事项，没有值得记录的内容时不强制当天有条目。粗粒度筛选：**执行式日志（常规命令输出、PID、退出码、耗时流水）不要抄**，理解关键因果必需的细节可少量保留；不补造历史，不记录凭据。直接编辑不等于插件采集或来源认证，也不自动脱敏；来源不明时如实标记未知，可能触发 R26 对账或采集基线不匹配，不得补造账本。插件用户消息采集默认关闭，开启后只采集符合条件的用户原话并脱敏、截断，不自动记录助手判断，也不保证来源认证或完整性；未启用时如实说明采集缺口。其他记忆层仍按各自插件工具与保护机制写入。',
+	'- **第 0 层 · 每日记录（原始层）**：在记忆根的 `YYYY-MM-DD.md` 记录当天内容，月归档位于 `month/YYYY-MM.md`。agent 可使用编辑工具记录；每天留意有价值的判断、取舍、经验、踩坑因果和待验证事项，没有值得记录的内容时不强制当天有条目。粗粒度筛选：**执行式日志（常规命令输出、PID、退出码、耗时流水）不要抄**，理解关键因果必需的细节可少量保留；不补造历史，不记录凭据。直接编辑不等于插件采集或来源认证，也不自动脱敏；来源不明时如实标记未知，可能触发 R26 对账或采集基线不匹配，不得补造账本。插件用户消息采集默认关闭，开启后只采集符合条件的用户原话并脱敏、截断，不自动记录助手判断，也不保证来源认证或完整性；未启用时如实说明采集缺口。其他记忆层仍按各自插件工具与保护机制写入。',
 	'- **第 1 层 · 功能域（memory_write）**：从每日原始记录中**归纳汲取**功能划分——一个 functions/<功能域>.md 迭代块 = **≥3 个主题相关素材日的综合结论**（蒸馏结论：动因/改动/判据/待观察 各一句；2026-11-09 用户要求：不以单日为单位蒸馏，单日事件多是过程片段，多天的演化/反复/被推翻才值得归档）。**素材日由 agent 围绕主题检索推理挑选**（memory_search 全库找相关日，可不连续、可跨周月），不是机械取最近 3 天——选证据关联不选日历相邻，块内说明为何选这些日。相关素材不足 3 天先积累不蒸馏；**蒸馏时机由 agent 在自然会话中自主判断、机会性执行**——收尾实质工作时若发现某主题已积累 ≥3 个相关素材日，就当场蒸馏，不等定时任务；定时自动化任务只做巡检兜底（报告哪些域待蒸馏、素材够不够），它是辅助，不是蒸馏的驱动者。用户显式要求或踩坑因果/安全约束可豁免，块内注明素材日期与理由。`summary` 是本块的一句话概括；功能域该新建还是并入既有的，判断依据就是每日记录里反复出现的主题。',
 	'- **第 2 层 · 创新思想（memory_insight）**：从功能划分中**再提取**可迁移原则（会重套的、不绑定单一功能机制的），回链来源功能域；取代旧思想传 `supersedes`。',
 	'- **第 3 层 · 索引与总览（memory_index）**：**整合层**——功能域稳定后（有 ≥2 个迭代块，或用户可感知为独立主题时）用 memory_index 把它收进 MEMORY.md 索引；索引行摘要 = 从各迭代块的概括中提炼的"这个功能是什么"。索引是展示与检索的派生物，不与单次写入强绑。',
@@ -5917,6 +5919,7 @@ async function zoneCounts(root, skillRoot = '') {
 	// missing from this literal, so the rail badge never saw it (a layer you can
 	// write but not count reads as "the feature does not exist").
 	const byZone = {};
+	const archived = await count(path.join(root, MONTH_ARCHIVE_DIR), (n) => MONTH_ARCHIVE_NAME_RE.test(n));
 	for (const z of FILE_ZONES) byZone[z] = await count(path.join(root, z), (n) => n.endsWith('.md'));
 	return {
 		...byZone,
@@ -5924,9 +5927,9 @@ async function zoneCounts(root, skillRoot = '') {
 		// actually carry a SKILL.md.
 		skills: await countBundles(skillRoot || path.join(dshHome(), 'skills')),
 		// 月/周折叠方案（2026-11）：口径变更 —— counts.daily 含归档月文件
-		// （daily/YYYY-MM.md）在内；归档本身的数量另立 archived 计数，汇报时注明。
-		archived: await count(path.join(root, 'daily'), (n) => /^\d{4}-\d{2}\.md$/.test(n)),
-		daily: await count(root, (n) => /^\d{4}-\d{2}-\d{2}\.md$/.test(n)) + await count(path.join(root, 'daily'), (n) => /^\d{4}-\d{2}\.md$/.test(n)),
+		// （month/YYYY-MM.md）在内；归档本身的数量另立 archived 计数，汇报时注明。
+		archived,
+		daily: await count(root, (n) => /^\d{4}-\d{2}-\d{2}\.md$/.test(n)) + archived,
 	};
 }
 
@@ -6402,11 +6405,11 @@ function memoryPanelApi(opts, connection, inbox) {
 						return json(res, 400, { error: 'daily zone accepts months 01-12' });
 					}
 				}
-				// 归档文件固定落在 root/daily/ 下；根层仍只放日线程。先验月形名，
+				// 归档文件固定落在 root/month/ 下；根层仍只放日线程。先验月形名，
 				// 再决定目录——穿越与杂文件在上一条已拒。
-				const isMonthArchive = zone === 'daily' && /^\d{4}-\d{2}\.md$/.test(name);
+				const isMonthArchive = zone === 'daily' && MONTH_ARCHIVE_NAME_RE.test(name);
 				const full = zone === 'daily'
-					? path.join(isMonthArchive ? path.join(root, 'daily') : root, name)
+					? path.join(isMonthArchive ? path.join(root, MONTH_ARCHIVE_DIR) : root, name)
 					: path.join(root, zone, name);
 				const text = await readIfExists(full);
 				if (text === undefined) return json(res, 404, { error: 'file not found' });
@@ -6417,11 +6420,11 @@ function memoryPanelApi(opts, connection, inbox) {
 			// /file?zone=daily 按需取正文 —— 归档月可能有几十天，一次性全文会拖慢列表。
 			if (seg === 'daily-days') {
 				const name = url.searchParams.get('name');
-				if (!name || !/^\d{4}-\d{2}\.md$/.test(name) || !/^\d{4}-(0[1-9]|1[0-2])\.md$/.test(name)) {
+				if (!name || !MONTH_ARCHIVE_NAME_RE.test(name)) {
 					return json(res, 400, { error: 'daily-days accepts only YYYY-MM.md' });
 				}
-				// 严格月形名 + 无分隔符（上面已拒 .. 与 /）→ join 只能落在 root/daily/。
-				const text = await readIfExists(path.join(root, 'daily', name));
+				// 严格月形名 + 无分隔符（上面已拒 .. 与 /）→ join 只能落在 root/month/。
+				const text = await readIfExists(path.join(root, MONTH_ARCHIVE_DIR, name));
 				if (text === undefined) return json(res, 404, { error: 'archive not found' });
 				const days = parseArchiveDays(text);
 				return json(res, 200, { name, days });
@@ -6928,14 +6931,14 @@ function memoryPanelApi(opts, connection, inbox) {
 				// 单独作为 archive 数组返回 —— 前端按周子折叠展示，旧的直线列表
 				// 消费者拿到的 files 形状不变（两布局兼容）。
 				let archive = [];
-				const archiveDir = path.join(root, 'daily');
+				const archiveDir = path.join(root, MONTH_ARCHIVE_DIR);
 				if (zone === 'daily') {
 					const dated = names.filter((n) => /^\d{4}-\d{2}-\d{2}\.md$/.test(n));
 					names = dated;
 					try {
-						archive = (await readdir(archiveDir)).filter((n) => /^\d{4}-\d{2}\.md$/.test(n));
+						archive = (await readdir(archiveDir)).filter((n) => MONTH_ARCHIVE_NAME_RE.test(n));
 					} catch {
-						/* daily/ absent: no archives yet */
+						/* month/ absent: no archives yet */
 					}
 				}
 				names.sort(zone === 'daily' ? (a, b) => b.localeCompare(a) : undefined);
@@ -7080,7 +7083,7 @@ function memoryPanelApi(opts, connection, inbox) {
 					'<ul><li><code>GET /api/memory-org/overview</code> — 全局记忆体检 + 各分区计数</li>' +
 					'<li><code>GET /api/memory-org/check</code> — 体检</li>' +
 					'<li><code>GET /api/memory-org/list?zone=functions|insights|daily</code> — 分区文件列表（daily 额外返回 archive 月归档数组）</li>' +
-					'<li><code>GET /api/memory-org/file?zone=functions&amp;name=&lt;file&gt;.md</code> — 读记忆文件（省略 zone 即索引；zone=daily 放行日线程与 daily/ 下的月归档）</li>' +
+					'<li><code>GET /api/memory-org/file?zone=functions&amp;name=&lt;file&gt;.md</code> — 读记忆文件（省略 zone 即索引；zone=daily 放行日线程与 month/ 下的月归档）</li>' +
 					'<li><code>GET /api/memory-org/daily-days?name=YYYY-MM.md</code> — 月归档的日线索（只解析 ### [YYYY-MM-DD] 标题行，不读全文）</li>' +
 					'<li><code>GET /api/memory-org/skills</code> — 技能库（宿主目录包单一存储；agent_created 分「结晶/系统」两栏，各带文件树）</li>' +
 					'<li><code>GET /api/memory-org/skill?name=&lt;bundle&gt;</code> — 技能包正文 + 文件清单（服务端解析根，请求只给名字）</li>' +

@@ -57,7 +57,7 @@ test('跨月两文件归档 + 当月保留 + 周分组（含跨周同月）', as
 	assert.deepEqual(res.errors, []);
 	assert.deepEqual(res.archived.map((a) => a.day).sort(), ['2026-09-15', '2026-09-21', '2026-09-23']);
 	assert.deepEqual(res.skipped, [{ day: '2026-11-13', reason: 'current_month' }]);
-	const arch = await readFile(path.join(root, 'daily', '2026-09.md'), 'utf8');
+	const arch = await readFile(path.join(root, 'month', '2026-09.md'), 'utf8');
 	// 09-15（周二，W38）与 09-21/09-23（W39）：两个周节；周节范围取实际收纳日期。
 	assert.ok(arch.includes('## 周 2026-W38（09-15 ~ 09-15）'), arch);
 	assert.ok(arch.includes('## 周 2026-W39（09-21 ~ 09-23）'), arch);
@@ -82,7 +82,7 @@ test('重复运行幂等：源没了不再归档；已有日节跳过且不重�
 	await writeDated(root, '2026-10-07', '- 第一次归档\n');
 	const first = await archiveDailyMonths(root, { today: '2026-11-13' });
 	assert.equal(first.archived.length, 1);
-	const archPath = path.join(root, 'daily', '2026-10.md');
+	const archPath = path.join(root, 'month', '2026-10.md');
 	const before = await readFile(archPath, 'utf8');
 	// 第二轮：源文件已消失，无事可做。
 	const second = await archiveDailyMonths(root, { today: '2026-11-13' });
@@ -107,10 +107,10 @@ test('归档件被 recordWrite 登记（R26 对账 ok），源文件删除配对
 	assert.deepEqual(res.errors, []);
 	const ledger = await readLedger(root);
 	assert.ok(ledger instanceof Map);
-	const archKey = 'daily/2026-10.md';
+	const archKey = 'month/2026-10.md';
 	const archText = await readFile(path.join(root, archKey), 'utf8');
 	assert.equal(reconcile({ key: archKey, text: archText, ledger }).verdict, 'ok', '归档件必须与账本对账 ok');
-	assert.equal(isTracked(archKey), true, 'daily/YYYY-MM.md 归档键必须 tracked');
+	assert.equal(isTracked(archKey), true, 'month/YYYY-MM.md 归档键必须 tracked');
 	// 源文件：delete_intent → delete 配对（同 id），最终账本状态是已完成删除。
 	const srcKey = '2026-10-07.md';
 	const rec = ledger.get(srcKey);
@@ -173,7 +173,7 @@ test('归档后体检 R26 对账 ok（无未登记/未配对告警）', async (t
 	const res = await archiveDailyMonths(root, { today: '2026-11-13' });
 	assert.deepEqual(res.errors, []);
 	const report = await runHealthCheck(root, { ...DEFAULTS, skillRoot: skills });
-	const offending = r26(report).filter((r) => r.level === 'WARN' && /2026-10-07|daily\/2026-10/.test(r.message));
+	const offending = r26(report).filter((r) => r.level === 'WARN' && /2026-10-07|month\/2026-10/.test(r.message));
 	assert.deepEqual(offending, [], JSON.stringify(r26(report)));
 	// 未登记聚合计数也不应出现（所有现存受管文件都有账本记录）。
 	assert.ok(!r26(report).some((r) => /不在写入账本里/.test(r.message)), JSON.stringify(r26(report)));
@@ -200,16 +200,16 @@ test('归档后 R26 对账 ok 且无 unexplained missing（任务书点名断言
 	const ledger = await readLedger(root);
 	assert.ok(ledger instanceof Map);
 	for (const key of ['2026-08-20.md', '2026-09-11.md']) assert.equal(ledger.get(key)?.op, 'delete', key);
-	for (const key of ['daily/2026-08.md', 'daily/2026-09.md', '2026-11-13.md']) {
+	for (const key of ['month/2026-08.md', 'month/2026-09.md', '2026-11-13.md']) {
 		assert.equal(reconcile({ key, text: await readFile(path.join(root, ...key.split('/')), 'utf8'), ledger }).verdict, 'ok', key);
 	}
 });
 
-test('体检同时扫描顶层日记与 daily/ 月归档（链接 + R21）', async (t) => {
+test('体检同时扫描顶层日记与 month/ 月归档（链接 + R21）', async (t) => {
 	const { root, skills } = await fixture(t);
 	await writeFile(path.join(root, '2026-10-07.md'), '[顶层死链](missing-top.md)\n', 'utf8');
-	await mkdir(path.join(root, 'daily'), { recursive: true });
-	await writeFile(path.join(root, 'daily', '2026-10.md'), '# 每日归档 2026-10\n\n### [2026-10-07]\n\n[归档死链](missing-archived.md)\n\n', 'utf8');
+	await mkdir(path.join(root, 'month'), { recursive: true });
+	await writeFile(path.join(root, 'month', '2026-10.md'), '# 每日归档 2026-10\n\n### [2026-10-07]\n\n[归档死链](missing-archived.md)\n\n', 'utf8');
 	const report = await runHealthCheck(root, { ...DEFAULTS, skillRoot: skills });
 	assert.ok(r10(report).some((r) => r.level === 'FAIL' && r.message.includes('2026-10-07.md') && r.message.includes('missing-top.md')), JSON.stringify(r10(report)));
 	assert.ok(r10(report).some((r) => r.level === 'FAIL' && r.message.includes('2026-10.md') && r.message.includes('missing-archived.md')), '归档文件必须同样跑 R10');
@@ -217,23 +217,23 @@ test('体检同时扫描顶层日记与 daily/ 月归档（链接 + R21）', asy
 
 test('R21 密钥扫描不遗漏归档文件（最危险的静默失效）', async (t) => {
 	const { root, skills } = await fixture(t);
-	await mkdir(path.join(root, 'daily'), { recursive: true });
+	await mkdir(path.join(root, 'month'), { recursive: true });
 	// 归档件里藏一级凭据（tier-1）；顶层日记放一条同样的作为正控。
 	// 只放在代码围栏外，让 scanForSecrets 真正命中。
 	const secret = 'sk-abcdef1234567890abcdef1234567890';
 	await writeFile(path.join(root, '2026-10-07.md'), `### 顶层的密钥\n\n${secret}\n\n`, 'utf8');
-	await writeFile(path.join(root, 'daily', '2026-10.md'), `# 每日归档 2026-10\n\n### [2026-10-07]\n\n### 归档里的密钥\n\n${secret}\n\n`, 'utf8');
+	await writeFile(path.join(root, 'month', '2026-10.md'), `# 每日归档 2026-10\n\n### [2026-10-07]\n\n### 归档里的密钥\n\n${secret}\n\n`, 'utf8');
 	const report = await runHealthCheck(root, { ...DEFAULTS, skillRoot: skills });
 	const r21 = report.results.filter((r) => r.rule === 'R21');
 	assert.ok(r21.some((r) => r.level === 'FAIL' && r.message.includes('2026-10-07.md')), `顶层日记的 R21 正控必须命中：${JSON.stringify(r21)}`);
-	assert.ok(r21.some((r) => r.level === 'FAIL' && r.message.includes('daily/2026-10.md')), `归档文件必须被 R21 扫描：${JSON.stringify(r21)}`);
+	assert.ok(r21.some((r) => r.level === 'FAIL' && r.message.includes('month/2026-10.md')), `归档文件必须被 R21 扫描：${JSON.stringify(r21)}`);
 });
 
 test('memory_search 的 daily 枚举合并两来源：顶层与归档月文件都命中', async (t) => {
 	const { root, skills } = await fixture(t);
-	await mkdir(path.join(root, 'daily'), { recursive: true });
+	await mkdir(path.join(root, 'month'), { recursive: true });
 	await writeFile(path.join(root, '2026-11-13.md'), '### 归档检索主题甲\n\n- 顶层日记正文\n\n', 'utf8');
-	await writeFile(path.join(root, 'daily', '2026-09.md'), '# 每日归档 2026-09\n\n## 周 2026-W38（09-15 ~ 09-15）\n\n### [2026-09-15]\n\n### 归档检索主题甲\n\n- 归档里的九月正文\n\n', 'utf8');
+	await writeFile(path.join(root, 'month', '2026-09.md'), '# 每日归档 2026-09\n\n## 周 2026-W38（09-15 ~ 09-15）\n\n### [2026-09-15]\n\n### 归档检索主题甲\n\n- 归档里的九月正文\n\n', 'utf8');
 	const registered = new Map();
 	const noop = () => {};
 	const ctx = {
@@ -244,8 +244,12 @@ test('memory_search 的 daily 枚举合并两来源：顶层与归档月文件�
 	};
 	const dispose = apply(ctx, { memoryRoot: root, skillRoot: skills, dshRoot: process.env.DSH_INSTALL_DIR });
 	t.after(() => dispose?.());
+	await mkdir(path.join(root, 'daily'), { recursive: true });
+	await writeFile(path.join(root, 'daily', '2026-09.md'), '### [2026-09-30]\n\nlegacy-only-marker\n');
 	const tool = registered.get('memory_search');
 	assert.ok(tool && typeof tool.execute === 'function');
+	const legacy = await tool.execute({ q: 'legacy-only-marker', zone: 'daily' }, {});
+	assert.deepEqual(legacy.hits, []);
 	const result = await tool.execute({ q: '归档检索主题甲', zone: 'daily' }, {});
 	const hits = result.hits ?? [];
 	assert.ok(hits.some((h) => h.name === '2026-11-13.md'), `顶层日文件必须命中：${JSON.stringify(hits)}`);
@@ -257,9 +261,9 @@ test('memory_search 的 daily 枚举合并两来源：顶层与归档月文件�
 
 test('memory_read kind=daily 回落到归档：指定日期与最新日节', async (t) => {
 	const { home, root, skills } = await fixture(t);
-	await mkdir(path.join(root, 'daily'), { recursive: true });
+	await mkdir(path.join(root, 'month'), { recursive: true });
 	await writeFile(
-		path.join(root, 'daily', '2026-10.md'),
+		path.join(root, 'month', '2026-10.md'),
 		'# 每日归档 2026-10\n\n## 周 2026-W40（09-28 ~ 10-04）\n\n### [2026-10-01]\n\n- 国庆前一天\n\n### [2026-10-04]\n\n- 周日记录\n\n',
 		'utf8',
 	);
@@ -275,7 +279,7 @@ test('memory_read kind=daily 回落到归档：指定日期与最新日节', asy
 	t.after(() => dispose?.());
 	const tool = registered.get('memory_read');
 	assert.ok(tool && typeof tool.execute === 'function');
-	const archiveFile = path.join(root, 'daily', '2026-10.md');
+	const archiveFile = path.join(root, 'month', '2026-10.md');
 	// 指定日期：顶层没有 → 回落归档日节。
 	const byDate = await tool.execute({ kind: 'daily', date: '2026-10-01' }, {});
 	assert.equal(byDate.found, true);
@@ -299,8 +303,8 @@ test('readArchivedDay / latestArchivedDay 只读解析日节', async (t) => {
 	const { root } = await fixture(t);
 	assert.equal(await readArchivedDay(root, '2026-10-01'), undefined);
 	assert.equal(await latestArchivedDay(root), undefined);
-	await mkdir(path.join(root, 'daily'), { recursive: true });
-	await writeFile(path.join(root, 'daily', '2026-10.md'), '### [2026-10-01]\n\n- 甲\n\n### [2026-10-02]\n\n- 乙\n\n', 'utf8');
+	await mkdir(path.join(root, 'month'), { recursive: true });
+	await writeFile(path.join(root, 'month', '2026-10.md'), '### [2026-10-01]\n\n- 甲\n\n### [2026-10-02]\n\n- 乙\n\n', 'utf8');
 	const day = await readArchivedDay(root, '2026-10-01');
 	assert.equal(day.date, '2026-10-01');
 	assert.ok(day.text.includes('- 甲') && !day.text.includes('- 乙'), day.text);

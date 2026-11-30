@@ -4,12 +4,12 @@
  * ## 动因
  *
  * 顶层每日文件按天增长，体检、检索、面板全部按顶层枚举；用户要求把
- * **非当月**的顶层 `YYYY-MM-DD.md` 收纳折叠进 `daily/YYYY-MM.md`。归档是
+ * **非当月**的顶层 `YYYY-MM-DD.md` 收纳折叠进 `month/YYYY-MM.md`。归档是
  * **插件侧通道**（不经编辑工具）：搬走正文、登记写入账本、删除配对完整。
  *
  * ## 结构（保守最小化）
  *
- * - 每月一个归档文件 `daily/YYYY-MM.md`，首次创建带说明头；按 ISO 周
+ * - 每月一个归档文件 `month/YYYY-MM.md`，首次创建带说明头；按 ISO 周
  *   （周一起始）分节 `## 周 YYYY-Www（MM-DD ~ MM-DD）`，节内按日
  *   `### [YYYY-MM-DD]` 接原文件正文（剥原 H1 标题行，其余逐字保留）。
  *   周节范围取**本节实际收纳日期**的最小~最大值——不是整个周一~周日，
@@ -22,7 +22,7 @@
  *
  * `finishCaptureIntent` 存在未修的路径替换反例；这里复用 write-ledger 的
  * `delete_intent → unlink → delete` 配对语义（server.js 调用时注入真身
- * `deleteTrackedFile`，`to='daily/YYYY-MM.md'` 指向归档位置）：unlink 前在
+ * `deleteTrackedFile`，`to='month/YYYY-MM.md'` 指向归档位置）：unlink 前在
  * commit 锁内复读校验内容未变，任何一步失败都保留原文件并在返回值里给出
  * 明确阶段；unlink 结果未知时如实报 unknown，不猜。
  *
@@ -35,7 +35,7 @@
  *
  * - writeText 在落盘前脱敏（R21 防线）：原文含凭据时，归档件与账本哈希以
  *   **脱敏后文本**为准——这是防线设计使然，不是归档丢数据。
- * - 归档件与顶层每日都是 tracked 键（`daily/` 在 TRACKED_ZONES 内），
+ * - 归档件与顶层每日都是 tracked 键（`month/` 在 TRACKED_ZONES 内），
  *   R26 对账口径不变；删除意图未完成时 R26 会点名，这是期望行为。
  * - 本模块**不自带触发器**（体检/钩子接入由调用方决定），只提供可测试的通道。
  * - 跨进程并发未加锁：与记忆根其余写入通道同level（同进程内按路径串行）。
@@ -63,6 +63,7 @@ import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { localDateStr, readIfExists, withPathLock, withWriteCommitLock, writeText } from './util.js';
+import { MONTH_ARCHIVE_DIR, MONTH_ARCHIVE_NAME_RE } from './constants.js';
 import { recordDeleteEvent } from './write-ledger.js';
 import { redactSecrets } from './secrets.js';
 
@@ -71,8 +72,6 @@ export const AUTO_DAILY_ARCHIVE_ENABLED = false;
 
 /** 顶层每日文件名（与账本/守卫同一严格形状）。 */
 const DAILY_FILE_RE = /^\d{4}-\d{2}-\d{2}\.md$/;
-/** 按月归档文件名。 */
-const ARCHIVE_NAME_RE = /^\d{4}-\d{2}\.md$/;
 /** 日节标题（解析与生成共用同一形状）。 */
 const DAY_HEADING_RE = /^###\s*\[(\d{4}-\d{2}-\d{2})\]/;
 /** 删除事件登记的 tool 名（账本里可追溯到本通道）。 */
@@ -266,7 +265,7 @@ async function deleteArchivedSource(root, source, archiveKey) {
 }
 
 /**
- * 把非当月的顶层每日文件归档进 daily/YYYY-MM.md。
+ * 把非当月的顶层每日文件归档进 month/YYYY-MM.md。
  *
  * @param {string} root 记忆根。
  * @param {object} [options]
@@ -322,15 +321,15 @@ export async function archiveDailyMonths(root, { today } = {}) {
 
 	// Check every candidate month before modifying any archive in this run.
 	for (const month of [...byMonth.keys()].sort()) {
-		const archPath = path.join(root, 'daily', `${month}.md`);
+		const archPath = path.join(root, MONTH_ARCHIVE_DIR, `${month}.md`);
 		try {
 			const existing = await readIfExists(archPath);
 			const parsed = existing === undefined ? null : parseDaySection(existing, '');
 			if (parsed?.status === 'ambiguous') {
-				for (const s of byMonth.get(month)) result.errors.push({ day: s.day, month, stage: 'read_archive', code: 'MEMORY_ARCHIVE_AMBIGUOUS', message: `归档件 daily/${month}.md 结构不明确（${parsed.reason}），本轮未归档，源文件保留` });
+				for (const s of byMonth.get(month)) result.errors.push({ day: s.day, month, stage: 'read_archive', code: 'MEMORY_ARCHIVE_AMBIGUOUS', message: `归档件 month/${month}.md 结构不明确（${parsed.reason}），本轮未归档，源文件保留` });
 			}
 		} catch (err) {
-			for (const s of byMonth.get(month)) result.errors.push({ day: s.day, month, stage: 'read_archive', code: err?.code, message: `归档件 daily/${month}.md 读取失败（${err?.code ?? 'unknown'}），本轮未归档，源文件保留` });
+			for (const s of byMonth.get(month)) result.errors.push({ day: s.day, month, stage: 'read_archive', code: err?.code, message: `归档件 month/${month}.md 读取失败（${err?.code ?? 'unknown'}），本轮未归档，源文件保留` });
 		}
 	}
 	if (result.errors.length) return result;
@@ -347,18 +346,18 @@ export async function archiveDailyMonths(root, { today } = {}) {
 		}
 		if (!sources.length) continue;
 		// 同一归档路径的读-改-写在进程内串行，避免并发归档互相丢追加。
-		await withPathLock(path.join(root, 'daily', `${month}.md`), async () => {
-			const archPath = path.join(root, 'daily', `${month}.md`);
+		await withPathLock(path.join(root, MONTH_ARCHIVE_DIR, `${month}.md`), async () => {
+			const archPath = path.join(root, MONTH_ARCHIVE_DIR, `${month}.md`);
 			let existing;
 			try {
 				existing = await readIfExists(archPath);
 			} catch (err) {
-				for (const s of sources) result.errors.push({ day: s.day, month, stage: 'read_archive', message: `归档件 daily/${month}.md 读取失败（${err?.code ?? 'unknown'}），本轮未归档，源文件保留` });
+				for (const s of sources) result.errors.push({ day: s.day, month, stage: 'read_archive', message: `归档件 month/${month}.md 读取失败（${err?.code ?? 'unknown'}），本轮未归档，源文件保留` });
 				return;
 			}
 			const parsed = existing === undefined ? null : parseDaySection(existing, '');
 			if (parsed?.status === 'ambiguous') {
-				for (const s of sources) result.errors.push({ day: s.day, month, stage: 'read_archive', code: 'MEMORY_ARCHIVE_AMBIGUOUS', message: `归档件 daily/${month}.md 结构不明确（${parsed.reason}），未归档，源文件保留` });
+				for (const s of sources) result.errors.push({ day: s.day, month, stage: 'read_archive', code: 'MEMORY_ARCHIVE_AMBIGUOUS', message: `归档件 month/${month}.md 结构不明确（${parsed.reason}），未归档，源文件保留` });
 				return;
 			}
 			const existingDays = new Set(parsed?.days ?? []);
@@ -374,7 +373,7 @@ export async function archiveDailyMonths(root, { today } = {}) {
 			try {
 				await writeText(archPath, archiveText, { memoryRoot: root, tool: TOOL });
 			} catch (err) {
-				for (const s of pending) result.errors.push({ day: s.day, month, stage: 'write_archive', message: `归档件 daily/${month}.md 写入失败：${err?.message ?? String(err)}`, ...(err?.code ? { code: err.code } : {}) });
+				for (const s of pending) result.errors.push({ day: s.day, month, stage: 'write_archive', message: `归档件 month/${month}.md 写入失败：${err?.message ?? String(err)}`, ...(err?.code ? { code: err.code } : {}) });
 				return; // 源文件保留
 			}
 			// 前后字节校验：归档件确实落盘为预期内容（长度至少增加、内容与
@@ -384,11 +383,11 @@ export async function archiveDailyMonths(root, { today } = {}) {
 				const bytesAfter = Buffer.byteLength(written, 'utf8');
 				if (written !== archiveText) throw new Error(`归档件内容与预期不一致（before=${bytesBefore}B, after=${bytesAfter}B）`);
 			} catch (err) {
-				for (const s of pending) result.errors.push({ day: s.day, month, stage: 'verify_archive', message: `归档件 daily/${month}.md 写后校验失败：${err?.message ?? String(err)}`, ...(err?.code ? { code: err.code } : {}) });
+				for (const s of pending) result.errors.push({ day: s.day, month, stage: 'verify_archive', message: `归档件 month/${month}.md 写后校验失败：${err?.message ?? String(err)}`, ...(err?.code ? { code: err.code } : {}) });
 				return; // 源文件保留
 			}
 			for (const s of pending) {
-				const del = await deleteArchivedSource(root, s, `daily/${month}.md`);
+				const del = await deleteArchivedSource(root, s, `${MONTH_ARCHIVE_DIR}/${month}.md`);
 				if (del.ok) result.archived.push({ day: s.day, month, bytes: Buffer.byteLength(s.text, 'utf8') });
 				else result.errors.push({ day: s.day, month, stage: del.stage, message: del.message, ...(del.code ? { code: del.code } : {}) });
 			}
@@ -408,7 +407,7 @@ export async function readArchivedDayStrict(root, date) {
 	const parsedDate = new Date(`${date}T00:00:00.000Z`);
 	if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) return { status: 'invalid', reason: 'invalid_date' };
 	const month = date.slice(0, 7);
-	const file = path.join(root, 'daily', `${month}.md`);
+	const file = path.join(root, MONTH_ARCHIVE_DIR, `${month}.md`);
 	let text;
 	try {
 		text = await readIfExists(file);
@@ -433,12 +432,12 @@ export async function latestArchivedDay(root) {
 	if (typeof root !== 'string' || !root.trim()) throw new TypeError('root must be a non-empty path');
 	let names = [];
 	try {
-		names = (await readdir(path.join(root, 'daily'))).filter((n) => ARCHIVE_NAME_RE.test(n)).sort().reverse();
+		names = (await readdir(path.join(root, MONTH_ARCHIVE_DIR))).filter((n) => MONTH_ARCHIVE_NAME_RE.test(n)).sort().reverse();
 	} catch {
 		return undefined; // 无归档目录
 	}
 	for (const name of names) {
-		const file = path.join(root, 'daily', name);
+		const file = path.join(root, MONTH_ARCHIVE_DIR, name);
 		let text;
 		try {
 			text = await readIfExists(file);
@@ -635,7 +634,7 @@ async function settleStaged(file, maxBytes) {
 }
 
 /**
- * Bounded append of one day to `daily/YYYY-MM.md` and verification of bytes.
+ * Bounded append of one day to `month/YYYY-MM.md` and verification of bytes.
  *
  * Reads what is there, refuses to touch an `ambiguous` archive, and (when the
  * day is already present) compares the existing section to the staged bytes so
@@ -647,7 +646,7 @@ async function settleStaged(file, maxBytes) {
  */
 async function mergeIntoArchive(root, date, body) {
 	const month = date.slice(0, 7);
-	const archivePath = path.join(root, 'daily', `${month}.md`);
+	const archivePath = path.join(root, MONTH_ARCHIVE_DIR, `${month}.md`);
 	// The archive is written through writeText, which redacts tier-1 material
 	// before it reaches disk. Redact the body here as well so the
 	// "already present, byte-identical" comparison compares like with like
@@ -734,7 +733,7 @@ async function mergeIntoArchive(root, date, body) {
  * 3. Otherwise `fs.rename` the source into `.stage/daily-archive/` — atomic on
  *    one filesystem, so the entry moves and the inode keeps its bytes.
  * 4. Settle-read the staged file (a pre-rename handle may still be writing
- *    there) and merge it into `daily/YYYY-MM.md` under `### [YYYY-MM-DD]`.
+ *    there) and merge it into `month/YYYY-MM.md` under `### [YYYY-MM-DD]`.
  * 5. Only after the archive write is read back and confirmed is the staged
  *    file unlinked. Every other path keeps the staged file on disk.
  *
@@ -768,7 +767,7 @@ export async function archiveDayRenameFirst(root, date, options = {}) {
 
 	const source = path.join(root, `${trimmed}.md`);
 	const month = trimmed.slice(0, 7);
-	const result = { date: trimmed, month, archive: path.join(root, 'daily', `${month}.md`) };
+	const result = { date: trimmed, month, archive: path.join(root, MONTH_ARCHIVE_DIR, `${month}.md`) };
 
 	// Step 1: validate the source shape before touching anything.
 	let sourceInfo;

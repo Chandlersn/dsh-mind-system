@@ -240,10 +240,12 @@ test('a rejected background scan stays unknown and is not retried within the cac
 
 test('scan crosses months and the old ten-file cutoff, resolves duplicate dates, exposes exact section locations', async t => {
   const root = fixture(); t.after(() => rmSync(root, { recursive:true, force:true }));
+  mkdirSync(path.join(root,'month'));
   mkdirSync(path.join(root,'daily'));
+  writeFileSync(path.join(root,'daily','2026-09.md'),'### [2026-09-01]\nAlpha and Beta\n');
   for (const area of ['Alpha','Beta']) writeFileSync(path.join(root,'functions',`${area}.md`),'# Area');
   const archive = '# Month\n### [2026-10-01]\nAlpha and Beta\n## section\nAlpha only\n### [2026-10-02]\narchive shadow Beta\n';
-  writeFileSync(path.join(root,'daily','2026-10.md'),archive);
+  writeFileSync(path.join(root,'month','2026-10.md'),archive);
   writeFileSync(path.join(root,'2026-10-02.md'),'Alpha and Beta');
   for (let n=10; n<=22; n++) writeFileSync(path.join(root,`2026-11-${n}.md`),n===10?'Alpha and Beta':'other material');
   const r = await detectDistillationBacklog(root,{}, {minBytes:1});
@@ -251,7 +253,7 @@ test('scan crosses months and the old ten-file cutoff, resolves duplicate dates,
   const [a,b] = ['Alpha','Beta'].map(area=>r.due.find(row=>row.area===area));
   assert.deepEqual(a.days,['2026-10-01','2026-10-02','2026-11-10']); assert.deepEqual(a.days,b.days);
   assert.equal(a.sections.length,4); assert.equal(b.sections.length,3);
-  assert.deepEqual(b.sections[0],{day:'2026-10-01',path:'daily/2026-10.md',startLine:3,endLine:3});
+  assert.deepEqual(b.sections[0],{day:'2026-10-01',path:'month/2026-10.md',startLine:3,endLine:3});
   assert.equal(b.sections[1].path,'2026-10-02.md');
   for (const row of [...r.due,...r.orphan]) assert.match(row.materialVersion,/^[0-9a-f]{64}$/);
   assert.notEqual(a.materialVersion,b.materialVersion);
@@ -279,7 +281,7 @@ test('each scan limit reports a partial result and ambiguous archives are never 
     const result=await detectDistillationBacklog(root,{}, {[key]:1});
     assert.equal(result.truncated,true,key); assert.ok(result.truncationReasons.includes(key),key);
   }
-  mkdirSync(path.join(root,'daily')); writeFileSync(path.join(root,'daily','2026-10.md'),'### [2026-10-01]\nx\n### [2026-10-01]\ny\n');
+  mkdirSync(path.join(root,'month')); writeFileSync(path.join(root,'month','2026-10.md'),'### [2026-10-01]\nx\n### [2026-10-01]\ny\n');
   const result=await detectDistillationBacklog(root); assert.equal(result.readUnknown,1); assert.equal(result.daysScanned,3);
-  assert.deepEqual(result.issues,[{path:'daily/2026-10.md',reason:'duplicate_day'}]);
+  assert.deepEqual(result.issues,[{path:'month/2026-10.md',reason:'duplicate_day'}]);
 });

@@ -672,9 +672,9 @@ window.__ModuleLoader__.load({
 			if (p.startsWith('insights/')) return { zone: 'insights', name: p.slice(9) };
 			if (p.startsWith('dao/')) return { zone: 'dao', name: p.slice(4) };
 			if (/^\d{4}-\d{2}-\d{2}\.md$/.test(p)) return { zone: 'daily', name: p };
-			// 月归档（2026-11 月/周折叠方案）：一个已归档月的旧链接（YYYY-MM.md）
-			// 打开归档文件本身，而不是静默变成 null。
-			if (/^\d{4}-\d{2}\.md$/.test(p)) return { zone: 'daily', name: p };
+			// The daily reader accepts a basename for both a month link and a sibling link.
+			const archive = /^(?:month\/)?(\d{4}-(?:0[1-9]|1[0-2])\.md)$/.exec(p);
+			if (archive) return { zone: 'daily', name: archive[1] };
 			if (p === 'MEMORY.md') return { zone: '', name: null };
 			if (/^[^/]+\.md$/.test(p) && zone !== undefined) return { zone, name: p };
 			return null;
@@ -1376,7 +1376,9 @@ window.__ModuleLoader__.load({
 				setOpen(m);
 			};
 			const copyPath = () => {
-				const rel = view.candidate ? `dao/_candidates/${fileName}` : view.zone === '' ? 'MEMORY.md' : `${ZONE_DIR[view.zone] ? `${ZONE_DIR[view.zone]}/` : ''}${fileName}`;
+				const isMonth = view.zone === 'daily' && /^\d{4}-(?:0[1-9]|1[0-2])\.md$/.test(fileName);
+				const dir = view.candidate ? 'dao/_candidates' : isMonth ? 'month' : ZONE_DIR[view.zone];
+				const rel = dir ? `${dir}/${fileName}` : fileName;
 				const full = root ? `${root}/${rel}`.replace(/\\/g, '/') : rel;
 				try {
 					navigator.clipboard?.writeText(full);

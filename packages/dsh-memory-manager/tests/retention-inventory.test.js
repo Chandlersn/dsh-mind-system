@@ -69,7 +69,12 @@ test('counts only fixed categories without leaking paths or content and without 
   const f = await fixture(t);
   await fs.mkdir(path.join(f.memoryRoot, '.usage', 'archive'), { recursive: true });
   await fs.mkdir(path.join(f.memoryRoot, '.stage'));
+  await fs.mkdir(path.join(f.memoryRoot, 'month'));
+  await fs.mkdir(path.join(f.memoryRoot, 'daily'));
   const files = [
+    [f.memoryRoot, 'month/2026-10.md', 'data'],
+    [f.memoryRoot, 'month/2026-13.md', 'invalid'],
+    [f.memoryRoot, 'daily/2026-10.md', 'legacy'],
     [f.memoryRoot, '.usage/2026-11.jsonl', 'aaa'],
     [f.memoryRoot, '.usage/archive/2026-10.jsonl', 'abcd'],
     [f.memoryRoot, '.usage/not-a-shard', 'private-secret'],
@@ -84,7 +89,7 @@ test('counts only fixed categories without leaking paths or content and without 
   for (const [root, name, content] of files) await fs.writeFile(path.join(root, name), content);
   const before = await snapshot(f.base);
   const result = await retentionInventory(f);
-  for (const [category, bytes] of Object.entries({ usage_shards: 3, usage_archive: 4, usage_legacy: 2, write_ledger: 5, stage: 6, valves_decisions: 7, clis_history: 8, clis_interventions: 9 })) {
+  for (const [category, bytes] of Object.entries({ month_archives: 4, usage_shards: 3, usage_archive: 4, usage_legacy: 2, write_ledger: 5, stage: 6, valves_decisions: 7, clis_history: 8, clis_interventions: 9 })) {
     assert.equal(result.categories[category].files, 1);
     assert.equal(result.categories[category].bytes, bytes);
     assert.equal(result.categories[category].unknown, false);
