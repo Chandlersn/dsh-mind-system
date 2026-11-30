@@ -1,98 +1,80 @@
-# dsh-valves
-
-本插件评估下行约束、上行候选及原则失效条件，记录裁决，维护负向规则，并接收其他插件的观察记录。**使用 `valve_confirm` 更改规则前，需要用户对具体动作明确确认。** `confirm`、`rollback` 和 `sink` 的宿主服务方法自行签发写入许可；能调用该方法的一方即可发起写入。账本中的 `direction: human` 或 `human_confirmed` 是通道标签，无法认证调用者身份。宿主向自动化提供写入函数时，真人授权要在该边界核实。[宿主入口](index.js) · [写入许可测试](test/guard.test.js)
+# dsh-valves · 经验规则的审查与复核
 
 ## 为什么做这个
 
-同一条负向经验可以用于检查后续约束。把候选文本、关键词匹配和裁决结果记下来，使用者就能追查某次拒绝，也能看到哪些候选获准、降级或转人工。若要判断拦截是否准确，还需要对照独立标注的案例。
+团队遇到两次相似故障后，可能想把「下次遇到这种情况就停下来检查」写进 DSH。`dsh-valves` 让你先试一条约束，看它命中了哪条规则，再决定是否让后续会话使用它。每次判定带有原因；生效规则、匹配次数和巡检报告可以分别查阅。
 
-## 与记忆插件的分工
+## 安装与第一次检查
 
-**判据单一实现**体现在写入边界。记忆插件在自己的写入入口检查素材与层级要求，阀门负责评估提交的候选、维护负向规则并记录裁决。可选桥能把规则匹配带入召回、把写入准入信息带入观察账本；写入是否完成须查记忆端的执行结果。
+按[仓库安装指南](https://github.com/Chandlersn/dsh-mind-system/blob/main/README.md)在目标 DSH 配置档安装合成包。它已启用 `valves`，并采用默认配置。打开新会话，请 agent 调用 `valve_metrics({})`，查看 `negative_store` 和 `thresholds`。`negative_store: "ok"` 表示规则库可读或尚未建立；`unreadable` 表示读取出错。[合成包装载配置](https://github.com/Chandlersn/dsh-mind-system/blob/main/packages/dsh-mind-system/cordis.patch.yml)
 
-## 配置与用例
+**试做一次不会新增规则的检查。** 例如，希望把「读文件前核对路径」这条原则（L1）落实成具体操作（L2）。在会话中请 agent 用以下参数调用 `valve_check`。`origin` 将演示与日常使用区分开来。
 
-默认阈值全部暂定。下面的配置保留默认层级与巡检，并将技能快速通道关闭。`storageDir` 和 `dshRoot` 留空时分别使用默认存储位置和宿主定位逻辑。[独立插件装载补丁](https://github.com/Chandlersn/dsh-mind-system/blob/main/packages/dsh-valves/cordis.patch.yml) · [阈值定义](src/thresholds.js)
+```json
+{
+  "direction": "down",
+  "from": "L1",
+  "to": "L2",
+  "data": {
+    "constraints": ["Check that the target file exists before reading it"],
+    "origin": "verification"
+  }
+}
+```
+
+在默认层序、规则可读且没有命中时，应看到 `action: "allow"` 和 `reason: "concretized"`。把 `constraints` 改成 `[]` 再试一次，应看到 `deny`、`not_concretized` 和缺失项 `constraints`。已有关键词规则命中时优先返回 `negative_rule_hit`，`negative_rule_hits` 列出规则 ID。检查会尝试记账；要验证记录是否落盘，可核对存储目录中的 `mind-valves.jsonl`。[下行判据](src/predicates.js) · [存储实现](src/store.js)
+
+## 从一次判断到一条规则
+
+| 在 DSH 中调用 | 什么时候用，读哪些结果 |
+|---|---|
+| `valve_check` | `down` 检查约束与规则，`up` 审查支持候选的证据，`principle` 检查原则失效条件。`semantic` 给出复核标记；语义模型缺席时仍可做关键词检查。 |
+| `valve_nominate` | 查 CLIS 重复失败的签名或提交判据素材。技能提名依赖对端提供的使用量汇总，缺少汇总时结果注明本次未查。调用方仍需提供可复核的成败证据。 |
+| `valve_govern` | 提供待审原则列表，查看引用覆盖、反例及修改提议。日常样本不足时覆盖率可为 `null`。可选的采纳反馈按声明计数。 |
+| `valve_confirm` | 用户明确确认具体规则及动作后，以稳定 ID 新增或修订负向规则，也可 `rollback` 到上一版、以 `sink` 将规则移出匹配并保留内容。写入前留快照，同一规则的自动回退次数有上限。 |
+| `valve_metrics` | 查看 `evaluated`、`admitted`、`skipped`、原因分布和最近巡检。`missRate` 的分母是已评估数，分子是 `skipped`；无样本时为 `null`。`human_gate` 和 `downgrade` 也计入 `admitted`。 |
+
+`accept` 或 `human_gate` 只描述此次裁决。**负向规则的写入需要用户对具体操作明确确认。** 宿主服务的确认、回退和沉底方法可自行签发写入许可。若将这些方法交给自动化调用，宿主须另外核实授权；账本中的 `human_confirmed` 标签无法认证真人身份。[宿主入口与权限边界](index.js)
+
+## 配置、巡检与可选集成
+
+在合成包 `id: valves` 的 `config` 下设置参数。例如，记忆使用自定义目录时，周检和季度巡检也应指向该目录。将示例路径替换成宿主可读的实际目录。
 
 ```yaml
 config:
-  storageDir: ''
-  dshRoot: ''
-  layers: [L0, L1, L2, L3]
-  thresholds:
-    skillFastTrackConfidence: 0
   patrol:
     enabled: true
+    memoryRoot: /absolute/path/to/memory
 ```
 
-例如，检查一条 L1 到 L2 的约束时，可向 `valve_check` 传入以下参数。`origin: verification` 将这次验证与默认日常样本区分；服务会读取当前规则并匹配约束文本，所以返回值取决于该规则库和本次检查。
+- **阈值和存储。** 上下行判据的默认阈值全部暂定，可通过 `thresholds` 覆盖。默认写入宿主存储目录，也可指定 `storageDir`。`mind-negative-rules.json` 保存生效规则，`mind-rule-triggers.jsonl` 保存命中，`mind-patrol/` 保存报告。`last_patrol` 为 `never` 时，结合 `patrol_facts` 查看目录读取或定时器状态。[默认阈值](src/thresholds.js)
+- **记忆与正文检索。** 判据单一实现指各写入端负责自己的门槛。记忆插件检查素材、层级和实际写入，阀门提供负向规则和准入记录。周检可使用宿主的 `patrol.recallProbe` 或 `patrol.recallSearch` 回调，也可使用记忆插件注册的 SAG 搜索。若你要核对索引中的段落，请先按根指南配置 SAG-Wiki 和待索引目录；缺探针时，召回状态为未知。语义检查另需宿主注入 `embedder` 函数，默认配置未提供。[记忆插件](https://github.com/Chandlersn/dsh-mind-system/blob/main/packages/dsh-memory-manager/README.md) · [SAG-Wiki 项目](https://github.com/Zleap-AI/SAG-Wiki)
+- **CLIS 与蒸馏。** 可接收 CLIS 的技术事件供审阅。使用受治理的记忆发布流程时，需要运行时预登记的目标、发现组与独立验证组，再由阀门按版本核对产物和任务证据。仅在归因经可信宿主复核后，挑战才可暂停该版本的自动召回。[CLIS](https://github.com/Chandlersn/dsh-mind-system/blob/main/packages/dsh-clis/README.md) · [蒸馏准入实现](src/distillation-gate.js)
 
-```json
-{"direction":"down","from":"L1","to":"L2","data":{"constraints":["Check that the target file exists before reading it"],"origin":"verification"}}
-```
+## 核对一次修复或采纳声明
 
-## 裁决、规则与巡检
-
-| 工具 | 输入与作用 |
+| 工具 | 可以核对什么 |
 |---|---|
-| `valve_check` | `down` 检查层级、可执行约束和负向规则；`up` 检查证据声明及量化门槛；`principle` 检查原则失效条件。`semantic` 只标记疑似语义越权，可选嵌入模型缺失时降级。裁决本身不写入生效规则。 |
-| `valve_confirm` | `confirm` 新建或修订负向规则；`rollback` 按规则 ID 恢复上一版快照，同一规则回退满三次后转人工；`sink` 可按一个或多个 ID 将规则移出匹配并保留内容及快照。 |
-| `valve_metrics` | 汇总已落账行的 `admitted`、`skipped`、来源、原因和门槛分布。`missRate` 是 `skipped / evaluated`，无样本时为 `null`。它没有统计应拦未拦的真实案例，无法直接给出误报率或漏报率。 |
-| `valve_nominate` | `forbidden` 按 CLIS 失败签名生成候选；`skills` 使用调用方提供的使用量汇总，缺少汇总时报告本次未查，成功率仍需外部证据。一般提名可用 `check` 送入裁决；`clis_trace` 与 `criteria` 有各自的记录与裁决路径。 |
-| `valve_govern` | 对给出的原则清单运行一轮治理，输出引用覆盖、反例与修改提议。可另读 CLIS 待审记录及采纳声明；`adoption_pending` 计当前页的行。读取这些记录不触发规则写入，也不把声明计为独立反例。 |
+| `valve_repair_events` | 分页读取已收到的运行时修复声明，取得同一条记录中的 `producerId` 和 `eventId`。缺库或不可读有单独状态。 |
+| `valve_repair_identity` | 传这两个 ID，比较收件记录与宿主绑定的生产端记录。 |
+| `valve_repair_artifacts` | 身份匹配后，重新读取受限工作区内的当前文件并比较哈希。 |
+| `valve_repair_record` | 再次核对记录和文件，持久保存技术复核结果。相同结果可重复提交，冲突会被拒绝。 |
+| `valve_repair_review` | 按同一对 ID 读回已保存的复核；若要知道文件此刻是否仍一致，重新检查产物。 |
+| `valve_usage_correlation` | 传小写 UUIDv4 `correlationId` 比较记忆端和阀门端的对象、反馈类型和备注。两端分别读取，来源身份未经认证。 |
 
-下行负向规则按关键词包含匹配。规则库缺失与读取失败分别处理，读取失败时下行转 `human_gate`。`staged` 规则参与拦截，默认在命中路径累计三次触发记录后可转 `full`。计数描述匹配次数，未核验每次命中的正确性。巡检按默认 90 天窗口列出沉底候选，实际沉底由获授权的写入调用按 ID 执行。[匹配与规则存储](src/store.js) · [放量测试](test/rollout.test.js) · [沉底测试](test/sink.test.js)
+修复记录一致、文件当前字节一致、目标达成和用户采纳各需各自的证据。前两项可以用以上工具核对，单凭结果不能直接批准规则。[运行时手册](https://github.com/Chandlersn/dsh-mind-system/blob/main/packages/dsh-execution-runtime/README.md)
 
-阈值可由 `config.thresholds` 覆盖，装配遇到非法覆盖会记录错误并回退默认值。默认的技能正向门槛要求至少 5 次、成功率至少 0.7 且证据种类声明为 `external`；判据还检查证据记录及可外部检验说明。调用方提供的次数、比率和种类仍需核对原始证据。普通合格技能候选转人工；`admitUpward` 收到达到快速通道阈值的 `confidence` 时可返回 `accept`（默认阈值 1，设 0 关闭）。宿主服务用候选标识确定性抽样，默认比率 0.3，并尝试记录 `audit_selected` 或 `audit_skipped`。公开 `valve_check` 的 `data` schema 未列出 `confidence`。抽中只表示入选复核，裁决和抽样均不激活技能。[阈值](src/thresholds.js) · [裁决实现](src/predicates.js) · [快速通道测试](test/fast-track.test.js)
+## 排错与已知限制
 
-`criteria` 接受调用方提供的 `insight_files` 或 `collide_notes`。实验笔记的抽取器识别文本中的数值和可检验陈述，候选标记 `source_layer: experimental`；来源计数与文本匹配本身无法核验文件归属、内容真实性或预测效果。记忆插件仍负责其自身的写入门槛。记忆写入准入记录可携带 `request_id` 及目标键，`execution_result` 和 `adoption` 在该观察点均为 `not_observed`。[实验笔记测试](test/collide-adapter.test.js) · [准入身份](src/write-context.js)
-
-## 蒸馏治理
-
-记忆插件通过宿主服务 `valves.reviewDistillation` 申请发布。阀门请执行运行时核对素材、产物和指定验收任务，再按宿主预登记的探索计划逐个回查发现组和验证组的任务、尝试、输入摘要与结果。CLIS 使用回查后的案例比较假设。发布账本记录计划摘要、案例证据和 CLIS 判断。自动召回会查许可并再次核对素材和产物。既有批准按账本读取，使用新计划发布时需提交 `explorationId`。
-
-`memory_distill_review(action=challenge)` 提交绑定同一经验版本的任务。阀门单独报告配方验收与独立目标的分歧。两套验收均失败时，由可信宿主复核归因。归因确认后，阀门暂停该素材版本的自动召回和 SAG 注入。`storageDir/distillation-governance.sqlite` 按记忆根、候选和素材版本保存生效及暂停裁决。新版素材可以重新申请。 [阀门实现](src/distillation-gate.js) · [蒸馏治理工作流](https://github.com/Chandlersn/dsh-mind-system/tree/main/packages/dsh-memory-manager#蒸馏治理试点)
-
-## 运行时修复与采纳记录
-
-| 工具 | 可核查的事实 |
+| 宿主健康探针 | 下一步 |
 |---|---|
-| `valve_repair_events` | 返回接收库的生产者声明。默认每页 20 行，最多 100 行和 64 KiB；游标固定追加表的行号高水位。缺库、损坏或超限会报告状态。 |
-| `valve_repair_identity` | 按 `producerId` 与 `eventId` 比较接收记录和宿主绑定的运行时记录；`match` 表示两侧记录一致。 |
-| `valve_repair_artifacts` | 身份匹配后，在宿主工作区重读当前文件并比较字节哈希。最多 32 个引用、每文件 8 MiB、累计 32 MiB。 |
-| `valve_repair_record` | 重新核对身份和文件，条件满足时**写入**技术审查快照。相同结果可重复提交，冲突不会覆盖原记录。 |
-| `valve_repair_review` | 读取指定生产者与事件的历史技术审查。文件可能在审查后变化；读取不重新散列当前产物，也不创建缺失的库。 |
-| `valve_usage_correlation` | 接收小写 UUIDv4 `correlationId`，有界比较 memory 与 valves 两侧的对象键、反馈类型和备注，分别报告 `compared`、`duplicate`、`not_observed`、`incomplete`。 |
+| `valves.ok` | 插件已挂载且工具已注册。用上面的两次检查验证实际裁决。 |
+| `valves.not-loaded` / `valves.tool-missing` | 在目标配置档检查成员是否启用，并查看宿主装载日志。 |
+| `valves.store-unreadable` | 检查存储目录权限和文件内容；无法读取规则时，有效的相邻下行检查转人工。 |
+| `valves.thresholds-overridden` | 检查实际 `thresholds` 及装载日志；无效覆盖会回退默认值。 |
 
-修复事件由运行时的持久 outbox 投递给被动接收器。原始收件、双端一致、当前文件哈希、历史技术审查均有独立状态；即使匹配，也不证明任务目标、真人采纳或原则归因，治理资格保持 `false`。收件分页依赖只追加表，不提供跨删除、VACUUM 或换库的历史快照。文件复核依赖协作式文件系统。[双端核对测试](test/repair-event-identity.test.js) · [技术审查存储测试](test/technical-review-store.test.js) · [审查读取测试](test/technical-review-read.test.js)
-
-使用反馈是调用方声明。关联查询的两个快照非原子，备注缺失时比较结果为 `unknown`。对端异步读取超时后，底层调用可继续；同一插件在其结束前不再发起新的对端查询。同步阻塞和事件循环停滞不受该超时约束。匹配不提升证据的治理资格。[关联查询测试](test/correlation-read.test.js) · [双插件集成测试](test/memory-adoption-correlation-integration.test.js)
-
-## 账本与报告
-
-- `storageDir` 默认使用宿主存储目录。`mind-valves.jsonl` 存裁决和独立的 `kind: trace` 行；`mind-negative-rules.json` 存规则，`mind-rule-triggers.jsonl` 存触发记录。裁决与 trace 分别追加且可能写入失败，检查时应分别查找。语义检查可用默认层路径；版本按规则 ID 取 `version`、`confirmed_at` 或占位值 `declared`。缺嵌入模型时语义检查标为 `skipped`。[记录结构](src/trace.js) · [语义检查测试](test/semantic.test.js)
-- 普通上下行裁决默认记录 `origin: daily`，验证、演练和提名可显式标记。历史缺失来源保持 `untagged`。`admitted` 包含 `human_gate`、`downgrade` 等结果，统计实际写入或效果应另找证据。校准时应查看来源分布及日常样本分母。[样本口径测试](test/calibration-split.test.js)
-- 原则引用覆盖率取窗口内声明引用的合格日常判定数除以合格日常判定总数。默认最小样本数为 10；样本不足或引用声明不完整时结果可为 `null`。空引用列表表示显式未引用。传入 `semantic_coverage` 表示调用方提供的语义判断，其来源未经认证。[治理实现](src/governance.js) · [覆盖率测试](test/governance.test.js)
-- 周检与季度巡检默认启用，报告写入存储目录的 `mind-patrol/`。召回检查可使用显式回调或已注册的对端搜索服务；缺少可用探针时报告未知。层变更的提议、评审、启用及兼容映射有独立模块，公开工具见上表。[巡检测试](test/patrol.test.js) · [层变更实现](src/layerchange.js)
-
-## 健康探针
-
-| 代号 | 读取方式 |
-|---|---|
-| `valves.ok` | 已装载、声明的工具均已注册，当前探针未记录警告或错误。 |
-| `valves.not-loaded` | 本进程尚未执行插件装载。 |
-| `valves.tool-missing` | 声明的工具未全部注册，检查安装目录与装载错误。 |
-| `valves.store-unreadable` | 运行时记录了存储读取失败。 |
-| `valves.thresholds-overridden` | 配置提供了阈值覆盖项；非法值是否回退需结合装载日志判断。 |
+关键词可能漏掉同义表达，也可能命中无关文本。评估拦截准确率需要一组独立标注的案例。判断一次规则是否生效应核对写入结果，判断干预是否有效应核对任务产物。若需在源码副本中复验，可在仓库根运行 `npm test --prefix packages/dsh-valves`；宿主集成测试可通过 `DSH_INSTALL_DIR` 定位 DSH。[包脚本](package.json)
 
 ## 借鉴出处
 
-初版的上下行判据、阈值和外层巡检来自《心智系统开发说明书》§4.1、§4.2、§4.5、§9.2。双侧计数借鉴 CLIS 对 `evaluated`、`skipped` 的记录方式；可选记忆桥沿用记忆插件的层级写入闸门。现行默认值及各项设计出处可在[阈值表](src/thresholds.js)中逐项查看。
-
-## 已知限制
-
-关键词规则可能错过异义表述，也可能在无关上下文命中。语义检查只给复核线索。已接受候选的数量、快速通道抽样行和 `human_confirmed` 标签分别记录机制做过的事；评估一次干预是否有效，需要核对该任务的产物、所用判据和独立反馈。历史技术审查保留当时读到的证据，若要了解文件后续是否变化，应重新进行文件核对。
-
-## 验证
-
-在本包目录运行 `npm test`。涉及 DSH 宿主注册的测试需能定位安装目录，可通过 `DSH_INSTALL_DIR` 指定。`node test/mutation-check.mjs` 可单独检查判据变异。健康探针对照宿主入口声明的 11 个工具名检查注册情况，注册计数只反映挂载状态。[工具注册与探针](index.js) · [入口测试](test/entry.test.js)
+阀门沿用 CLIS 同时报出已评估样本和跳过样本的记账方法，区分「进行了多少次检查」和「其中多少次被拒绝」。具体应用到每个层级的条件和可复核字段见[判据实现](src/predicates.js)及[CLIS 指标说明](https://github.com/Chandlersn/dsh-mind-system/blob/main/packages/dsh-clis/README.md)。

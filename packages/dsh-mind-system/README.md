@@ -2,7 +2,13 @@
 
 面向 DeepSeek Harness 的心智系统合成包。它将处境编排、因果分析、问题重审、跨会话记忆、规则治理和任务执行装配到一个 bundle 中。每项能力都由成员插件实现；包根负责装载清单和文件存在性探针。
 
-源码、完整运行机制和开发说明见[仓库 README](https://github.com/Chandlersn/dsh-mind-system#readme)。
+## 为什么把这些能力装在一起
+
+团队在两次会话里处理同一个故障，通常需要三种不同的信息：上次做过什么、哪种解释符合这次的观测、交付文件有没有通过约定的检查。记忆组件能找回上次选型的原文；CLIS 和问题重审组件能帮你决定下一次测什么；运行时则按明确条件检查实际产物。把这些组件装到同一配置档后，接手人可以在 DSH 内沿着记录核对每一步。
+
+例如，队列扩容后等待时间又开始上升。先查之前的容量约束，再把扩容与反弹发生的时间交给 CLIS。若团队要交付一份排好序的等待时间样本，可让运行时用 `sorted_lines` 核对输出顺序和每行的出现次数。每一步都可以单独使用。
+
+[首次安装指南](https://github.com/Chandlersn/dsh-mind-system#从源码安装) · [英文用户指南](https://github.com/Chandlersn/dsh-mind-system/blob/main/README.en.md)
 
 ## 适用范围
 
@@ -12,18 +18,20 @@
 
 | 成员 | 职责 | 主要入口 |
 |---|---|---|
-| agent-mind | 根据用户输入判断处境并提供判断提示；工具排序依赖宿主兼容 | `mind/index.js` |
-| CLIS | 判断因果结构、提供策略与反馈、跨插件健康监督 | `clis/index.js` 与四个 CLIS 服务入口 |
-| meta-framework | 重定义问题并说明边界，可接入 CLIS 分类 | `meta/index.js` |
-| memory-manager | 检索、层级记忆写入、体检、问题收件箱及面板 | `memory/server.js` |
-| valves | 候选准入、决策账本、负向规则及巡检 | `valves/index.js` |
+| agent-mind | [查看本轮输入触发了哪些判断提示](mind/README.md) | `mind/index.js` |
+| CLIS | [分析反复失败、比较干预方式、复查运行反馈](clis/README.md) | `clis/index.js` 与四个 CLIS 服务入口 |
+| meta-framework | [重述问题，明确要测什么以及结论适用的范围](meta/README.md) | `meta/index.js` |
+| memory-manager | [找回跨会话决策，检查原文和问题收件箱](memory/README.md) | `memory/server.js` |
+| valves | [审阅规则候选、核对准入记录、检查巡检结果](valves/README.md) | `valves/index.js` |
 | [execution-runtime 使用说明](https://github.com/Chandlersn/dsh-mind-system/tree/main/packages/dsh-execution-runtime#readme) | 动态任务、原生模板、按配方验证与条件重试 | `runtime/src/host-plugin.js` |
 
 [`cordis.patch.yml`](cordis.patch.yml) 按依赖顺序注册 CLIS 四个服务、CLIS 工具包、meta、valves、memory、mind、runtime 和包根。成员通过宿主服务和事件交互，并非每个任务都会顺次运行全部成员。
 
 ## 安装
 
-合成包清单要求 Node.js 22 或更高版本。使用 DSH 默认装载的全部六个成员时，需要满足 execution-runtime 声明的 Node.js ≥22.23.0。若当前包源提供此包，可运行：
+完整安装需要 DSH 和 Node.js 22.23.0 或更高版本。请按上方首次安装指南克隆源码、安装 `meta` 的运行依赖并构建。看到 `verify-combined: ALL PASS` 后，在仓库根目录运行 `dsh plugin --profile web add ./packages/dsh-mind-system`。在目标配置档的新会话中调用 `mind_signals` 和 `runtime_verifiers`，应分别看到信号列表和验收条件。
+
+使用已托管此包的私有包源时，也可以按包名安装：
 
 ```bash
 dsh plugin --profile web add dsh-mind-system

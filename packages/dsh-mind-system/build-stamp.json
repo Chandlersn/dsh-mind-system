@@ -9,7 +9,7 @@
     },
     "clis/README.md": {
       "source": "dsh-clis/README.md",
-      "sha256": "6e9f17041e111c6f04a427116bca80e8d6d520b0e9da81ff66fad41263aecedd"
+      "sha256": "f50d7fbf4611cfb63374bd2afc64c6fb40600120ac62c74051a378d61c94655f"
     },
     "clis/causal-chain-integrity.test.js": {
       "source": "dsh-clis/causal-chain-integrity.test.js",
@@ -137,11 +137,11 @@
     },
     "memory/README.en.md": {
       "source": "dsh-memory-manager/README.en.md",
-      "sha256": "52917a4b2c8ec40b5865b2253d80604b3e3687ee8b315d8e042821e454d892ac"
+      "sha256": "f33b06c5e0a3d13377cf4de393125782958892bd17b1b554ba164a0edd502748"
     },
     "memory/README.md": {
       "source": "dsh-memory-manager/README.md",
-      "sha256": "db8834a4d6f82559028d71656f13d58dabd9f9d505875f8fa618467df8c0d938"
+      "sha256": "2aa57fac5106d32c6eaa97c67985411998101b69f246d63132af080b5a250c22"
     },
     "memory/api-test.mjs": {
       "source": "dsh-memory-manager/api-test.mjs",
@@ -1105,7 +1105,7 @@
     },
     "meta/README.md": {
       "source": "dsh-meta-framework/README.md",
-      "sha256": "4cabdaaaf9d60233302cf8f5e530e13b517728e58b42d968244d088972930b3e"
+      "sha256": "2b1bd841d4a663c4196e09d4e3c41405313d89548f0b1fcdb6e29e1e67e7278f"
     },
     "meta/index.js": {
       "source": "dsh-meta-framework/index.js",
@@ -1157,7 +1157,7 @@
     },
     "mind/README.md": {
       "source": "dsh-agent-mind/README.md",
-      "sha256": "3642b595b502728fe2f2e93979af3a9fe94401e7fad1ede2b8de6bd339a5bb5f"
+      "sha256": "f76cec43a94c69daa2bd33aa04fa002593c59c6e026ebb48d5b1da49cc8a92f5"
     },
     "mind/index.js": {
       "source": "dsh-agent-mind/index.js",
@@ -2025,7 +2025,7 @@
     },
     "valves/README.md": {
       "source": "dsh-valves/README.md",
-      "sha256": "4d46089f4e75c22c57f80e022f1095ded83c9d6955402fbc272f1ad74903b77d"
+      "sha256": "8f1afb07a2d4d645d5eae154e4cb1940589ef837616b42dcaff1bdfcb9b4e665"
     },
     "valves/index.js": {
       "source": "dsh-valves/index.js",
