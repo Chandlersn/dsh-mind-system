@@ -1287,6 +1287,10 @@
       "source": "dsh-execution-runtime/recipes/json-repair.js",
       "sha256": "6ec1e8efe16e6868f206f0addcc1aeb6d6f72985bbeb48309a0c8960ae88aa9f"
     },
+    "runtime/scripts/acceptance-gate-live.mjs": {
+      "source": "dsh-execution-runtime/scripts/acceptance-gate-live.mjs",
+      "sha256": "4be7f1208dec4c62c4c24d88b6e79a3cd7a303056ad8614b48c207f9bd64203a"
+    },
     "runtime/scripts/bridge-live-audit.mjs": {
       "source": "dsh-execution-runtime/scripts/bridge-live-audit.mjs",
       "sha256": "7faeee2639e55f8f947b75a5f788b212487808bb9214f37eb1b5a28fc30b095a"
@@ -1322,6 +1326,10 @@
     "runtime/scripts/probe-jev.mjs": {
       "source": "dsh-execution-runtime/scripts/probe-jev.mjs",
       "sha256": "8131018a2741bfd086882275cc410b56cb9acfa55f65a33312ac24bff068edf4"
+    },
+    "runtime/scripts/threshold-three-live.mjs": {
+      "source": "dsh-execution-runtime/scripts/threshold-three-live.mjs",
+      "sha256": "f2e71d8dd3877b0c595d8935b3485ef6c8174d66c84872634a630f9c16ebc80c"
     },
     "runtime/scripts/tune-detector-vocab.mjs": {
       "source": "dsh-execution-runtime/scripts/tune-detector-vocab.mjs",
