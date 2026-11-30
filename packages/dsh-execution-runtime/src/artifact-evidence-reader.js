@@ -63,7 +63,26 @@ function errorResult(index, error) {
  * Stronger guarantees require a host immutable snapshot or platform-specific opening.
  * Reads have fixed budgets even during growth; no contents, paths, or raw errors escape.
  */
-export function readArtifactEvidence({ workspaceRoot, evidenceRefs } = {}) {
+export function readArtifactEvidence(input) {
+  return scanEvidence(input);
+}
+
+/** Evaluate a host-owned property on the bytes read and hashed by the evidence scan. */
+export function readArtifactProperty({ workspaceRoot, outputPath, evidenceRefs, input, check }) {
+  if (!nativeAbsolute(outputPath) || typeof check !== 'function') return result('error', 'invalid_property');
+  const target = path.resolve(outputPath);
+  if (input && (!nativeAbsolute(input.path) || !/^[a-f0-9]{64}$/.test(input.sha256 ?? ''))) {
+    return result('error', 'invalid_property_input');
+  }
+  const inputPath = input ? path.resolve(input.path) : null;
+  if (inputPath && path.relative(target, inputPath) === '') return result('unknown', 'property_input_alias');
+  const currentRefs = inputPath ? [`file:${inputPath}#sha256:${input.sha256}`, outputPath] : [outputPath];
+  const unpinnedIndex = evidenceRefs === undefined ? currentRefs.length - 1 : -1;
+  return scanEvidence({ workspaceRoot, evidenceRefs: evidenceRefs === undefined ? currentRefs : evidenceRefs },
+    { target, inputPath, inputSha256: input?.sha256, check, unpinnedIndex });
+}
+
+function scanEvidence({ workspaceRoot, evidenceRefs } = {}, property) {
   if (!nativeAbsolute(workspaceRoot)) return result('error', 'invalid_workspace_root');
   if (!Array.isArray(evidenceRefs)) return result('unknown', 'invalid_evidence_refs');
   if (!evidenceRefs.length) return result('unknown', 'empty_evidence_refs');
@@ -88,18 +107,35 @@ export function readArtifactEvidence({ workspaceRoot, evidenceRefs } = {}) {
       if (typeof ref !== 'string') fail('invalid_reference');
       if (ref.length > ARTIFACT_EVIDENCE_LIMITS.refChars) fail('reference_length_limit');
       const marker = ref.lastIndexOf('#sha256:');
-      if (!ref.startsWith('file:') || marker < 5 || !/^[a-f0-9]{64}$/i.test(ref.slice(marker + 8))) fail('unsupported_reference');
-      const rawPath = ref.slice(5, marker);
+      const expectedSha256 = index === property?.unpinnedIndex ? null : ref.slice(marker + 8).toLowerCase();
+      if (expectedSha256 !== null && (!ref.startsWith('file:') || marker < 5 || !/^[a-f0-9]{64}$/.test(expectedSha256))) {
+        fail('unsupported_reference');
+      }
+      const rawPath = expectedSha256 === null ? ref : ref.slice(5, marker);
       if (!nativeAbsolute(rawPath)) fail('non_native_absolute_path');
       const target = path.resolve(rawPath);
       const stat = checkedFile(root, realRoot, target);
       const size = Number(stat.size);
       if (reserved + size > ARTIFACT_EVIDENCE_LIMITS.totalBytes) fail('total_byte_limit');
       reserved += size;
-      prepared.push({ index, target, stat, expectedSha256: ref.slice(marker + 8).toLowerCase() });
+      prepared.push({ index, target, stat, expectedSha256 });
       refs[index] = { index, status: 'unknown', reason: 'not_read' };
     } catch (error) { refs[index] = errorResult(index, error); }
   }
+  const uniqueArtifact = target => {
+    const matching = prepared.filter(item => path.relative(target, item.target) === '');
+    return matching.length === 1 ? matching[0] : undefined;
+  };
+  const outputArtifact = property && uniqueArtifact(property.target);
+  const inputArtifact = property?.inputPath && uniqueArtifact(property.inputPath);
+  if (property?.inputPath) {
+    if (!outputArtifact) return result('unknown', 'property_output_unobserved');
+    if (!inputArtifact) return result('unknown', 'property_input_unobserved');
+    if (inputArtifact.expectedSha256 !== property.inputSha256) return result('unknown', 'property_input_mismatch');
+    if (inputArtifact.stat.ino !== 0n && inputArtifact.stat.ino === outputArtifact.stat.ino
+      && inputArtifact.stat.dev === outputArtifact.stat.dev) return result('unknown', 'property_input_alias');
+  }
+  let outputBytes, inputBytes;
   let bytesRead = 0;
   const buffer = Buffer.alloc(ARTIFACT_EVIDENCE_LIMITS.chunkBytes);
   for (const item of prepared) {
@@ -113,11 +149,13 @@ export function readArtifactEvidence({ workspaceRoot, evidenceRefs } = {}) {
       if (!opened.isFile() || opened.nlink > 1n || !same(before, opened)) fail('file_changed');
       const hash = createHash('sha256');
       const size = Number(opened.size);
+      const captured = item === outputArtifact || item === inputArtifact ? Buffer.alloc(size) : null;
       while (fileBytes < size) {
         const length = Math.min(buffer.length, size - fileBytes, ARTIFACT_EVIDENCE_LIMITS.totalBytes - bytesRead);
         if (length <= 0) fail('total_byte_limit');
         const count = fs.readSync(fd, buffer, 0, length, fileBytes);
         if (count === 0) fail('file_changed');
+        if (captured) buffer.copy(captured, fileBytes, 0, count);
         fileBytes += count;
         bytesRead += count;
         hash.update(buffer.subarray(0, count));
@@ -126,14 +164,29 @@ export function readArtifactEvidence({ workspaceRoot, evidenceRefs } = {}) {
       const after = checkedFile(root, realRoot, item.target);
       if (!same(opened, after) || !same(rootStat, checkedPath(root)) || fs.realpathSync(root) !== realRoot) fail('file_changed');
       const actualSha256 = hash.digest('hex');
-      const matches = actualSha256 === item.expectedSha256;
+      const matches = item.expectedSha256 === null || actualSha256 === item.expectedSha256;
       refs[item.index] = { index: item.index, status: matches ? 'match' : 'mismatch',
-        reason: matches ? 'sha256_match' : 'sha256_mismatch', expectedSha256: item.expectedSha256, actualSha256, bytesRead: fileBytes };
+        reason: item.expectedSha256 === null ? 'artifact_read' : matches ? 'sha256_match' : 'sha256_mismatch',
+        expectedSha256: item.expectedSha256, actualSha256, bytesRead: fileBytes };
+      if (matches && captured) {
+        if (item === outputArtifact) outputBytes = captured;
+        else inputBytes = captured;
+      }
     } catch (error) { refs[item.index] = { ...errorResult(item.index, error), bytesRead: fileBytes }; }
     finally { if (fd !== undefined) { try { fs.closeSync(fd); } catch { refs[item.index] = { index: item.index, status: 'error', reason: 'close_failed', bytesRead: fileBytes }; } } }
   }
   const status = ['error', 'unknown', 'mismatch'].find((value) => refs.some((entry) => entry.status === value)) || 'match';
   const output = result(status, status === 'match' ? 'all_artifacts_match' : 'artifacts_not_verified', refs, bytesRead);
+  if (status === 'match' && outputArtifact && outputBytes && (!inputArtifact || inputBytes)) {
+    try {
+      if (inputArtifact && (![inputArtifact, outputArtifact].every(item => same(item.stat, checkedFile(root, realRoot, item.target)))
+        || !same(rootStat, checkedPath(root)) || fs.realpathSync(root) !== realRoot)) {
+        return result('unknown', 'property_artifact_changed', refs, bytesRead);
+      }
+      const passed = property.check(outputBytes, refs[outputArtifact.index].actualSha256, inputBytes);
+      if (typeof passed === 'boolean') output.propertyPassed = passed;
+    } catch { /* Preserve evidence status and leave the property unavailable. */ }
+  }
   // Defense in depth: fields above are fixed-size and at most 32 entries are returned.
   return Buffer.byteLength(JSON.stringify(output)) <= ARTIFACT_EVIDENCE_LIMITS.outputBytes
     ? output : result('error', 'output_byte_limit');

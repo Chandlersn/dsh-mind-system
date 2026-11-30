@@ -31,10 +31,30 @@ test('a reviewed draft needs independent runtime and CLIS evidence; a later veri
   const candidate = 'area:buffer';
   const expectedOutput = 'a\na\nb\n';
   const digest = createHash('sha256').update(expectedOutput).digest('hex');
+  const exploration = (discoveryPass, discoveryFail, validationPass, validationFail) => ({ candidate,
+    hypotheses: [{ id: 'multiplicity', axis: 'line multiplicity' }, { id: 'distinct_values', axis: 'distinct lines only' }],
+    cases: [
+      { id: 'd-pass', phase: 'discovery', taskId: discoveryPass, predictions: { multiplicity: 'accept', distinct_values: 'accept' } },
+      { id: 'd-fail', phase: 'discovery', taskId: discoveryFail, predictions: { multiplicity: 'reject', distinct_values: 'accept' } },
+      { id: 'v-pass', phase: 'validation', taskId: validationPass, predictions: { multiplicity: 'accept', distinct_values: 'accept' } },
+      { id: 'v-fail', phase: 'validation', taskId: validationFail, predictions: { multiplicity: 'reject', distinct_values: 'accept' } },
+    ],
+  });
+  const distillationExplorations = {
+    initial: exploration('discovery-pass', 'discovery-fail', 'valid', 'validation-fail'),
+    revised: exploration('revised-discovery-pass', 'revised-discovery-fail', 'revised', 'revised-validation-fail'),
+  };
+  const caseTasks = Object.values(distillationExplorations).flatMap(plan => plan.cases.map(row => row.taskId));
   const goals = Object.fromEntries(['valid', 'shadow-only', 'wrong-output', 'no-output-evidence', 'two-steps',
-    'false-accept', 'false-reject', 'invalid', 'unrelated', 'revised'].map(taskId =>
+    'false-accept', 'false-reject', 'invalid', 'unrelated', ...caseTasks].map(taskId =>
     [taskId, { candidate, contract: { schemaVersion: 1, predicate: { id: 'file_sha256', version: 1 },
       output: { path: taskId === 'wrong-output' ? 'valid.txt' : `${taskId}.txt`, sha256: digest } } }]));
+  for (const taskId of ['valid', 'validation-fail']) {
+    goals[taskId] = { candidate, contract: { schemaVersion: 2, output: { path: `${taskId}.txt` },
+      predicate: { id: 'file_sha256', version: 1, spec: { sha256: digest } } } };
+  }
+  goals['property-failure'] = { candidate, contract: { schemaVersion: 2, output: { path: 'property-failure.txt' },
+    predicate: { id: 'line_set', version: 1, spec: { expectedLines: ['a', 'b', 'c'] } } } };
   process.env.SAG_BIN = path.join(host.storage, 'disabled-sag.exe');
   await mkdir(path.join(memoryRoot, 'functions'), { recursive: true });
   await mkdir(skills, { recursive: true });
@@ -51,7 +71,7 @@ test('a reviewed draft needs independent runtime and CLIS evidence; a later veri
     systemPrompt: { getSectionOrder: () => 0, section: () => noop } };
   applyClis(ctx);
   runtimeFiber = host.ctx.plugin(runtime.plugin, { enabled: true, workspaceRoot: host.storage,
-    stateDir: path.join(host.storage, 'runtime'), distillationGoals: goals });
+    stateDir: path.join(host.storage, 'runtime'), distillationGoals: goals, distillationExplorations });
   await runtimeFiber.await();
   const agent = await host.agent('distillation-verifier');
   const valveOptions = { storageDir: path.join(host.storage, 'valves'),
@@ -84,6 +104,8 @@ test('a reviewed draft needs independent runtime and CLIS evidence; a later veri
   await assert.rejects(index.execute({ ...indexInput, summary: 'Arbitrary replacement.' }, {}), /summary_mismatch/);
 
   await writeFile(path.join(host.storage, 'input.txt'), 'b\na\na\n');
+  await writeFile(path.join(host.storage, 'validation-input.txt'), 'a\nb\na\n');
+  await writeFile(path.join(host.storage, 'revised-input.txt'), expectedOutput);
   await writeFile(path.join(host.storage, 'windows.txt'), 'b\r\na\r\na\r\n');
   const run = async (taskId, { content = expectedOutput, distillationUse = draft.distillation,
     inputFile = 'input.txt', primitive = 'sorted_lines', targetFile, stages = false } = {}) => {
@@ -103,9 +125,12 @@ test('a reviewed draft needs independent runtime and CLIS evidence; a later veri
     assert.equal(result.isError, false, JSON.stringify(result.content));
     return result.value;
   };
-  const valid = await run('valid');
+  const valid = await run('valid', { inputFile: 'validation-input.txt' });
   assert.equal(valid.status, 'completed');
   assert.equal(valid.independentAcceptance.status, 'pass');
+  const propertyFailure = await run('property-failure');
+  assert.equal(propertyFailure.status, 'waiting_human');
+  assert.equal(propertyFailure.independentAcceptance.reason, 'false_accept');
   const staged = await run('two-steps', { stages: true });
   assert.equal(staged.status, 'completed');
   assert.equal(staged.budgetUsage.attempts, 2);
@@ -114,14 +139,18 @@ test('a reviewed draft needs independent runtime and CLIS evidence; a later veri
     const runEvents = persisted.prepare(`SELECT kind, payload_json FROM events WHERE task_id = ?
       AND kind IN ('run_created', 'dispatch_started') ORDER BY sequence`).all(valid.taskId);
     assert.deepEqual(runEvents.map(row => row.kind), ['run_created', 'dispatch_started']);
-    assert.deepEqual(JSON.parse(runEvents[0].payload_json).distillationGoal, goals.valid);
+    const { exploration: receipt, ...storedGoal } = JSON.parse(runEvents[0].payload_json).distillationGoal;
+    assert.deepEqual(storedGoal, goals.valid);
+    assert.equal(receipt.explorationId, 'initial');
+    assert.match(receipt.planSha256, /^[a-f0-9]{64}$/);
   } finally { persisted.close(); }
-  const observation = (id, phase, value) => ({ id, phase, source_state: 'same upstream input',
-    observed_outcome: value, evidence_ref: `example:${id}`, predictions: { delay: value, date: 'unchanged' } });
-  const distillEvidence = { candidate, materialVersion, artifactSha256, validationTaskId: valid.taskId,
-    hypotheses: [{ id: 'delay', axis: 'buffer delay' }, { id: 'date', axis: 'record date' }],
-    cases: [observation('d1', 'discovery', 'unchanged'), observation('d2', 'discovery', 'changed'),
-      observation('v1', 'validation', 'changed')] };
+  const distillEvidence = { candidate, materialVersion, artifactSha256, validationTaskId: valid.taskId, explorationId: 'initial' };
+  const publish = (evidence = distillEvidence) => index.execute({ ...indexInput, distillEvidence: evidence }, {});
+  const { explorationId, ...withoutPlan } = distillEvidence;
+  await assert.rejects(publish(withoutPlan), /exploration_id_required/);
+  await assert.rejects(publish({ ...distillEvidence, explorationId: 'unregistered' }), /exploration_not_registered/);
+  await assert.rejects(publish({ ...distillEvidence, cases: [], hypotheses: [] }), /exploration_caller_cases_unsupported/);
+  await assert.rejects(publish(), /exploration_task_unverified/);
   await assert.rejects(index.execute({ ...indexInput, distillEvidence: { ...distillEvidence, validationTaskId: 'missing' } }, {}), /publication_pending/);
   const unbound = await run('unbound');
   assert.equal(unbound.independentAcceptance, undefined);
@@ -158,9 +187,18 @@ test('a reviewed draft needs independent runtime and CLIS evidence; a later veri
   } finally { settled.close(); }
   await assert.rejects(index.execute({ ...indexInput, distillEvidence: { ...distillEvidence, validationTaskId: falseAccept.taskId } }, {}),
     /publication_pending.*false_accept/);
-  await assert.rejects(index.execute({ ...indexInput, distillEvidence: { ...distillEvidence, cases: distillEvidence.cases.slice(0, 2) } }, {}),
-    /publication_pending.*missing_validation/);
-  await index.execute({ ...indexInput, distillEvidence }, {});
+  const discoveryPass = await run('discovery-pass');
+  const discoveryFailure = await run('discovery-fail', { content: 'a\nb\n' });
+  const validationFailure = await run('validation-fail', { content: 'a\nb\n', inputFile: 'validation-input.txt' });
+  assert.equal(discoveryPass.independentAcceptance.status, 'pass');
+  assert.equal(discoveryFailure.independentAcceptance.status, 'fail');
+  assert.equal(validationFailure.independentAcceptance.status, 'fail');
+  await assert.rejects(publish({ ...distillEvidence, validationTaskId: discoveryPass.taskId }), /exploration_validation_anchor_mismatch/);
+  const discoveryOutput = path.join(host.storage, 'discovery-fail.txt');
+  await writeFile(discoveryOutput, 'a\nb\nb\n');
+  await assert.rejects(publish(), /exploration_task_unverified/);
+  await writeFile(discoveryOutput, 'a\nb\n');
+  await publish();
   let turn = 0;
   const recall = async (text = 'buffer delay') => {
     const message = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] };
@@ -227,7 +265,21 @@ test('a reviewed draft needs independent runtime and CLIS evidence; a later veri
   try {
     const history = ledger.prepare('SELECT status, evidence_json FROM distillation_events ORDER BY rowid').all();
     assert.deepEqual(history.map(row => row.status), ['approved', 'paused']);
-    assert.equal(JSON.parse(history[0].evidence_json).acceptance.taskId, valid.taskId);
+    const published = JSON.parse(history[0].evidence_json);
+    assert.equal(published.acceptance.taskId, valid.taskId);
+    assert.equal(published.explorationEvidence.basis, 'host_plan_runtime_verified');
+    assert.equal(published.explorationEvidence.explorationId, explorationId);
+    assert.match(published.explorationEvidence.planSha256, /^[a-f0-9]{64}$/);
+    const verifiedCases = published.explorationEvidence.cases;
+    assert.deepEqual(verifiedCases.map(row => [row.caseId, row.taskId, row.outcome]), [
+      ['d-pass', discoveryPass.taskId, 'accept'], ['d-fail', discoveryFailure.taskId, 'reject'],
+      ['v-pass', valid.taskId, 'accept'], ['v-fail', validationFailure.taskId, 'reject'],
+    ]);
+    assert.deepEqual(verifiedCases.map(row => row.attemptId), [discoveryPass, discoveryFailure, valid, validationFailure]
+      .map(row => row.independentAcceptance.attemptId));
+    assert.equal(verifiedCases[0].inputSha256, verifiedCases[1].inputSha256);
+    assert.equal(verifiedCases[2].inputSha256, verifiedCases[3].inputSha256);
+    assert.notEqual(verifiedCases[0].inputSha256, verifiedCases[2].inputSha256);
     const pause = JSON.parse(history[1].evidence_json);
     assert.equal(pause.taskId, failure.taskId);
     assert.equal(pause.attribution.claimRef, 'buffer:counts');
@@ -241,8 +293,12 @@ test('a reviewed draft needs independent runtime and CLIS evidence; a later veri
   const revised = await tools.get('memory_write').execute({ ...writeInput, distillVersion: nextRow.materialVersion,
     title: 'Cover the added buffer case' }, {});
   assert.doesNotMatch(await recall(), /functions\/buffer\.md/);
-  const revisedTask = await run('revised', { distillationUse: revised.distillation });
+  const revisedUse = { distillationUse: revised.distillation };
+  await run('revised-discovery-pass', revisedUse);
+  await run('revised-discovery-fail', { ...revisedUse, content: 'a\nb\n' });
+  const revisedTask = await run('revised', { ...revisedUse, inputFile: 'revised-input.txt' });
+  await run('revised-validation-fail', { ...revisedUse, inputFile: 'revised-input.txt', content: 'a\nb\n' });
   await index.execute({ ...indexInput, distillEvidence: { ...distillEvidence, ...revised.distillation,
-    validationTaskId: revisedTask.taskId } }, {});
+    validationTaskId: revisedTask.taskId, explorationId: 'revised' } }, {});
   assert.match(await recall(), /functions\/buffer\.md/);
 });

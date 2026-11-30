@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { readArtifactEvidence, ARTIFACT_EVIDENCE_LIMITS as limits } from '../src/artifact-evidence-reader.js';
+import { readArtifactEvidence, readArtifactProperty, ARTIFACT_EVIDENCE_LIMITS as limits } from '../src/artifact-evidence-reader.js';
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const ref = (file, bytes = 'hello') => `file:${file}#sha256:${digest(bytes)}`;
@@ -130,6 +130,60 @@ test('single-file and total limits are explicit; chunk reads never exceed 64KiB'
   const oversized = read([ref(file, data)]);
   assert.equal(oversized.refs[0].reason, 'file_byte_limit');
   assert.equal(oversized.bytesRead, 0);
+});
+
+test('a two-file property reads both verified buffers once and requires the pinned input reference', (t) => {
+  const { root, file } = fixture(t);
+  const inputFile = path.join(root, 'input.txt');
+  const inputBytes = Buffer.alloc(limits.chunkBytes + 1, 97);
+  fs.writeFileSync(inputFile, inputBytes);
+  const input = { path: inputFile, sha256: digest(inputBytes) };
+  const paths = [];
+  const open = fs.openSync;
+  t.mock.method(fs, 'openSync', (filePath, ...args) => { paths.push(filePath); return open(filePath, ...args); });
+  let calls = 0;
+  const inspect = evidenceRefs => readArtifactProperty({ workspaceRoot: root, outputPath: file, input, evidenceRefs,
+    check(output, outputSha256, source) {
+      calls++;
+      assert.deepEqual(source, inputBytes);
+      assert.deepEqual(output, Buffer.from('hello'));
+      assert.equal(outputSha256, digest('hello'));
+      return true;
+    } });
+  const evidenceRefs = [ref(inputFile, inputBytes), ref(file)];
+  const assessment = inspect(evidenceRefs);
+  assert.equal(assessment.propertyPassed, true);
+  assert.equal(assessment.bytesRead, inputBytes.length + 5);
+  assert.deepEqual(paths, [inputFile, file]);
+  assert.equal(inspect([ref(file)]).reason, 'property_input_unobserved');
+  assert.equal(inspect([evidenceRefs[0], ...evidenceRefs]).reason, 'property_input_unobserved');
+  assert.equal(inspect([ref(inputFile, 'other'), ref(file)]).reason, 'property_input_mismatch');
+  assert.equal(calls, 1);
+  assert.ok(!JSON.stringify(assessment).includes(inputFile));
+  unprivileged(assessment);
+});
+
+test('a property declines if the input changes after its read while the output is being read', (t) => {
+  const { root, file } = fixture(t);
+  const inputFile = path.join(root, 'input.txt');
+  fs.writeFileSync(inputFile, 'first');
+  const read = fs.readSync;
+  let reads = 0;
+  let evaluated = false;
+  t.mock.method(fs, 'readSync', (...args) => {
+    const count = read(...args);
+    if (++reads === 2) {
+      fs.writeFileSync(inputFile, 'other');
+      fs.utimesSync(inputFile, new Date(1000), new Date(1000));
+    }
+    return count;
+  });
+  const assessment = readArtifactProperty({ workspaceRoot: root, outputPath: file,
+    input: { path: inputFile, sha256: digest('first') }, evidenceRefs: [ref(inputFile, 'first'), ref(file)],
+    check() { evaluated = true; return true; } });
+  assert.equal(evaluated, false);
+  assert.equal(assessment.reason, 'property_artifact_changed');
+  assert.equal(assessment.status, 'unknown');
 });
 
 test('same-length mutation during descriptor reading is detected', (t) => {

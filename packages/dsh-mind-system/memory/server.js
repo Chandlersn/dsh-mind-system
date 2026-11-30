@@ -5695,7 +5695,7 @@ function memoryIndexTool(opts) {
 			summary: { type: 'string', required: true, description: '索引行摘要：一句话（≤60 字）说清"这是什么/解决什么"，供检索时判断相关性；从各迭代块的概括中提炼，不复制细节。' },
 			group: { type: 'string', description: '可选：功能表已按 `### 索引·<域>` 分组时，指定这一行落到哪个子分区（如「基础设施」「业务功能」）；缺省写入无标题的总表。' },
 			sources: { type: 'array', description: 'zone=insights 必填：来源功能域 slug 列表（渲染进"相关（来源功能）"列）。', items: { type: 'string' } },
-			distillEvidence: { type: 'json', description: '受治理功能首次发布时提交 memory_write 返回的 candidate、materialVersion、artifactSha256，同时提交运行时的 validationTaskId，以及 clis_bridge_explore 格式的 hypotheses 和 cases。摘要须与草稿一致。' },
+			distillEvidence: { type: 'json', description: '受治理功能首次发布时提交 memory_write 返回的 candidate、materialVersion、artifactSha256，宿主预登记计划的 explorationId，以及该计划验证组内通过验收的 validationTaskId。案例及结果由宿主回查，摘要须与草稿一致。' },
 		},
 		output: {
 			schema: {

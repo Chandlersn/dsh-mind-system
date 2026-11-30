@@ -63,6 +63,37 @@ test('missing, permission errors and byte limit cannot fail or pass', (t) => {
   safe(oversized, root);
 });
 
+test('native read-time v2 acceptance evaluates the property within the evidence byte limit', (t) => {
+  const { root, file, read } = fixture(t);
+  const goal = { schemaVersion: 2, predicate: { id: 'json_fields', version: 1, spec: { expected: { count: 2 } } },
+    output: { path: 'output.txt' } };
+  fs.writeFileSync(file, '{"count":2,"label":"private"}');
+  const pass = read(goal);
+  assert.equal(pass.reason, 'property_satisfied');
+  safe(pass, root, file, 'private');
+  fs.writeFileSync(file, '{"count":1}');
+  assert.equal(read(goal).reason, 'property_violated');
+  fs.truncateSync(file, ARTIFACT_EVIDENCE_LIMITS.fileBytes + 1);
+  assert.equal(read(goal).status, 'unknown');
+});
+
+test('native v2 relation verifies a pinned input before judging the output', (t) => {
+  const { root, file, read } = fixture(t);
+  const input = path.join(root, 'input.txt');
+  const original = 'beta\r\nalpha\r\nalpha\r\n';
+  fs.writeFileSync(input, original);
+  const goal = { schemaVersion: 2, predicate: { id: 'sorted_line_permutation', version: 1,
+    spec: { inputPath: 'input.txt', inputSha256: hash(original) } }, output: { path: 'output.txt' } };
+  fs.writeFileSync(file, 'alpha\nalpha\nbeta\n');
+  const passing = read(goal);
+  assert.equal(passing.reason, 'property_satisfied');
+  safe(passing, root, input, original, hash(original));
+  fs.writeFileSync(file, 'alpha\nbeta\n');
+  assert.equal(read(goal).reason, 'property_violated');
+  fs.writeFileSync(input, 'beta\r\nalpha\r\n');
+  assert.equal(read(goal).status, 'unknown');
+});
+
 test('invalid contracts, traversal and injected results are denied', (t) => {
   const { root, read } = fixture(t);
   for (const name of ['../outside', 'a/../../outside', '/outside', 'C:/outside', 'a\\outside']) {

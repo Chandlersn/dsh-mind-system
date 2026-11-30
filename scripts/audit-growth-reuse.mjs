@@ -16,7 +16,8 @@ const feature = 'runtime-audit';
 const candidate = `area:${feature}`;
 const summary = 'runtime-audit：状态清单按字典序排列并保留重复行，使用 sorted_lines 验收。';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const toFile = lines => lines.join('\n') + '\n';
+const toFile = (lines, ending = '\n') => lines.join(ending) + ending;
+const inputPathFor = (source, ending) => `${source.day}.${ending === '\r\n' ? 'crlf' : 'lf'}.input.txt`;
 
 function readHistory(dbPath) {
   const db = new DatabaseSync(dbPath, { readOnly: true });
@@ -30,8 +31,14 @@ function readHistory(dbPath) {
       if (!byDay.has(day)) byDay.set(day, []);
       byDay.get(day).push(status);
     }
-    return [...byDay].map(([day, lines]) => ({ day, lines }))
-      .filter(({ lines }) => new Set(lines).size < lines.length);
+    const seen = new Set();
+    return [...byDay].map(([day, lines]) => ({ day, lines })).filter(({ lines }) => {
+      if (new Set(lines).size === lines.length) return false;
+      const digest = hash(toFile(lines));
+      if (seen.has(digest)) return false;
+      seen.add(digest);
+      return true;
+    });
   } finally {
     db.close();
   }
@@ -42,24 +49,47 @@ if (!dbPath) throw new Error('Usage: node scripts/audit-growth-reuse.mjs <source
 
 test('recalled guidance changes acceptance and the host objective distinguishes verifier faults', async t => {
   const history = readHistory(path.resolve(dbPath));
-  assert.ok(history.length >= 5, 'The audit needs five dated exports with repeated run statuses.');
+  assert.ok(history.length >= 5, 'The audit needs five different dated exports with repeated run statuses.');
   const [source1, source2, source3, validation, reuse] = history.slice(0, 5);
   const sources = [source1, source2, source3];
   let valves, disposeMemory;
   t.after(() => { try { disposeMemory?.(); } finally { valves?.dispose(); } });
   const host = await createHost(t);
+  const countPlan = (discoveryPass, discoveryFail, validationPass, validationFail) => ({ candidate,
+    hypotheses: [{ id: 'multiplicity', axis: '行的重复次数影响验收' },
+      { id: 'distinct_values', axis: '只要不同状态的集合一致即可验收' }],
+    cases: [
+      { id: discoveryPass, phase: 'discovery', taskId: discoveryPass, predictions: { multiplicity: 'accept', distinct_values: 'accept' } },
+      { id: discoveryFail, phase: 'discovery', taskId: discoveryFail, predictions: { multiplicity: 'reject', distinct_values: 'accept' } },
+      { id: validationPass, phase: 'validation', taskId: validationPass, predictions: { multiplicity: 'accept', distinct_values: 'accept' } },
+      { id: validationFail, phase: 'validation', taskId: validationFail, predictions: { multiplicity: 'reject', distinct_values: 'accept' } },
+    ],
+  });
+  const distillationExplorations = {
+    initial: countPlan('discovery-complete', 'discovery-deduplicated', 'validation-complete', 'validation-deduplicated'),
+    revised: countPlan('revision-discovery-complete', 'revision-discovery-deduplicated',
+      'revision-normalized-input', 'revision-validation-deduplicated'),
+  };
+  for (const source of [source1, source2, source3, validation, reuse]) {
+    for (const ending of ['\n', '\r\n']) {
+      await writeFile(path.join(host.storage, inputPathFor(source, ending)), toFile(source.lines, ending));
+    }
+  }
   const distillationGoals = Object.fromEntries([
-    ['validation-complete', validation], ['reuse-set-baseline', reuse], ['reuse-deduplicated', reuse],
-    ['reuse-complete', reuse], ['reuse-windows-input', reuse], ['revision-normalized-input', source2],
+    ['discovery-complete', source3], ['discovery-deduplicated', source3],
+    ['validation-complete', validation], ['validation-deduplicated', validation],
+    ['reuse-set-baseline', reuse], ['reuse-deduplicated', reuse],
+    ['reuse-complete', reuse], ['reuse-windows-input', reuse, '\r\n'], ['relation-windows-retains', reuse, '\r\n'],
+    ['revision-normalized-input', source2],
+    ['revision-discovery-complete', source3], ['revision-discovery-deduplicated', source3],
+    ['revision-validation-deduplicated', source2],
     ['revision-recalled', source1],
-  ].map(([taskId, source]) => {
-    const counts = Map.groupBy(source.lines, status => status);
-    const canonical = [...counts.keys()].sort().flatMap(status => counts.get(status));
-    return [taskId, { candidate, contract: { schemaVersion: 1, predicate: { id: 'file_sha256', version: 1 },
-      output: { path: `${taskId}.output.txt`, sha256: hash(toFile(canonical)) } } }];
-  }));
+  ].map(([taskId, source, ending = '\n']) => [taskId, { candidate, contract: {
+    schemaVersion: 2, output: { path: `${taskId}.output.txt` }, predicate: { id: 'sorted_line_permutation', version: 1,
+      spec: { inputPath: inputPathFor(source, ending), inputSha256: hash(toFile(source.lines, ending)) } },
+  } }]));
   await host.ctx.plugin(executionRuntime, { enabled: true, workspaceRoot: host.storage,
-    stateDir: path.join(host.storage, 'runtime'), distillationGoals }).await();
+    stateDir: path.join(host.storage, 'runtime'), distillationGoals, distillationExplorations }).await();
   const agent = await host.agent('runtime-status-export');
 
   const memoryRoot = path.join(host.storage, 'memory');
@@ -112,10 +142,9 @@ test('recalled guidance changes acceptance and the host objective distinguishes 
   async function run(taskId, source, primitive, { dropDuplicates = false, distillationUse, lineEnding = '\n' } = {}) {
     const expected = [...source.lines].sort();
     const content = toFile(dropDuplicates ? [...new Set(expected)] : expected);
-    const inputFile = `${taskId}.input.txt`;
+    const inputFile = inputPathFor(source, lineEnding);
     const outputFile = `${taskId}.output.txt`;
-    const input = source.lines.join(lineEnding) + lineEnding;
-    await writeFile(path.join(host.storage, inputFile), input);
+    const input = toFile(source.lines, lineEnding);
     const parameters = primitive === 'line_set' ? { expectedLines: expected } : { expectAscending: true };
     const result = await host.execute('runtime_execute', { agent, arguments: {
       taskId, goal: `Export the ${source.day} run statuses in order, preserving every run and using LF.`, origin: 'drill',
@@ -141,23 +170,15 @@ test('recalled guidance changes acceptance and the host objective distinguishes 
     return evidence;
   }
 
-  const discoveryFull = await run('discovery-complete', source3, 'sorted_lines');
-  const discoveryLoss = await run('discovery-deduplicated', source3, 'sorted_lines', { dropDuplicates: true });
-  const validationFull = await run('validation-complete', validation, 'sorted_lines', { distillationUse: distillation });
-  const validationLoss = await run('validation-deduplicated', validation, 'sorted_lines', { dropDuplicates: true });
+  const initialUse = { distillationUse: distillation };
+  const discoveryFull = await run('discovery-complete', source3, 'sorted_lines', initialUse);
+  const discoveryLoss = await run('discovery-deduplicated', source3, 'sorted_lines', { ...initialUse, dropDuplicates: true });
+  const validationFull = await run('validation-complete', validation, 'sorted_lines', initialUse);
+  const validationLoss = await run('validation-deduplicated', validation, 'sorted_lines', { ...initialUse, dropDuplicates: true });
   for (const result of [discoveryFull, validationFull]) assert.equal(result.status, 'completed');
   for (const result of [discoveryLoss, validationLoss]) assert.match(result.reason, /^line_counts_differ:/);
-  const observation = (row, phase, predictions) => ({ id: row.taskId, phase, source_state: row.day,
-    observed_outcome: row.status === 'completed' ? 'accept' : 'reject', evidence_ref: `runtime:${row.taskId}`,
-    predictions });
-  const countPrediction = multiplicity => ({ multiplicity, distinct_values: 'accept' });
   const indexInput = { zone: 'functions', name: feature, summary, distillEvidence: { ...distillation,
-    validationTaskId: validationFull.taskId, hypotheses: [
-      { id: 'multiplicity', axis: '行的重复次数影响验收' }, { id: 'distinct_values', axis: '只要不同状态的集合一致即可验收' },
-    ], cases: [observation(discoveryFull, 'discovery', countPrediction('accept')),
-      observation(discoveryLoss, 'discovery', countPrediction('reject')),
-      observation(validationFull, 'validation', countPrediction('accept')),
-      observation(validationLoss, 'validation', countPrediction('reject'))] } };
+    validationTaskId: validationFull.taskId, explorationId: 'initial' } };
   await execute('memory_index', indexInput);
 
   let turn = 0;
@@ -193,6 +214,11 @@ test('recalled guidance changes acceptance and the host objective distinguishes 
   assert.equal(counterexample.status, 'waiting_human');
   assert.equal(counterexample.reason, 'independent_acceptance_false_reject');
   assert.equal(counterexample.independentAcceptance.reason, 'false_reject');
+  const retained = await run('relation-windows-retains', reuse, 'line_set', { ...crlf, distillationUse: distillation });
+  assert.equal(retained.outputSha256, counterexample.outputSha256);
+  assert.equal(retained.inputSha256, counterexample.inputSha256);
+  assert.equal(retained.status, 'completed');
+  assert.equal(retained.independentAcceptance.status, 'pass');
   const challenge = await review({ action: 'challenge', materialVersion: distillation.materialVersion, taskId: counterexample.taskId });
   assert.equal(challenge.note, 'distillation_verifier_disagreement (false_reject)');
   const unattributed = await review({ action: 'challenge', materialVersion: distillation.materialVersion, taskId: blocked.taskId });
@@ -209,20 +235,23 @@ test('recalled guidance changes acceptance and the host objective distinguishes 
   assert.notEqual(revised.materialVersion, distillation.materialVersion);
   assert.ok(!(await recall()).includes(functionPath), 'The revision needs its own verified publication.');
   const rawInput = await run('revision-windows-input', source2, recalledPrimitive, crlf);
-  const normalized = await run('revision-normalized-input', source2, recalledPrimitive, { distillationUse: revised });
+  const revisedUse = { distillationUse: revised };
+  const normalized = await run('revision-normalized-input', source2, recalledPrimitive, revisedUse);
   assert.equal(rawInput.outputSha256, normalized.outputSha256);
   assert.equal(rawInput.reason, 'line_multiset_differs');
   assert.equal(normalized.status, 'completed');
   assert.equal(normalized.independentlyCorrect, true);
-  const endingPrediction = matching_endings => ({ matching_endings, logical_lines: 'accept' });
+  // The original CRLF disagreement stays a challenge diagnostic. The revised plan tests
+  // whether the guidance preserves all rows on normalized inputs that both verifiers can judge.
+  const revisedDiscovery = await run('revision-discovery-complete', source3, recalledPrimitive, revisedUse);
+  const revisedDiscoveryLoss = await run('revision-discovery-deduplicated', source3, recalledPrimitive,
+    { ...revisedUse, dropDuplicates: true });
+  const revisedValidationLoss = await run('revision-validation-deduplicated', source2, recalledPrimitive,
+    { ...revisedUse, dropDuplicates: true });
+  assert.equal(revisedDiscovery.status, 'completed');
+  for (const result of [revisedDiscoveryLoss, revisedValidationLoss]) assert.equal(result.independentAcceptance.status, 'fail');
   await execute('memory_index', { zone: 'functions', name: feature, summary: revisedSummary, distillEvidence: { ...revised,
-    validationTaskId: normalized.taskId, hypotheses: [
-      { id: 'matching_endings', axis: '运行时验收要求输入与输出换行表示一致' },
-      { id: 'logical_lines', axis: '运行时验收忽略换行差异，只核对逻辑行内容' },
-    ], cases: [observation(repaired, 'discovery', endingPrediction('accept')),
-      observation(counterexample, 'discovery', endingPrediction('reject')),
-      observation(rawInput, 'validation', endingPrediction('reject')),
-      observation(normalized, 'validation', endingPrediction('accept'))] } });
+    validationTaskId: normalized.taskId, explorationId: 'revised' } });
   const recalledRevision = await recall();
   const revisedInstruction = recalledRevision.match(/输入快照换行统一为 (LF).*使用 (\w+) 验收/);
   assert.deepEqual(revisedInstruction?.slice(1), ['LF', 'sorted_lines']);
@@ -244,6 +273,13 @@ test('recalled guidance changes acceptance and the host objective distinguishes 
   ]);
   assert.equal(decisions[0].evidence.acceptance.taskId, validationFull.taskId);
   assert.equal(decisions[1].evidence.acceptance.taskId, normalized.taskId);
+  for (const [index, explorationId] of ['initial', 'revised'].entries()) {
+    const { explorationEvidence } = decisions[index].evidence;
+    assert.equal(explorationEvidence.basis, 'host_plan_runtime_verified');
+    assert.equal(explorationEvidence.explorationId, explorationId);
+    assert.deepEqual(explorationEvidence.cases.map(row => row.taskId),
+      distillationExplorations[explorationId].cases.map(row => row.taskId));
+  }
   console.log(JSON.stringify({ source: 'historical run status only, read-only',
     scope: 'controlled calls using the installed Cordis executor and isolated memory, CLIS and valves',
     selection: 'the audit driver applies instructions from index recall', candidate, distillation, revised,

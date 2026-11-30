@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { validateAcceptanceContract } from './contracts.js';
-import { readArtifactEvidence } from './artifact-evidence-reader.js';
+import { readArtifactEvidence, readArtifactProperty } from './artifact-evidence-reader.js';
+import { checkAcceptanceProperty } from './acceptance-predicates.js';
 
 const result = (status, reason) => ({ status, reason, goalProof: 'not_evaluated',
   principleAttribution: 'not_evaluated', governanceEligible: false });
@@ -35,6 +36,16 @@ export function readAcceptancePredicate(input) {
     const relative = path.relative(root, target);
     if (!relative || path.isAbsolute(relative) || relative === '..' || relative.startsWith(`..${path.sep}`)) {
       return result('unknown', 'outside_workspace');
+    }
+    if (contract.schemaVersion === 2) {
+      const { predicate } = contract;
+      const source = predicate.id === 'sorted_line_permutation'
+        ? { path: path.resolve(root, predicate.spec.inputPath), sha256: predicate.spec.inputSha256 } : undefined;
+      const observed = readArtifactProperty({ workspaceRoot: root, outputPath: target, input: source,
+        check: (bytes, sha256, inputBytes) => checkAcceptanceProperty(predicate, bytes, sha256, inputBytes) });
+      if (observed.propertyPassed === true) return result('pass', 'property_satisfied');
+      if (observed.propertyPassed === false) return result('fail', 'property_violated');
+      return result(observed.status === 'error' ? 'error' : 'unknown', 'evidence_unavailable');
     }
     const evidence = readArtifactEvidence({ workspaceRoot: root,
       evidenceRefs: [`file:${target}#sha256:${contract.output.sha256}`] });

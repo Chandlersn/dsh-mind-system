@@ -27,6 +27,12 @@
 
 两套验收都通过且任务已完成时，才可提供发布验收证据。两套验收分歧时报告 `false_accept` 或 `false_reject`。两套验收均失败时进入复核。可信宿主服务 `executionDistillationAttribution.review(identity)` 若能归因，返回原 `identity` 并补充 `status: 'confirmed'`、`claimRef` 和 `evidenceRef`。`identity` 含任务 ID、尝试 ID、候选、素材版本及蒸馏产物摘要。宿主负责验证经验实际使用、适用条件及具体主张的归因证据。 [证据实现](src/distillation-verifier.js) · [蒸馏治理工作流](../dsh-memory-manager/README.md#蒸馏治理试点)
 
+产物内容会随任务变化时，宿主可登记 v2 契约 `{schemaVersion: 2, predicate: {id, version: 1, spec}, output: {path}}`。例如 `structure` 可用 `{rule: {type: 'array', minItems: 2}}` 约束报告结构。v2 `sorted_lines` 检查产物行序。单次有界读取提供证据摘要和属性计算所需的字节。原生 `runtime_run` 的 `acceptance` 提供读时复核。 [属性判据](src/acceptance-predicates.js)
+
+排序并保留每条输入的任务使用 `sorted_line_permutation`。宿主预先登记 `spec: {inputPath, inputSha256, expectAscending?}`，其中路径相对于工作区，摘要绑定原始输入字节，排序默认升序。判据按 UTF-8 逻辑行比较，接受 LF 与 CRLF 换行，保留空行和重复次数。动态结算要求任务输入路径与登记一致，且该次尝试的输入和产物证据可共同回读。路径、摘要或可读性无法核实时视为未知。配方宣称完成而关系验收失败或未知时，任务进入 `waiting_human`。 [双文件证据读取](src/artifact-evidence-reader.js)
+
+新蒸馏版本发布时，宿主还须在任务执行前登记 `distillationExplorations`。每个计划关联已登记的任务、发现或验证阶段及预测。运行时在每项任务的创建事件中固定整份计划和独立验收契约的联合摘要。发布时逐案核对同一版本的已结算尝试、独立判定及文件证据。输入相同的案例须采用同一独立判据，验证组须使用发现组之外的输入字节。实际经验采纳、输入来源及因果归因仍有各自的证据要求。 [蒸馏治理工作流](../dsh-memory-manager/README.md#蒸馏治理试点)
+
 ## 预算、持久化与恢复
 
 数据库使用 `stateDir`，未指定时使用 `DSH_HOME/execution-runtime`，再回退到工作目录的 `.execution-runtime`，文件名为 `runtime.sqlite`。动作、工具调用、逻辑 I/O、判别和分析分别计量。验证器声明的 I/O 在业务派发前预留；超出预算会停止。逻辑读取量和模型调用次数不能换算为系统调用数或 token 消耗。[存储实现](src/store.js)

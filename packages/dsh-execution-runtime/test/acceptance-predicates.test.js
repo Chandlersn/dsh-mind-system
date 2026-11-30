@@ -11,6 +11,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assessDistillationOutput } from '../src/distillation-verifier.js';
@@ -76,6 +78,39 @@ test('v1 contracts keep working unchanged', (t) => {
     predicate: { id: 'file_sha256', version: 1 }, output: { path: 'fixed.txt', sha256: sha(text) } } };
   assert.equal(assessDistillationOutput(task(f.root, 'fixed.txt'), goal,
     { status: 'pass', evidenceRefs: [ref] }).status, 'pass');
+});
+
+test('v2 evaluates the same bounded read that supplied the evidence digest', (t) => {
+  const f = fixture(t);
+  const file = join(f.root, 'report.json');
+  const ref = f.write('report.json', '[1,2]');
+  const goal = { contract: v2({ id: 'structure', version: 1, spec: { rule: { type: 'array', minItems: 2 } } }, 'report.json') };
+  const original = fs.readFileSync;
+  const mock = t.mock.method(fs, 'readFileSync', (name, ...args) => {
+    assert.notEqual(name, file, 'The property should use evidence bytes rather than reopening the output.');
+    return original(name, ...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal(assessDistillationOutput(task(f.root, 'report.json'), goal,
+      { status: 'pass', evidenceRefs: [ref] }).status, 'pass');
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  f.write('report.json', '[3,4]');
+  assert.equal(assessDistillationOutput(task(f.root, 'report.json'), goal,
+    { status: 'pass', evidenceRefs: [ref] }).reason, 'task_artifacts_unverified');
+});
+
+test('v2 file_sha256 uses the measured digest for both matches and mismatches', (t) => {
+  const f = fixture(t);
+  const ref = f.write('report.txt', 'fixed\n');
+  const check = sha256 => assessDistillationOutput(task(f.root, 'report.txt'),
+    { contract: v2({ id: 'file_sha256', version: 1, spec: { sha256 } }, 'report.txt') },
+    { status: 'pass', evidenceRefs: [ref] });
+  assert.equal(check(sha('fixed\n')).status, 'pass');
+  assert.equal(check(sha('other\n')).reason, 'false_accept');
 });
 
 test('a v2 contract refuses an unknown predicate instead of guessing', () => {

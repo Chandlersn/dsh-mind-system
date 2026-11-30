@@ -95,13 +95,18 @@ test('host reviews post-run bytes and leaves unbound responses unchanged', async
     inputs: { inputFile: 'source.json', outputFile: output }, allowedTools: ['runtime_write_json'],
     ...(acceptanceContract ? { acceptanceContract } : {}) });
   const bound = (path) => ({ ...contract, output: { path, sha256: hash } });
+  const property = (path, minItems) => ({ schemaVersion: 2, output: { path },
+    predicate: { id: 'structure', version: 1, spec: { rule: { type: 'array', minItems } } } });
   const fiber = host.ctx.plugin(hostEntry.plugin, { enabled: true, stateDir: host.root, workspaceRoot: host.storage,
     tasks: [native('match', 'match.json', bound('match.json')), native('missing', 'missing.json', bound('absent.json')),
+      native('property-pass', 'property-pass.json', property('property-pass.json', 1)),
+      native('property-fail', 'property-fail.json', property('property-fail.json', 2)),
       native('plain', 'plain.json')] });
   await fiber.await();
   try {
     const agent = await host.agent('review-caller');
-    for (const [ref, status, reason] of [['match', 'pass', 'sha256_match'], ['missing', 'unknown', 'evidence_unavailable']]) {
+    for (const [ref, status, reason] of [['match', 'pass', 'sha256_match'], ['missing', 'unknown', 'evidence_unavailable'],
+      ['property-pass', 'pass', 'property_satisfied'], ['property-fail', 'fail', 'property_violated']]) {
       const result = await host.execute('runtime_run', { agent, arguments: { taskRef: ref } });
       assert.equal(result.isError, false, JSON.stringify(result));
       assert.equal(result.value.status, 'completed');

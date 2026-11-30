@@ -137,11 +137,11 @@
     },
     "memory/README.en.md": {
       "source": "dsh-memory-manager/README.en.md",
-      "sha256": "a59032a10e4e4150af9e255f440b6b4582c11fdb7449929aaa174e32b2e77141"
+      "sha256": "89f542e9fc17126eb0e3959aaa2f8a81e1870dd49a7647c131928d33823de731"
     },
     "memory/README.md": {
       "source": "dsh-memory-manager/README.md",
-      "sha256": "c37fffbffdef42c7c1fb85f5dd1f87da1646e97e35eb5ccfc3c337870fb7cd7b"
+      "sha256": "8ca355882b09c7a68237080bec5cdd62f4a271d6c2601a8f46d8c2929af4dd76"
     },
     "memory/api-test.mjs": {
       "source": "dsh-memory-manager/api-test.mjs",
@@ -177,7 +177,7 @@
     },
     "memory/server.js": {
       "source": "dsh-memory-manager/server.js",
-      "sha256": "43f591f15c53897e27a37dc4e8ea5244de955caff6e66bea16ccadb5fab06ccf"
+      "sha256": "65d05f10aba4a3d38e604e57ec606545dec4dbd65765584d9801d827734869a9"
     },
     "memory/src/activity-health-check.js": {
       "source": "dsh-memory-manager/src/activity-health-check.js",
@@ -849,7 +849,7 @@
     },
     "memory/tests/recall-admission.test.js": {
       "source": "dsh-memory-manager/tests/recall-admission.test.js",
-      "sha256": "8f4aeec47c29bb42cd2700250517d5deaa4c48efab0d505e72322583967a5649"
+      "sha256": "f418a0e9f7ce06ade674ce5990f290363272b362a134fc4d3e22054f6b2a4d32"
     },
     "memory/tests/recall-budget-failure.test.js": {
       "source": "dsh-memory-manager/tests/recall-budget-failure.test.js",
@@ -1437,11 +1437,11 @@
     },
     "runtime/src/acceptance-predicate-reader.js": {
       "source": "dsh-execution-runtime/src/acceptance-predicate-reader.js",
-      "sha256": "32303dc58232fce2784b59b85b20cd71c1f8e3e3b77f7e268b3334369b2617c1"
+      "sha256": "3b050f72c6bcd6a2669c819a6d566cbfadae27da671834dde4b2a140e3137551"
     },
     "runtime/src/acceptance-predicates.js": {
       "source": "dsh-execution-runtime/src/acceptance-predicates.js",
-      "sha256": "11ef1c356160db203ba58e2cf0c951901dac6619f6e6990f84ffe022e175cabf"
+      "sha256": "2f500fa196424a8a54c22082ba83c733e3d8fb994b006c89086814c6c633d632"
     },
     "runtime/src/admission.js": {
       "source": "dsh-execution-runtime/src/admission.js",
@@ -1453,7 +1453,7 @@
     },
     "runtime/src/artifact-evidence-reader.js": {
       "source": "dsh-execution-runtime/src/artifact-evidence-reader.js",
-      "sha256": "68d3a8e679d691f2f8d2545e16faf8010e5360dde0bd4fa1fa66b6e1e96f7182"
+      "sha256": "721a813fd128d2c6785499eedea2c74a74d94f132b569b9c9462f2d352621786"
     },
     "runtime/src/compensation.js": {
       "source": "dsh-execution-runtime/src/compensation.js",
@@ -1465,7 +1465,7 @@
     },
     "runtime/src/contracts.js": {
       "source": "dsh-execution-runtime/src/contracts.js",
-      "sha256": "d9609e0a30e631870c12f736b3736ad604c2e6bb8e01d56903b15b2b545f949f"
+      "sha256": "1948b82662344bcd23ed263c05c01cf9e5557103e5265e072eb5666b0a6e0e27"
     },
     "runtime/src/decision-client.js": {
       "source": "dsh-execution-runtime/src/decision-client.js",
@@ -1475,9 +1475,13 @@
       "source": "dsh-execution-runtime/src/diagnosis.js",
       "sha256": "0eaed6930a108f5cabfab5cc059da17b5c880eb0ec5de03eb342ee2027675d5b"
     },
+    "runtime/src/distillation-exploration.js": {
+      "source": "dsh-execution-runtime/src/distillation-exploration.js",
+      "sha256": "bebd2201e67ed95b4821908e456ee0ae0fdd7c53386729d0af62414dbe5bde49"
+    },
     "runtime/src/distillation-verifier.js": {
       "source": "dsh-execution-runtime/src/distillation-verifier.js",
-      "sha256": "352c28f6bff8f35bd84faf37742976ef31ce4c0bb55433fed49fc852c2a95aab"
+      "sha256": "9a1b2c941c6c89667e2c548918008ee96031e3a861d13a001f9e7ff48a325ee6"
     },
     "runtime/src/dynamic-tools.js": {
       "source": "dsh-execution-runtime/src/dynamic-tools.js",
@@ -1505,7 +1509,7 @@
     },
     "runtime/src/host-plugin.js": {
       "source": "dsh-execution-runtime/src/host-plugin.js",
-      "sha256": "c7fccb5d4dc52ebe95ed90350f6f6fe415b0e6cf884daf3a5609fe619b4a62b2"
+      "sha256": "38ea7a078ae78978686a9e99d296ce3353641f9869936b99f75a044d49a40a46"
     },
     "runtime/src/intervention.js": {
       "source": "dsh-execution-runtime/src/intervention.js",
@@ -1525,7 +1529,7 @@
     },
     "runtime/src/meta-evaluation.js": {
       "source": "dsh-execution-runtime/src/meta-evaluation.js",
-      "sha256": "7ee1580ae4a97b8bf6efbcf90b66ae66d347d062c173ea0c2f719a7e458f70dc"
+      "sha256": "9ef60645f3261416e16aa7f7cae9c30ab9d0d46a0ae4e0112b2afd7d51544399"
     },
     "runtime/src/outbox-dispatcher.js": {
       "source": "dsh-execution-runtime/src/outbox-dispatcher.js",
@@ -1605,19 +1609,19 @@
     },
     "runtime/test/acceptance-contract-validation.test.js": {
       "source": "dsh-execution-runtime/test/acceptance-contract-validation.test.js",
-      "sha256": "9fe13507018b1811ed5bbd4fd16bdbb4c26225e21b5c4ca938a5feb9ae55752e"
+      "sha256": "48d11cee494e1b26f069e2eaf761bf0fcc965855451c17cb77349921c7f3dbe3"
     },
     "runtime/test/acceptance-host-guard.test.js": {
       "source": "dsh-execution-runtime/test/acceptance-host-guard.test.js",
-      "sha256": "41d09c8048c5d6d8c4d0e4950b774ff6441005fd292ccb733ab28f72915c84c9"
+      "sha256": "beda5e1e55b7ceb9b107ed8c372f68762d923b0c9e4e5f8ad5ad46504d73852a"
     },
     "runtime/test/acceptance-predicate-reader.test.js": {
       "source": "dsh-execution-runtime/test/acceptance-predicate-reader.test.js",
-      "sha256": "f394924fe0019f9d5655d6c8366781596b4a5abdb487b4ad42a7f7509c29603c"
+      "sha256": "35073567b38be5a0fb8ae904d0d344d0352117a1bdad2568c6c7bba9a2f96710"
     },
     "runtime/test/acceptance-predicates.test.js": {
       "source": "dsh-execution-runtime/test/acceptance-predicates.test.js",
-      "sha256": "7c6aef798b33a039ff615659fdc5b9304d6210fb9f943cd4286d2407037dfe11"
+      "sha256": "5db74edfc83424cb28f35b69dc306a2ceb766b2adff55794f6dc7aacc5c64348"
     },
     "runtime/test/admission.test.js": {
       "source": "dsh-execution-runtime/test/admission.test.js",
@@ -1637,7 +1641,7 @@
     },
     "runtime/test/artifact-evidence-reader.test.js": {
       "source": "dsh-execution-runtime/test/artifact-evidence-reader.test.js",
-      "sha256": "5a015287f6d323763a3d8d2e9ae97664c7c621511899593e6ca3acb3e6efd532"
+      "sha256": "96c1b576fd4769c41adb0e98571bb456608a849480ee834ef0b207f100c4cb1d"
     },
     "runtime/test/compensation.test.js": {
       "source": "dsh-execution-runtime/test/compensation.test.js",
@@ -1666,6 +1670,10 @@
     "runtime/test/diagnosis.test.js": {
       "source": "dsh-execution-runtime/test/diagnosis.test.js",
       "sha256": "998258f34f399e97ea1dcceeafdbead2076eb523c82c42f880ac9a43d750131f"
+    },
+    "runtime/test/distillation-exploration.test.js": {
+      "source": "dsh-execution-runtime/test/distillation-exploration.test.js",
+      "sha256": "2c23f71e4a658baaa58a032fe92106753d51a93b21e1f53f11d1e0b905f74651"
     },
     "runtime/test/dr18-harness.test.js": {
       "source": "dsh-execution-runtime/test/dr18-harness.test.js",
@@ -1935,6 +1943,10 @@
       "source": "dsh-execution-runtime/test/scheduler.test.js",
       "sha256": "2ec1317be55311b92447478df802926886f6921a4b73f89960f35716ccae92f9"
     },
+    "runtime/test/sorted-line-permutation.test.js": {
+      "source": "dsh-execution-runtime/test/sorted-line-permutation.test.js",
+      "sha256": "af679d01baacd142eb5cdc742b47f5823e9a0a1a9a8decbd7055ecfb6f5d737d"
+    },
     "runtime/test/status-snapshot.test.js": {
       "source": "dsh-execution-runtime/test/status-snapshot.test.js",
       "sha256": "c21451977c33c876ff125e203de48417a533576d91086f52d31280bc24c676d6"
@@ -1989,7 +2001,7 @@
     },
     "valves/README.md": {
       "source": "dsh-valves/README.md",
-      "sha256": "54d672b1777f76cee4e52999c40ad552d81d114bc56d72ee8912909cebed05bb"
+      "sha256": "4d46089f4e75c22c57f80e022f1095ded83c9d6955402fbc272f1ad74903b77d"
     },
     "valves/index.js": {
       "source": "dsh-valves/index.js",
@@ -2029,7 +2041,7 @@
     },
     "valves/src/distillation-gate.js": {
       "source": "dsh-valves/src/distillation-gate.js",
-      "sha256": "d5d2d9d7e1fbd4c8bb63cd2200d15d96d6e9750d21daa73e454c60e1e33af433"
+      "sha256": "6c1a572e4afd8b2b6b5446967642c35d8b145b7af79690c95279314a7f2f178d"
     },
     "valves/src/governance.js": {
       "source": "dsh-valves/src/governance.js",

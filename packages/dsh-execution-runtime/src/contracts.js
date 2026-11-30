@@ -100,55 +100,53 @@ export function validateTaskProvenance(input) {
   return result;
 }
 
-/**
- * Validate a host-owned acceptance contract.
- *
- * v1 admits only `file_sha256`: it can police a task whose output is byte-identical
- * on every run, and nothing else. v2 adds property predicates (`line_set`,
- * `structure`, `json_fields`, `sorted_lines`) so a task whose artifact legitimately
- * differs each run can still be governed. v1 stays accepted because existing
- * bindings were written under it; new registrations should use v2.
- */
-export function validateAcceptanceContract(input) {
-  const invalid = () => { throw new RuntimeContractError('invalid_acceptance_contract', 'Invalid acceptance contract.'); };
-  const exact = (object, keys) => {
-    if (!object || typeof object !== 'object' || Array.isArray(object)
-      || ![Object.prototype, null].includes(Object.getPrototypeOf(object))) invalid();
-    const actual = Reflect.ownKeys(object);
-    if (actual.length !== keys.length || actual.some((key) => typeof key !== 'string' || !keys.includes(key))) invalid();
-    const result = {};
-    for (const key of keys) {
-      const descriptor = Object.getOwnPropertyDescriptor(object, key);
-      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) invalid();
-      result[key] = descriptor.value;
-    }
-    return result;
-  };
-  const safePath = (value) => typeof value === 'string' && value.length <= 512
-    && /^[a-zA-Z0-9_./-]+$/.test(value)
-    && !value.split('/').some((part) => !part || part === '.' || part === '..'
-      || part.endsWith('.') || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
+const invalidAcceptanceContract = () => { throw new RuntimeContractError('invalid_acceptance_contract', 'Invalid acceptance contract.'); };
+const safeAcceptancePath = value => typeof value === 'string' && value.length <= 512
+  && /^[a-zA-Z0-9_./-]+$/.test(value)
+  && !value.split('/').some(part => !part || part === '.' || part === '..'
+    || part.endsWith('.') || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
 
-  const contract = exact(input, ['schemaVersion', 'predicate', 'output']);
+function exactAcceptanceRecord(object, keys) {
+  if (!object || typeof object !== 'object' || Array.isArray(object)
+    || ![Object.prototype, null].includes(Object.getPrototypeOf(object))) invalidAcceptanceContract();
+  const actual = Reflect.ownKeys(object);
+  if (actual.length !== keys.length || actual.some(key => typeof key !== 'string' || !keys.includes(key))) invalidAcceptanceContract();
+  const result = {};
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(object, key);
+    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) invalidAcceptanceContract();
+    result[key] = descriptor.value;
+  }
+  return result;
+}
+
+/** v1 pins output bytes. v2 also supports properties of an output or its relation to a pinned input. */
+export function validateAcceptanceContract(input) {
+  const contract = exactAcceptanceRecord(input, ['schemaVersion', 'predicate', 'output']);
   if (contract.schemaVersion === 1) {
-    const predicate = exact(contract.predicate, ['id', 'version']);
-    const output = exact(contract.output, ['path', 'sha256']);
-    if (predicate.id !== 'file_sha256' || predicate.version !== 1 || !safePath(output.path)
-      || typeof output.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(output.sha256)) invalid();
+    const predicate = exactAcceptanceRecord(contract.predicate, ['id', 'version']);
+    const output = exactAcceptanceRecord(contract.output, ['path', 'sha256']);
+    if (predicate.id !== 'file_sha256' || predicate.version !== 1 || !safeAcceptancePath(output.path)
+      || typeof output.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(output.sha256)) invalidAcceptanceContract();
     return { schemaVersion: 1, predicate: { id: 'file_sha256', version: 1 },
       output: { path: output.path, sha256: output.sha256 } };
   }
   if (contract.schemaVersion === 2) {
-    const predicate = exact(contract.predicate, ['id', 'version', 'spec']);
+    const predicate = exactAcceptanceRecord(contract.predicate, ['id', 'version', 'spec']);
     if (!ACCEPTANCE_PREDICATE_IDS.includes(predicate.id)
-      || predicate.version !== ACCEPTANCE_PREDICATES[predicate.id].version) invalid();
-    const output = exact(contract.output, ['path']);
-    if (!safePath(output.path)) invalid();
-    const spec = exact(predicate.spec, Object.keys(validatePredicateSpec(predicate.id, predicate.spec) ?? {}));
+      || predicate.version !== ACCEPTANCE_PREDICATES[predicate.id].version) invalidAcceptanceContract();
+    const output = exactAcceptanceRecord(contract.output, ['path']);
+    if (!safeAcceptancePath(output.path)) invalidAcceptanceContract();
+    const spec = exactAcceptanceRecord(predicate.spec, Object.keys(validatePredicateSpec(predicate.id, predicate.spec)));
+    if (predicate.id === 'sorted_line_permutation') {
+      const samePath = process.platform === 'win32' ? spec.inputPath.toLowerCase() === output.path.toLowerCase()
+        : spec.inputPath === output.path;
+      if (samePath) invalidAcceptanceContract();
+    }
     return { schemaVersion: 2, predicate: { id: predicate.id, version: predicate.version, spec },
       output: { path: output.path } };
   }
-  return invalid();
+  return invalidAcceptanceContract();
 }
 
 /**
@@ -180,6 +178,16 @@ export function validatePredicateSpec(id, spec) {
     const keys = Reflect.ownKeys(spec);
     if (keys.length > 1 || (keys.includes('expectAscending') && typeof spec.expectAscending !== 'boolean')) invalid();
     return keys.includes('expectAscending') ? { expectAscending: spec.expectAscending } : {};
+  }
+  if (id === 'sorted_line_permutation') {
+    if (!plain(spec)) invalid();
+    const fields = ['inputPath', 'inputSha256'];
+    if (Object.hasOwn(spec, 'expectAscending')) fields.push('expectAscending');
+    const value = exactAcceptanceRecord(spec, fields);
+    if (!safeAcceptancePath(value.inputPath) || typeof value.inputSha256 !== 'string'
+      || !/^[a-f0-9]{64}$/.test(value.inputSha256)
+      || (fields.length === 3 && typeof value.expectAscending !== 'boolean')) invalid();
+    return value;
   }
   if (id === 'structure') {
     if (!plain(spec) || Reflect.ownKeys(spec).length !== 1 || !plain(spec.rule)) invalid();

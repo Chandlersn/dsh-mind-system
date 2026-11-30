@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const sha = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const validExplorationId = value => typeof value === 'string' && value.length > 0 && value.length <= 64
+  && value === value.trim() && value.isWellFormed() && !value.includes('\0');
 
 export function createDistillationGate(storageDir, options) {
   const filename = join(storageDir, 'distillation-governance.sqlite');
@@ -104,9 +106,25 @@ export function createDistillationGate(storageDir, options) {
         if (acceptance?.status !== 'verified' || acceptance.selected !== 'pass' || acceptance.independent !== 'pass') {
           return { status: 'pending', reason: acceptance?.reason ?? 'acceptance_unverified' };
         }
-        const report = await options.getDistillationReview?.()?.review?.(evidence);
+        if (Object.hasOwn(evidence, 'hypotheses') || Object.hasOwn(evidence, 'cases')) {
+          return { status: 'pending', reason: 'exploration_caller_cases_unsupported' };
+        }
+        const { explorationId } = evidence;
+        if (!validExplorationId(explorationId)) return { status: 'pending', reason: 'exploration_id_required' };
+        const exploration = await runtime?.verifyExploration?.({ binding, explorationId, acceptance });
+        if (exploration?.status !== 'verified') {
+          return { status: 'pending', reason: exploration?.reason ?? 'exploration_unverified' };
+        }
+        if (exploration.explorationId !== explorationId || !sha(exploration.planSha256)
+          || !Array.isArray(exploration.hypotheses) || !Array.isArray(exploration.cases)
+          || !Array.isArray(exploration.evidence)) return { status: 'pending', reason: 'exploration_unverified' };
+        const report = await options.getDistillationReview?.()?.review?.({
+          hypotheses: exploration.hypotheses, cases: exploration.cases,
+        });
         if (report?.status !== 'candidate_supported') return { status: 'pending', reason: report?.reason };
-        const updated = record(key, binding, 'approved', { acceptance, exploration: report }, (db, evidence) =>
+        const explorationEvidence = { basis: 'host_plan_runtime_verified', explorationId,
+          planSha256: exploration.planSha256, cases: exploration.evidence };
+        const updated = record(key, binding, 'approved', { acceptance, exploration: report, explorationEvidence }, (db, evidence) =>
           db.prepare(`INSERT INTO distillation VALUES (?,?,?,?,?, 'approved', ?)
           ON CONFLICT(root,candidate,material_version) DO UPDATE SET
           artifact_sha=excluded.artifact_sha,binding_sha=excluded.binding_sha,evidence_json=excluded.evidence_json

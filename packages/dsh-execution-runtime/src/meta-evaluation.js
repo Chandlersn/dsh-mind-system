@@ -83,8 +83,11 @@ function localObservation({ run, attempt, trigger, store }) {
     && resolve(run.task.workspaceRoot, binding.contract.output.path) === resolve(run.task.workspaceRoot, run.task.inputs.outputFile)) {
     const predicate = readAcceptancePredicate({ workspaceRoot: run.task.workspaceRoot, contract: binding.contract });
     if (['fail', 'pass'].includes(predicate.status)) return {
-      taskId: run.task.taskId, attemptId: attempt.attemptId, source: 'host_acceptance_predicate', version: '1',
-      evidenceRef: `sha256:${binding.contract.output.sha256}`, frame: 'independent', supportsInterpretation: predicate.status === 'fail',
+      taskId: run.task.taskId, attemptId: attempt.attemptId, source: 'host_acceptance_predicate',
+      version: String(binding.contract.schemaVersion),
+      evidenceRef: binding.contract.schemaVersion === 1 ? `sha256:${binding.contract.output.sha256}`
+        : `acceptance-contract:sha256:${createHash('sha256').update(JSON.stringify(binding.contract)).digest('hex')}`,
+      frame: 'independent', supportsInterpretation: predicate.status === 'fail',
     };
   }
   // The scheduler calls the registered verifier only after successful execution. Its synthetic fail

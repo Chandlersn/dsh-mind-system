@@ -45,6 +45,7 @@ import { registerJevSettings, resolveJevKey } from './jev-settings.js';
 import { makeHostLlmAnalyzer } from './host-llm-analyzer.js';
 import { AnalysisCoordinator, analyzeWithReassessment, summarizeAnalysis } from './exceptions.js';
 import { createDistillationVerifier, registerDistillationGoals } from './distillation-verifier.js';
+import { registerDistillationExplorations } from './distillation-exploration.js';
 import { jsonNormalizeRecipe } from '../recipes/json-normalize.js';
 import { jsonNormalizeRepairPolicy } from '../recipes/json-repair.js';
 import { csvNormalizeRecipe } from '../recipes/csv-normalize.js';
@@ -650,7 +651,9 @@ export async function apply(ctx, config = {}) {
     }
 
     const distillationGoals = registerDistillationGoals(config?.distillationGoals);
+    const explorations = registerDistillationExplorations(config?.distillationExplorations, distillationGoals);
     const distillationVerifier = createDistillationVerifier(store, {
+      explorations,
       reviewAttribution: evidence => optional(ctx, 'executionDistillationAttribution')?.review?.(evidence),
     });
     const dynamicTools = [

@@ -85,10 +85,55 @@ export const ACCEPTANCE_PREDICATES = Object.freeze({
       return true;
     },
   },
+  sorted_line_permutation: {
+    version: 1,
+    describe: 'output lines are sorted and preserve every occurrence of each input line',
+    check: checkSortedLinePermutation,
+  },
 });
 
 export const ACCEPTANCE_PREDICATE_IDS = Object.freeze(Object.keys(ACCEPTANCE_PREDICATES));
 
+/** Evaluate a validated predicate with the bytes and digest from one evidence read. */
+export function checkAcceptanceProperty(predicate, bytes, sha256, inputBytes) {
+  return ACCEPTANCE_PREDICATES[predicate.id].check({ bytes, inputBytes, spec: predicate.spec, digest: () => sha256 });
+}
+
 function decode(bytes) {
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+}
+
+function* logicalLines(text) {
+  let start = 0;
+  while (start < text.length) {
+    const newline = text.indexOf('\n', start);
+    if (newline === -1) {
+      yield text.slice(start);
+      return;
+    }
+    const end = newline > start && text[newline - 1] === '\r' ? newline - 1 : newline;
+    yield text.slice(start, end);
+    start = newline + 1;
+  }
+}
+
+function checkSortedLinePermutation({ bytes, inputBytes, spec }) {
+  if (!(bytes instanceof Uint8Array) || !(inputBytes instanceof Uint8Array)) {
+    throw new TypeError('Verified input and output bytes are required.');
+  }
+  // Only line delimiters are normalized. A BOM and a standalone carriage return are line content.
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  const counts = new Map();
+  for (const line of logicalLines(decoder.decode(inputBytes))) counts.set(line, (counts.get(line) ?? 0) + 1);
+
+  let previous;
+  for (const line of logicalLines(decoder.decode(bytes))) {
+    if (previous !== undefined && (spec.expectAscending === false ? previous < line : previous > line)) return false;
+    const count = counts.get(line);
+    if (count === undefined) return false;
+    if (count === 1) counts.delete(line);
+    else counts.set(line, count - 1);
+    previous = line;
+  }
+  return counts.size === 0;
 }

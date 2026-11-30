@@ -76,14 +76,14 @@ async function fixture(t) {
   return { root, preStep, payload, blocked, reached, services, getCalls: () => calls };
 }
 
-async function waitForUsage(root) {
+async function waitForUsage(root, expectedCount = 1) {
   // The production logger is fire-and-forget; do not remove its sandbox until
   // its asynchronous write has actually completed.
   // The ledger may be the legacy single file OR a monthly shard (2026-11-16),
   // so poll BOTH through the shared helper instead of one hardcoded path.
   for (let i = 0; i < 1000; i++) {
     const text = await readUsageLedgerText(root);
-    if (text.includes('functions/召回测试功能.md')) return;
+    if (text.split('\n').filter(line => line.includes('functions/召回测试功能.md')).length >= expectedCount) return;
     await new Promise((resolve) => setImmediate(resolve));
   }
   throw new Error('admitted recall usage did not complete in the isolated fixture');
@@ -130,6 +130,7 @@ test('a rejected step does not consume the recall and a later turn can be served
   await waitForUsage(f.root);
   const nextTurn = await f.preStep({ ...f.payload, turn: 2 }, async () => ({ kind: 'enter', messages: [] }));
   assert.equal(nextTurn.messages.length, 1, 'identical text in a later turn is a new request');
+  await waitForUsage(f.root, 2);
 });
 
 test('repair uses only corrections from the last seven days', async (t) => {
