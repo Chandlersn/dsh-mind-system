@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path';
+import { ACCEPTANCE_PREDICATES, ACCEPTANCE_PREDICATE_IDS } from './acceptance-predicates.js';
 
 export { phase1Objects, phase1MetaRoute, phase1DecisionSchemas, phase1ExceptionSchema } from './phase1-contract.js';
 export { axiomCandidateDigest, issueAxiomTicket, verifyAxiomTicket, createAxiomTicketLedger, rejectEmbeddedAxiomTicket, admitAxiomWrite } from './f11-ticket.js';
@@ -99,7 +100,15 @@ export function validateTaskProvenance(input) {
   return result;
 }
 
-/** Validate the narrow data shape reserved for a future host-owned acceptance binding. */
+/**
+ * Validate a host-owned acceptance contract.
+ *
+ * v1 admits only `file_sha256`: it can police a task whose output is byte-identical
+ * on every run, and nothing else. v2 adds property predicates (`line_set`,
+ * `structure`, `json_fields`, `sorted_lines`) so a task whose artifact legitimately
+ * differs each run can still be governed. v1 stays accepted because existing
+ * bindings were written under it; new registrations should use v2.
+ */
 export function validateAcceptanceContract(input) {
   const invalid = () => { throw new RuntimeContractError('invalid_acceptance_contract', 'Invalid acceptance contract.'); };
   const exact = (object, keys) => {
@@ -115,17 +124,82 @@ export function validateAcceptanceContract(input) {
     }
     return result;
   };
+  const safePath = (value) => typeof value === 'string' && value.length <= 512
+    && /^[a-zA-Z0-9_./-]+$/.test(value)
+    && !value.split('/').some((part) => !part || part === '.' || part === '..'
+      || part.endsWith('.') || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
+
   const contract = exact(input, ['schemaVersion', 'predicate', 'output']);
-  const predicate = exact(contract.predicate, ['id', 'version']);
-  const output = exact(contract.output, ['path', 'sha256']);
-  if (contract.schemaVersion !== 1 || predicate.id !== 'file_sha256' || predicate.version !== 1
-    || typeof output.path !== 'string' || output.path.length > 512
-    || !/^[a-zA-Z0-9_./-]+$/.test(output.path)
-    || output.path.split('/').some((part) => !part || part === '.' || part === '..'
-      || part.endsWith('.') || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))
-    || typeof output.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(output.sha256)) invalid();
-  return { schemaVersion: 1, predicate: { id: 'file_sha256', version: 1 },
-    output: { path: output.path, sha256: output.sha256 } };
+  if (contract.schemaVersion === 1) {
+    const predicate = exact(contract.predicate, ['id', 'version']);
+    const output = exact(contract.output, ['path', 'sha256']);
+    if (predicate.id !== 'file_sha256' || predicate.version !== 1 || !safePath(output.path)
+      || typeof output.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(output.sha256)) invalid();
+    return { schemaVersion: 1, predicate: { id: 'file_sha256', version: 1 },
+      output: { path: output.path, sha256: output.sha256 } };
+  }
+  if (contract.schemaVersion === 2) {
+    const predicate = exact(contract.predicate, ['id', 'version', 'spec']);
+    if (!ACCEPTANCE_PREDICATE_IDS.includes(predicate.id)
+      || predicate.version !== ACCEPTANCE_PREDICATES[predicate.id].version) invalid();
+    const output = exact(contract.output, ['path']);
+    if (!safePath(output.path)) invalid();
+    const spec = exact(predicate.spec, Object.keys(validatePredicateSpec(predicate.id, predicate.spec) ?? {}));
+    return { schemaVersion: 2, predicate: { id: predicate.id, version: predicate.version, spec },
+      output: { path: output.path } };
+  }
+  return invalid();
+}
+
+/**
+ * Normalise one predicate's own parameters. Each predicate owns a closed shape, so
+ * a caller cannot smuggle in a field another predicate would interpret differently.
+ */
+export function validatePredicateSpec(id, spec) {
+  const invalid = () => { throw new RuntimeContractError('invalid_acceptance_contract', 'Invalid acceptance predicate spec.'); };
+  const plain = (value) => value && typeof value === 'object' && !Array.isArray(value)
+    && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+  const strings = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string');
+  if (id === 'file_sha256') {
+    if (!plain(spec) || Reflect.ownKeys(spec).length !== 1 || typeof spec.sha256 !== 'string'
+      || !/^[a-f0-9]{64}$/.test(spec.sha256)) invalid();
+    return { sha256: spec.sha256 };
+  }
+  if (id === 'line_set') {
+    if (!plain(spec) || Reflect.ownKeys(spec).length !== 1 || !strings(spec.expectedLines)
+      || spec.expectedLines.length === 0) invalid();
+    return { expectedLines: [...spec.expectedLines] };
+  }
+  if (id === 'json_fields') {
+    if (!plain(spec) || Reflect.ownKeys(spec).length !== 1 || !plain(spec.expected)
+      || Reflect.ownKeys(spec.expected).length === 0) invalid();
+    return { expected: spec.expected };
+  }
+  if (id === 'sorted_lines') {
+    if (!plain(spec)) invalid();
+    const keys = Reflect.ownKeys(spec);
+    if (keys.length > 1 || (keys.includes('expectAscending') && typeof spec.expectAscending !== 'boolean')) invalid();
+    return keys.includes('expectAscending') ? { expectAscending: spec.expectAscending } : {};
+  }
+  if (id === 'structure') {
+    if (!plain(spec) || Reflect.ownKeys(spec).length !== 1 || !plain(spec.rule)) invalid();
+    const rule = spec.rule;
+    const type = rule.type;
+    if (!['array', 'object', 'string'].includes(type)) invalid();
+    const allowed = {
+      array: ['type', 'minItems', 'maxItems', 'uniqueBy', 'nonEmptyStrings'],
+      object: ['type', 'requiredKeys'],
+      string: ['type'],
+    }[type];
+    if (Reflect.ownKeys(rule).some((key) => !allowed.includes(key))) invalid();
+    if (rule.minItems !== undefined && !(Number.isInteger(rule.minItems) && rule.minItems >= 0)) invalid();
+    if (rule.maxItems !== undefined && !(Number.isInteger(rule.maxItems) && rule.maxItems >= 0)) invalid();
+    if (rule.uniqueBy !== undefined && typeof rule.uniqueBy !== 'string') invalid();
+    if (rule.nonEmptyStrings !== undefined && !strings(rule.nonEmptyStrings)) invalid();
+    if (rule.requiredKeys !== undefined && !strings(rule.requiredKeys)) invalid();
+    return { rule };
+  }
+  return invalid();
 }
 
 export function validateTask(input) {

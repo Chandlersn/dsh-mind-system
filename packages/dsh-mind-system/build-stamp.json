@@ -1439,6 +1439,10 @@
       "source": "dsh-execution-runtime/src/acceptance-predicate-reader.js",
       "sha256": "32303dc58232fce2784b59b85b20cd71c1f8e3e3b77f7e268b3334369b2617c1"
     },
+    "runtime/src/acceptance-predicates.js": {
+      "source": "dsh-execution-runtime/src/acceptance-predicates.js",
+      "sha256": "11ef1c356160db203ba58e2cf0c951901dac6619f6e6990f84ffe022e175cabf"
+    },
     "runtime/src/admission.js": {
       "source": "dsh-execution-runtime/src/admission.js",
       "sha256": "72951e4d013ec44b76c3cbf3c6dca344aa886e43b594c8d78997cf585a4369bc"
@@ -1461,7 +1465,7 @@
     },
     "runtime/src/contracts.js": {
       "source": "dsh-execution-runtime/src/contracts.js",
-      "sha256": "881175fb597dec48671a9454919ca92a6deba6e505cfc91fea77582688987126"
+      "sha256": "d9609e0a30e631870c12f736b3736ad604c2e6bb8e01d56903b15b2b545f949f"
     },
     "runtime/src/decision-client.js": {
       "source": "dsh-execution-runtime/src/decision-client.js",
@@ -1473,7 +1477,7 @@
     },
     "runtime/src/distillation-verifier.js": {
       "source": "dsh-execution-runtime/src/distillation-verifier.js",
-      "sha256": "916f7b4b9ff0372c25343361d435f38af8eb042a7e205b6adc51459412000222"
+      "sha256": "352c28f6bff8f35bd84faf37742976ef31ce4c0bb55433fed49fc852c2a95aab"
     },
     "runtime/src/dynamic-tools.js": {
       "source": "dsh-execution-runtime/src/dynamic-tools.js",
@@ -1610,6 +1614,10 @@
     "runtime/test/acceptance-predicate-reader.test.js": {
       "source": "dsh-execution-runtime/test/acceptance-predicate-reader.test.js",
       "sha256": "f394924fe0019f9d5655d6c8366781596b4a5abdb487b4ad42a7f7509c29603c"
+    },
+    "runtime/test/acceptance-predicates.test.js": {
+      "source": "dsh-execution-runtime/test/acceptance-predicates.test.js",
+      "sha256": "7c6aef798b33a039ff615659fdc5b9304d6210fb9f943cd4286d2407037dfe11"
     },
     "runtime/test/admission.test.js": {
       "source": "dsh-execution-runtime/test/admission.test.js",

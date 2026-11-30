@@ -1,4 +1,6 @@
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
+import { ACCEPTANCE_PREDICATES } from './acceptance-predicates.js';
 import { readArtifactEvidence } from './artifact-evidence-reader.js';
 import { validateAcceptanceContract } from './contracts.js';
 
@@ -36,7 +38,8 @@ export function registerDistillationGoals(config = {}) {
 /** Compare the host's expected output with the artifact from this exact verification. */
 export function assessDistillationOutput(task, goal, verification) {
   try {
-    const { output } = validateAcceptanceContract(goal.contract);
+    const contract = validateAcceptanceContract(goal.contract);
+    const { output } = contract;
     const { workspaceRoot } = task;
     const expectedPath = path.resolve(workspaceRoot, output.path);
     if (typeof task.inputs.outputFile !== 'string'
@@ -51,7 +54,19 @@ export function assessDistillationOutput(task, goal, verification) {
       return path.relative(expectedPath, path.resolve(evidencePath)) === '' ? [result.refs[index]] : [];
     });
     if (outputRefs.length !== 1) return outcome('unknown', 'independent_goal_output_unobserved');
-    const independent = outputRefs[0].actualSha256 === output.sha256 ? 'pass' : 'fail';
+    // A v1 contract pins the bytes; a v2 contract pins a PROPERTY of them, so a task
+    // whose artifact legitimately differs each run can still be judged independently.
+    const predicate = ACCEPTANCE_PREDICATES[contract.predicate.id];
+    let passed;
+    if (contract.schemaVersion === 1) {
+      passed = outputRefs[0].actualSha256 === output.sha256;
+    } else {
+      const bytes = readOutputBytes(expectedPath);
+      if (bytes === null) return outcome('unknown', 'independent_goal_output_unreadable');
+      try { passed = predicate.check({ bytes, spec: contract.predicate.spec }); }
+      catch { return outcome('unknown', 'independent_predicate_unavailable'); }
+    }
+    const independent = passed ? 'pass' : 'fail';
     if (independent !== selected) {
       return { ...outcome('verifier_disagreement', selected === 'pass' ? 'false_accept' : 'false_reject'), selected, independent };
     }
@@ -59,6 +74,18 @@ export function assessDistillationOutput(task, goal, verification) {
   } catch {
     return outcome('unknown', 'task_evidence_unavailable');
   }
+}
+
+/**
+ * Read the artifact for a property check. The bytes were already hashed by the
+ * evidence reader, so this only re-reads what was just verified to exist; a bounded
+ * cap keeps a runaway file from exhausting memory during settlement.
+ */
+function readOutputBytes(file) {
+  try {
+    const buffer = readFileSync(file);
+    return buffer.length > 8 * 1024 * 1024 ? null : buffer;
+  } catch { return null; }
 }
 
 function assess(store, taskId, binding, fromSettlement = false) {
