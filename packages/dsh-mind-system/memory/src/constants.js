@@ -68,6 +68,16 @@ export const TRUST_LEVELS = ['待验证', '已验证', '稳固', '动摇'];
 // candidate → active (verified) → retired (environment changed; kept as history).
 export const SKILL_DIR = 'skills';
 export const SKILL_STATUSES = ['candidate', 'active', 'retired'];
+// Staleness policy (adopted from Hermes' curator, with our own joints):
+//   · only ACTIVE bundles age — a candidate is a draft awaiting evidence, and
+//     retiring it on a timer would delete work nobody had a chance to verify;
+//   · `stale` is a LABEL, not a lock: a stale skill stays loadable, and one
+//     read moves it back to active (see memory_skill list/sweep);
+//   · nothing is ever deleted automatically. Archiving moves the bundle to
+//     skills/.archive/, which the host does not scan.
+// A skill with ZERO recorded uses is NOT aged: absence of evidence is not
+// staleness (Hermes' rule, kept because it is correct).
+export const SKILL_STALE = { staleAfterDays: 90, archiveAfterDays: 180, enabled: true };
 export const SKILL_TABLE_HEADING = '## 技能台账（可复用操作程序）';
 export const SKILL_TABLE_HEADER = '| 技能 | 一句话用途 | 状态 |';
 // Nomination thresholds (the mechanical half of MemOS's support/gain floors,

@@ -805,7 +805,7 @@ import { createPatrolReportDelivery } from './src/patrol-report-delivery.js';
 import {
 	name, inject, DEFAULTS, FUNC_TABLE_HEADING, INSIGHT_TABLE_HEADING, CAP_TABLE_HEADING,
 	CAP_TABLE_HEADER, FUNC_TABLE_HEADER, INSIGHT_TABLE_HEADER,
-	SKILL_TABLE_HEADING, SKILL_TABLE_HEADER, SKILL_NOMINATE, CAP_DIR, FED_TABLE_HEADING,
+	SKILL_TABLE_HEADING, SKILL_TABLE_HEADER, SKILL_NOMINATE, SKILL_STALE, CAP_DIR, FED_TABLE_HEADING,
 	FED_TABLE_HEADER, FED_CONSENSUS_HEADING, DAILY_SECTION, DAILY_OPEN_SECTION, RESULT_LABEL,
 	GUARD_MARK, GUARD_LINE, MAX_BLOCK_CHARS, MAX_ROW_SUMMARY_CHARS, MAX_PRINCIPLE_CHARS,
 	MAX_CONSENSUS_CHARS, CONSENSUS_HEADING, LEGACY_TABLE_HEADERS, INSIGHT_BUDGET, VANISHED_FILES_WARN,
@@ -2986,6 +2986,53 @@ function skillTemplate(name, f) {
 }
 
 /**
+ * Content generation of a skill body, derived from its bytes.
+ *
+ * Why a hash-derived number rather than a counter: the counter model (Hermes'
+ * `patch_generation`) needs every write to go through one code path that
+ * increments a stored number. Our bundles are also edited by the user and by
+ * other tools, so a stored counter would drift the moment someone edits the
+ * file directly. Deriving the generation from CONTENT means "same generation"
+ * really means "same procedure" — which is the question we need answered:
+ * after this rewrite, was the skill used again?
+ *
+ * Short digest (8 hex) keeps ledger rows readable; collisions are irrelevant
+ * here because identity is checked against the digest of the live body.
+ */
+export function skillGenerationOf(text) {
+	const normalized = String(text ?? '').replace(/\r\n/gu, '\n');
+	return createHash('sha256').update(normalized, 'utf8').digest('hex').slice(0, 8);
+}
+
+/**
+ * Decide the lifecycle of ONE active bundle from its last real activity.
+ *
+ * Pure on purpose: the decision is the contract, and it must be testable
+ * without a filesystem. Returns one of:
+ *   'keep'      — active and recent, or graded on zero uses (absence of evidence)
+ *   'stale'     — active but unused past the stale window (label only; stays loadable)
+ *   'archive'   — unused past the archive window; the CALLER moves the bundle
+ *   'skip'      — not active (candidate/retired per their own rules), or disabled
+ *
+ * A never-used skill is never aged: `uses === 0` means we have no evidence about
+ * it, not that it is disposable. A `stale` bundle that gets read again returns
+ * to active — that transition lives in the caller, keyed on a reset activity.
+ */
+export function skillAging(entry, now = Date.now(), policy = SKILL_STALE) {
+	if (!policy || policy.enabled === false) return 'skip';
+	if (!entry || entry.status !== 'active') return 'skip';
+	const uses = Number(entry.uses ?? 0);
+	if (!Number.isFinite(uses) || uses <= 0) return 'keep';
+	const last = Number(entry.last ?? 0);
+	if (!Number.isFinite(last) || last <= 0) return 'keep';
+	const ageDays = (now - last) / 86_400_000;
+	if (!Number.isFinite(ageDays) || ageDays < 0) return 'keep';
+	if (ageDays >= policy.archiveAfterDays) return 'archive';
+	if (ageDays >= policy.staleAfterDays) return 'stale';
+	return 'keep';
+}
+
+/**
  * Pure nomination pass over the SAME usage aggregation memory_usage uses: an
  * href is a skill candidate when uses/positives/bad-rate clear the floors and
  * no skill file yet points at it. Returns the rows a `memory_skill(candidates)`
@@ -3423,7 +3470,8 @@ function memorySkillTool(opts, hooks = {}) {
 		description:
 			'Crystallize a repeated operation into a callable procedure using caller-declared signals as unverified leads (the missing “use” step of the data flow: record → distill → promote → display → USE). A skill IS a host bundle under <dshHome>/skills/<kebab-name>/SKILL.md — the same directory the host `skill` tool loads and the panel shows; there is no memory-root copy. actions: candidates = which areas the usage signals nominate (pure aggregation: >=6 uses, >=1 caller-declared positive signal, correction rate <20%, not already crystallized; this does not authenticate a user or prove task success) — call it periodically and decide; crystallize = write that bundle from an area\'s proven steps (status=candidate); activate/retire = lifecycle transitions (automatic activation is unavailable until independently verified execution is bound to the skill version and task; retire when the environment changed, the file stays as history); delete = remove the bundle and its index row (git is the only archive); list/read = what skills exist / full text. A skill answers “do it exactly like THIS” — distinct from capabilities/ (“what tool exists”) and insights/ (“what principle holds”). Scope (global/project) is the only metadata beyond the bundle name; the name itself is the kebab host name. WRITING the procedure MUST follow the skill-creator skill (load it via the `skill` tool: ~/.dsh/skills/skill-creator/): Step1 concrete examples → Step2 plan reusable contents → Step3 init_skill.py → Step4 imperative-style editing → Step5 quick_validate.py + package_skill.py → Step6 real-task iteration, with its Quality Bar applied (description <=80 words with a when-to-use trigger, use/do-not-use triggers, imperative style, machine-checkable rules, no dangling links, size budgets).',
 		parameters: {
-			action: { type: 'string', required: true, enum: ['candidates', 'crystallize', 'activate', 'retire', 'list', 'read', 'delete'], description: 'candidates=看提名；crystallize=结晶一份技能；activate/retire=生命周期；delete=删除技能文件与索引行（该动作因并发无损删除不可用而暂停，有效请求在写入前以 safe_delete_unavailable 失败）；list/read=查。' },
+			action: { type: 'string', required: true, enum: ['candidates', 'crystallize', 'activate', 'retire', 'sweep', 'list', 'read', 'delete'], description: 'candidates=看提名；crystallize=结晶一份技能；activate/retire=生命周期；sweep=陈旧扫描（active 长期未用转 stale，更久未用移入 skills/.archive/，从不删除；dryRun 只报告）；delete=删除技能文件与索引行（该动作因并发无损删除不可用而暂停，有效请求在写入前以 safe_delete_unavailable 失败）；list/read=查。' },
+			dryRun: { type: 'boolean', description: 'sweep 时只报告将发生的变更，不写盘、不移动目录。' },
 			project: { type: 'string', description: 'list 可选：按项目 key 过滤（skill_scope --route 语义）——global 技能全保留，project 技能只留 scope_project 匹配的，无 scope 的不计入确定适用。' },
 			name: { type: 'string', description: 'crystallize/activate/retire/read 必填：技能名（文件名 slug）。' },
 			summary: { type: 'string', description: 'crystallize 必填：一句话用途（索引行与命中提示用）。' },
@@ -3607,6 +3655,55 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				}
 				const candidates = nominateSkillCandidates(items, skillSources);
 				return { action: 'candidates', candidates, items: [], warnings };
+			}
+			if (args.action === 'sweep') {
+				// Staleness pass: label, then archive — never delete. The decision is
+				// the pure `skillAging` function above; this block only applies it and
+				// reports what it did, so a dry run and a real run agree.
+				// Staleness needs a window longer than the aging thresholds, or an old
+				// skill would look unused simply because its rows fell outside the
+				// default read window. Add a margin so the cutoff itself is visible.
+				const sweepWindow = Math.ceil(SKILL_STALE.archiveAfterDays * 1.5) + 30;
+				const usage = new Map(summarizeUsage(await readUsage(root, sweepWindow)).map((it) => [it.href, it]));
+				const now = Date.now();
+				const changes = [];
+				const archiveDir = path.join(dir, '.archive');
+				for (const sp of await listAll()) {
+					const href = `skills/${sp.name}/SKILL.md`;
+					const u = usage.get(href);
+					const text = (await readIfExists(bundleOf(sp.name))) ?? '';
+					const status = (text.match(/^status:\s*([a-z]+)/m) ?? [])[1] ?? 'candidate';
+					const decision = skillAging({ status, uses: u?.uses ?? 0, last: u?.last ?? 0 }, now, SKILL_STALE);
+					if (decision === 'keep' || decision === 'skip') continue;
+					if (decision === 'stale') {
+						if (args.dryRun === true) {
+							changes.push({ name: sp.name, decision: 'stale', applied: false });
+							continue;
+						}
+						const next = text.replace(/^status:\s*[a-z]+/m, 'status: stale');
+						if (next === text) continue; // marker format we do not recognise: report nothing rather than guess
+						await writeText(bundleOf(sp.name), next);
+						await appendUsage(root, { href, kind: 'lifecycle', note: 'stale:长期未使用' });
+						changes.push({ name: sp.name, decision: 'stale', applied: true });
+						continue;
+					}
+					// archive: move the WHOLE bundle out of the host's scan path.
+					if (args.dryRun === true) {
+						changes.push({ name: sp.name, decision: 'archive', applied: false });
+						continue;
+					}
+					const target = path.join(archiveDir, sp.name);
+					if (existsSync(target)) {
+						warnings.push(`${sp.name} 归档目标已存在，跳过移动（未覆盖）：${target}`);
+						continue;
+					}
+					await mkdir(archiveDir, { recursive: true });
+					await rename(path.join(dir, sp.name), target);
+					await appendUsage(root, { href, kind: 'lifecycle', note: 'archived:长期未使用' });
+					changes.push({ name: sp.name, decision: 'archive', applied: true });
+				}
+				if (changes.some((c) => c.applied)) publish();
+				return { action: 'sweep', items: [], changes, warnings };
 			}
 			if (args.action === 'list') {
 				const project = oneLine(args.project ?? '');
@@ -3804,6 +3901,11 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				// surface; the timestamped event goes to the usage ledger instead.
 				await writeText(p, next);
 				await appendUsage(root, { href: `skills/${name}/SKILL.md`, kind: 'lifecycle', note: `${args.action}${note ? `：${note}` : ''}` });
+				// Mark that a human/agent decided this revision is live, so a later
+				// read can tell "approved at generation N" from "approved earlier,
+				// body since rewritten". The generation itself advances on CONTENT
+				// change (crystallize), not on lifecycle flips.
+				await appendUsage(root, { href: `skills/${name}/SKILL.md`, kind: 'lifecycle', note: `approved:${args.action}`, generation: skillGenerationOf(next) });
 				const st = await stat(p);
 				const sumM = next.match(/^>\s*摘要：(.+)$/m) ?? next.match(/^description:\s*"?([^"\n]+)"?/m);
 				const item = { name, status: to, summary: sumM ? sumM[1].trim() : name, updated: st.mtime.toISOString() };

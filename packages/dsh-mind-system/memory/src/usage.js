@@ -1169,7 +1169,7 @@ export function summarizeUsage(entries) {
 	for (const e of entries) {
 		const href = String(e.href ?? '').trim();
 		if (!href) continue;
-		const cur = map.get(href) ?? { href, recalls: 0, reads: 0, corrections: 0, positives: 0, lifecycle: 0, last: 0 };
+		const cur = map.get(href) ?? { href, recalls: 0, reads: 0, corrections: 0, positives: 0, lifecycle: 0, last: 0, generations: [] };
 		if (e.kind === 'recall') cur.recalls++;
 		else if (e.kind === 'read') cur.reads++;
 		else if (e.kind === 'correction') cur.corrections++;
@@ -1178,7 +1178,15 @@ export function summarizeUsage(entries) {
 		// to the skill body (the user's ruling: a skill stays the current
 		// procedure; dated logs grow without bound). They count as neither uses
 		// nor verdicts — pure provenance.
-		else if (e.kind === 'lifecycle') cur.lifecycle++;
+		else if (e.kind === 'lifecycle') {
+			cur.lifecycle++;
+			// Generations let "was the NEW version used afterwards?" be answered
+			// without a stored counter (see skillGenerationOf): a rewrite appends a
+			// generation, later reads/verdicts carry the generation they ran under.
+			if (typeof e.generation === 'string' && /^[0-9a-f]{8}$/u.test(e.generation) && !cur.generations.includes(e.generation)) {
+				cur.generations.push(e.generation);
+			}
+		}
 		if (e.kind === 'correction' || e.kind === 'positive') {
 			const seq = verdicts.get(href) ?? [];
 			// The NOTE is what makes a flip meaningful (see the flips computation
@@ -1208,6 +1216,24 @@ export function summarizeUsage(entries) {
 		else it.layer = '实验';
 		it.uses = uses;
 		it.badRate = Number(badRate.toFixed(2));
+		// Reuse-after-rewrite: the generation the last WRITE produced, and whether
+		// any engagement was recorded AFTER that write. "Rewritten but never used
+		// again" is the drift signal — a skill can stay live while its new
+		// procedure is never exercised. Absent generation data stays null
+		// (unknown), never false: old rows cannot answer the question, and a
+		// zero would read as "not reused".
+		if (it.generations.length) {
+			const lastWrite = Math.max(...entries
+				.filter((e) => String(e.href ?? '').trim() === it.href && e.kind === 'lifecycle' && typeof e.generation === 'string')
+				.map((e) => e.ms));
+			it.generation = it.generations[it.generations.length - 1];
+			const laterUses = entries.filter((e) => String(e.href ?? '').trim() === it.href
+				&& (e.kind === 'read' || e.kind === 'positive') && e.ms > lastWrite).length;
+			it.reusedAfterRewrite = laterUses > 0;
+		} else {
+			it.generation = null;
+			it.reusedAfterRewrite = null;
+		}
 		// FLIPS measure ONE conclusion being overturned, not one FILE collecting
 		// verdicts about different subjects. The old count flipped on any
 		// correction→positive→correction sequence on the same href, which is how

@@ -177,7 +177,7 @@
     },
     "memory/server.js": {
       "source": "dsh-memory-manager/server.js",
-      "sha256": "53d7c94f8a0f41290cae6d7681d06d513997f74aff04a1c1179b04f1940e55ae"
+      "sha256": "9b3a8be25e2207b4daa71064c2dd6d22ab7721e2ac9a29e25926d8ea12f2bac5"
     },
     "memory/src/activity-health-check.js": {
       "source": "dsh-memory-manager/src/activity-health-check.js",
@@ -229,7 +229,7 @@
     },
     "memory/src/constants.js": {
       "source": "dsh-memory-manager/src/constants.js",
-      "sha256": "cdca0c084d638692326ab4565de4af058e0c42db2d8475223ef57f2c12a36842"
+      "sha256": "533c48ea10b8122b16c0c46c641ca4c5c08bca09b02d0494816b5aca896f9626"
     },
     "memory/src/daily-archive.js": {
       "source": "dsh-memory-manager/src/daily-archive.js",
@@ -385,7 +385,7 @@
     },
     "memory/src/usage.js": {
       "source": "dsh-memory-manager/src/usage.js",
-      "sha256": "3369811c82d20ddd3627eca22115fbd9aa3a16ae7f5dce9253c90e787009b94f"
+      "sha256": "9e397b1eab73d766617372297c55d73d7b5da5bc2125cf75886df726715d446b"
     },
     "memory/src/util.js": {
       "source": "dsh-memory-manager/src/util.js",
@@ -983,9 +983,21 @@
       "source": "dsh-memory-manager/tests/skill-activation-route.test.js",
       "sha256": "89d0377b764b2f386528b6dc10538ccf452577dd0e9f633401c55a00b63d9d15"
     },
+    "memory/tests/skill-aging.test.js": {
+      "source": "dsh-memory-manager/tests/skill-aging.test.js",
+      "sha256": "29e5a51f4fb0c3de16443e9f282347e16ffdb1a65d2ad72166ca4ce3cc19469d"
+    },
+    "memory/tests/skill-generation.test.js": {
+      "source": "dsh-memory-manager/tests/skill-generation.test.js",
+      "sha256": "d4c588f3cd51f0eb3e9a3be414ddf12eb95e7f800edf3b2d667addeda73565a1"
+    },
     "memory/tests/skill-history-exclusive.test.js": {
       "source": "dsh-memory-manager/tests/skill-history-exclusive.test.js",
       "sha256": "3c6713c9a73997dd008ee23e19bf587912e799aef1e0d41d2fab17acfec0008c"
+    },
+    "memory/tests/skill-sweep.test.js": {
+      "source": "dsh-memory-manager/tests/skill-sweep.test.js",
+      "sha256": "e1c1cc76407ca00ed9cd76adc7e8710cbb6944fa8d66c1e730deb038705b21dc"
     },
     "memory/tests/sse-freshness.test.js": {
       "source": "dsh-memory-manager/tests/sse-freshness.test.js",
