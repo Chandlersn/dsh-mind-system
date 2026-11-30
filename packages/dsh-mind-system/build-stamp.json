@@ -1287,6 +1287,10 @@
       "source": "dsh-execution-runtime/recipes/json-repair.js",
       "sha256": "6ec1e8efe16e6868f206f0addcc1aeb6d6f72985bbeb48309a0c8960ae88aa9f"
     },
+    "runtime/scripts/bridge-live-audit.mjs": {
+      "source": "dsh-execution-runtime/scripts/bridge-live-audit.mjs",
+      "sha256": "7faeee2639e55f8f947b75a5f788b212487808bb9214f37eb1b5a28fc30b095a"
+    },
     "runtime/scripts/build/module-closure.mjs": {
       "source": "dsh-execution-runtime/scripts/build/module-closure.mjs",
       "sha256": "1c205baf1e324e5894e7806c5dd8448d0f11e6eb61348ecd177658f5b99f15b8"
