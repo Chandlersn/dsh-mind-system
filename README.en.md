@@ -4,6 +4,19 @@
 
 DSH Mind System gives a DeepSeek Harness agent tools to investigate recurring problems, retrieve decisions from earlier sessions, and run tasks with explicit acceptance checks. Install one bundle to load all six components into a DSH profile. The agent can use each component independently.
 
+## Why we built it
+
+A team can fix an incident in one session. When it recurs two weeks later, the next person has to reconstruct why the team chose that fix, which conditions it depended on, and what anyone actually checked before shipping it. A chat transcript may contain the command and the conclusion while leaving their connection hard to recover.
+
+We built this bundle for people who maintain the same project across many DSH sessions. It gives decisions a searchable source, offers diagnostic tools when repeated changes fail, and records how a deliverable was checked. A solo developer returning to a project and a teammate picking up someone else’s work can both inspect the original reasoning and the task record.
+
+## What you can do with it
+
+- **Recover a decision and its constraints.** If a team chose a storage engine for an offline deployment, Memory Manager can find the original entry by topic or date. Open it to see which requirements drove the choice. Optional SAG-Wiki integration extends passage search to indexed project directories.
+- **Choose what to measure after a fix wears off.** Suppose increasing concurrency briefly shortens a queue before it grows again. Agent Mind can surface a diagnostic prompt, and CLIS can use the observed timing to distinguish a one-way effect from a feedback loop. Meta Framework can help reframe the question around end-to-end wait time when queue length alone leaves the user impact unclear.
+- **Make an acceptance criterion reproducible.** A sorted contact list may legitimately contain duplicate lines. The runtime’s `sorted_lines` verifier checks both ordering and the number of occurrences of each line in the output file. The task ID gives the next person a way to inspect the run and its recorded result.
+- **Review a repair before reusing it.** For this repository’s automatic builds, repair outcomes are counted across distinct target snapshots for the same implementation version. Open a build in the architecture panel to inspect its check, repair and verification phases. Once the sample count and success rate meet the threshold, a rule can be proposed for review. Valves records admission decisions and their reasons.
+
 ## Install from source
 
 Use Node.js 22.23.0 or newer and a working [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) installation. The commands below target the `web` profile. Substitute the name of the profile you actually launch.
