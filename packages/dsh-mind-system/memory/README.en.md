@@ -59,7 +59,9 @@ Area of work → principle supported across areas → proposition derived from s
 
 The function-area layout draws on [lantern's memory-function-org skill](https://github.com/Chandlersn/lantern/tree/main/skills/memory-function-org).
 
-## Tools and observable outputs
+## Nineteen memory tools and their outputs
+
+The memory check reports rule codes in the R0–R28 range. Each finding points to the location to inspect.
 
 | Tools | What you can inspect |
 |---|---|

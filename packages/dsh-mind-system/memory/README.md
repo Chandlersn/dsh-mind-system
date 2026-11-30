@@ -63,19 +63,25 @@ memory/
 
 | 工具 | 操作与可观察结果 |
 |---|---|
-| `memory_read`、`memory_search` | 读取索引、指定主题或某日日记，按关键词和日期查找带位置的片段。 |
+| `memory_read` | 读取索引、指定主题或某日日记，核对原文。 |
+| `memory_search` | 按关键词和日期查找带文件位置的片段。 |
 | `memory_sag` | 搜索已登记目录的段落，或查看各根目录和文件的收录情况。 |
-| `memory_write`、`memory_index` | 分别写入功能文件和索引行，可逐项读回。 |
-| `memory_insight`、`memory_dao` | 将带来源的原则写入 `insights/`。命题可先存候选，正式命题的索引需另行登记。 |
-| `memory_capability`、`memory_skill` | 按名称查外部工具的用法，或把可复用步骤写入宿主技能候选包。技能默认在 DSH 主目录的 `skills/`。 |
+| `memory_write` | 把多次工作中得出的结论写入功能文件，回读确认。 |
+| `memory_index` | 为已有的功能或原则更新索引行，供下一次检索。 |
+| `memory_insight` | 将带来源的可迁移原则写入 `insights/`。 |
+| `memory_dao` | 将由多条原则推导的命题存为候选或正式条目；正式命题的索引需另行登记。 |
+| `memory_capability` | 按名称查阅外部工具的安装前提、用法和已知限制。 |
+| `memory_skill` | 把可复用步骤写入宿主技能候选包，默认位于 DSH 主目录的 `skills/`。 |
 | `memory_distill_review` | `list` 返回候选、素材版本及原文位置。核对原文后可提交 `review`，按同一版本查询 `receipt`。 |
 | `memory_cycle` | 真实任务开始前 `begin`。完成读取与改动后用 `report` 找到调用 ID，再用 `checkpoint` 回读文件并取得绑定该版本的复核问题 ID。 |
 | `memory_usage` | 按时间窗口汇总读取和调用方声明的认可、纠正。可查线索及计数。 |
-| `memory_check`、`memory_inbox` | 体检生成带代号的问题，收件箱可按状态或指纹查看处置记录。 |
+| `memory_check` | 体检返回相应的规则代号（R0–R28）和问题位置。 |
+| `memory_inbox` | 按状态或指纹查找问题，查看处置记录。 |
 | `memory_fold` | 把较早的功能块压缩为带日期的摘要，`keep` 指定保留多少个最近块。 |
 | `memory_federation` | 配置 `federation.root` 和 `projects` 后，`sync` 汇集各项目的索引副本，`check` 检查副本及链接。 |
 | `memory_retention_inventory` | 返回记忆根与默认宿主存储中指定类别的文件数、字节数，以及不可读或范围未知标记。 |
-| `memory_rename`、`memory_delete` | 并发条件下的改名、合并和下层删除暂停，有效请求会在写入前返回 `safe_rename_unavailable` 或 `safe_delete_unavailable`。 |
+| `memory_rename` | 改名和合并暂停，有效请求在写入前返回 `safe_rename_unavailable`。 |
+| `memory_delete` | 下层条目删除暂停，有效请求在写入前返回 `safe_delete_unavailable`。 |
 
 ## 蒸馏治理试点
 

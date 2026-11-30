@@ -137,11 +137,11 @@
     },
     "memory/README.en.md": {
       "source": "dsh-memory-manager/README.en.md",
-      "sha256": "f33b06c5e0a3d13377cf4de393125782958892bd17b1b554ba164a0edd502748"
+      "sha256": "505aa75e1f16403f8a54ba8f5f1700010e27b2e6d553bcab7045eb49fb486c50"
     },
     "memory/README.md": {
       "source": "dsh-memory-manager/README.md",
-      "sha256": "2aa57fac5106d32c6eaa97c67985411998101b69f246d63132af080b5a250c22"
+      "sha256": "bf82ee994d51b70b133ecd6fee39a605652b1edc0d9fa7db92b794bb352cd490"
     },
     "memory/api-test.mjs": {
       "source": "dsh-memory-manager/api-test.mjs",
