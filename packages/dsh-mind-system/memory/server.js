@@ -104,10 +104,80 @@ import { createAxiomTicketGate, f11Error } from './src/f11-gate.js';
 setDeleteImplementation(deleteTrackedFile);
 
 const SKILL_ACTIVATION = Object.freeze({
-	available: false,
-	reason: 'verified_skill_execution_unavailable',
-	detail: '宿主尚无绑定技能版本和任务的独立执行验收证据',
+	available: true,
+	reason: 'skill_quality_gate',
+	detail: '转正按 skill-creator 质量闸门放行：描述含触发词且不过长、有「何时使用」、步骤可照做、有验证方式、证据来源可回查',
 });
+
+/**
+ * The ONE quality gate a skill must clear to become live (`status: active`).
+ *
+ * Why a quality gate instead of proof-of-execution: this plugin cannot observe
+ * that a skill version ran successfully inside a task, so "activation requires
+ * independently verified execution" could never be satisfied — it blocked every
+ * promotion and left the loop dead. The standard we CAN check is the authoring
+ * standard (skill-creator): a bundle that is discoverable, followable and
+ * verifiable, with evidence that resolves. Promotion records who/when in the
+ * ledger; content quality is checked here, not assumed.
+ *
+ * Returns { ok, failures[], warnings[] }. `failures` block activation.
+ */
+export function checkSkillQuality(name, text) {
+	const failures = [];
+	const warnings = [];
+	const fm = String(text ?? '').match(/^---\n([\s\S]*?)\n---/u)?.[1] ?? '';
+	if (!fm) {
+		failures.push('no-frontmatter：没有 YAML frontmatter，宿主无法登记');
+		return { ok: false, failures, warnings };
+	}
+	const fmName = (fm.match(/^name:\s*(.+)$/mu)?.[1] ?? '').trim();
+	if (fmName !== name) failures.push(`name-mismatch：frontmatter name「${fmName}」与目录名「${name}」不一致，宿主按目录名寻址`);
+	// The description IS the router: without a trigger phrase the skill never
+	// fires, no matter how good the body is.
+	const desc = (fm.match(/^description:\s*(.+)$/mu)?.[1] ?? '').trim().replace(/^["']|["']$/gu, '');
+	if (!desc) failures.push('no-description：缺 description，触发词就写在这里');
+	else {
+		// Measure like the standard does, in words — but Chinese has no spaces, so
+		// splitting on whitespace would report a 400-character description as "1
+		// word" and the check would never fire. Whitespace words PLUS CJK
+		// characters approximates the word count for mixed text without
+		// pretending to be exact tokenisation.
+		const words = desc.split(/\s+/u).filter(Boolean).length;
+		const cjk = (desc.match(/[\u4e00-\u9fff]/gu) ?? []).length;
+		const wordish = words + cjk;
+		if (wordish > 80) failures.push(`description-too-long：约 ${wordish} 词（含汉字）> 80，索引会截断，触发词失效`);
+		if (!/当|使用本技能|when|use this skill/iu.test(desc)) {
+			failures.push('description-no-trigger：描述里没有"何时使用"的触发语（如「当…时使用本技能」）');
+		}
+	}
+	const body = String(text ?? '');
+	// A named section with real, followable content — not just a heading.
+	const sectionOf = (...names) => {
+		const lines = body.split('\n');
+		let start = -1;
+		for (let i = 0; i < lines.length; i++) {
+			if (/^##\s+/u.test(lines[i]) && names.some((n) => lines[i].includes(n))) { start = i; break; }
+		}
+		if (start === -1) return null;
+		let end = start + 1;
+		while (end < lines.length && !lines[end].startsWith('## ')) end++;
+		return lines.slice(start + 1, end).join('\n');
+	};
+	const isItem = (line) => {
+		const t = line.trim();
+		return t.length >= 4 && !/^<!--/u.test(t) && (/^[-*+]\s+\S/u.test(t) || /^\d+[.)、]\s+\S/u.test(t));
+	};
+	const when = sectionOf('何时使用', 'when to use');
+	if (!when || !when.split('\n').some(isItem)) failures.push('no-when：缺「## 何时使用」条目，技能无法被正确路由');
+	const steps = sectionOf('调用步骤', '步骤', 'Procedure', 'procedure');
+	const stepCount = steps ? steps.split('\n').filter(isItem).length : 0;
+	if (stepCount < 2) failures.push(`steps-too-few：可照做的步骤只有 ${stepCount} 条（至少 2 条），它不是可执行程序`);
+	const verify = sectionOf('验证方式', '验证', 'Verification', 'verification');
+	if (!verify || !verify.trim()) failures.push('no-verification：缺「## 验证方式」，无法判断照做后是否成功');
+	const srcs = sectionOf('证据来源', '来源', 'Sources', 'sources');
+	if (!srcs || !/(\]\(|\S+\.md)/u.test(srcs)) failures.push('no-sources：缺可回查的证据来源链接');
+	return { ok: failures.length === 0, failures, warnings };
+}
 
 // Keep unlink and its intent/completion records ordered with writeText commits in
 // this process. Disk and ledger remain separate writes: incomplete intent is
@@ -2925,7 +2995,15 @@ function skillTemplate(name, f) {
 function nominateSkillCandidates(usageItems, skillSources) {
 	const out = [];
 	for (const it of usageItems) {
-		if (!ZONE_RE_FI.test(it.href)) continue;
+		// A skill is a CALLABLE PROCEDURE. features/ areas are re-runnable
+		// operations; insights/ files are transferable principles, which have no
+		// steps to follow and therefore cannot become a runnable skill. Nominating
+		// them is the main source of low-quality bundles (2026-11-30 review), so
+		// the scan stops at the functions/ zone.
+		//
+		// This also drops root daily logs (YYYY-MM-DD.md): they are evidence ABOUT
+		// work, not a procedure to run again.
+		if (!/^functions\/[^/]+\.md$/u.test(it.href)) continue;
 		if (it.uses < SKILL_NOMINATE.minUses) continue;
 		if (it.positives < SKILL_NOMINATE.minPositives) continue;
 		if (it.badRate >= SKILL_NOMINATE.maxBadRate) continue;
@@ -3593,10 +3671,13 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				if (existing !== undefined && !/^(?:true|1)$/i.test(String(parseSkillText(existing).fields.agent_created ?? ''))) {
 					throw new Error(`${name} 已存在且不是本插件结晶的技能（frontmatter 无 agent_created）：不覆盖外来技能，请换名或先由它的来源渠道管理`);
 				}
-				// Re-crystallization KEEPS the lifecycle: activating then improving a
-				// skill must not silently demote it to candidate (the status line and
-				// the ⭐ recall gate both read it).
-				const priorStatus = created ? 'candidate' : ((existing.match(/^status:\s*([a-z]+)/m) ?? existing.match(/^> 状态：([a-z]+)/m) ?? [])[1] ?? 'candidate');
+				// Re-crystallization KEEPS the lifecycle only while the NEW body still
+				// clears the quality gate. Previously the status was preserved
+				// unconditionally, so rewriting an active skill with a worse body kept
+				// it live and published — the gate could be bypassed by editing
+				// instead of activating. A body that no longer qualifies drops back to
+				// candidate; the superseded version stays in .history/.
+				let priorStatus = created ? 'candidate' : ((existing.match(/^status:\s*([a-z]+)/m) ?? existing.match(/^> 状态：([a-z]+)/m) ?? [])[1] ?? 'candidate');
 				if (!created) {
 					warnings.push(`技能已存在：本次为整体重结晶（覆盖正文与程序），生命周期保留为 ${priorStatus}；旧版已存进 .history/（见下）`);
 				}
@@ -3615,8 +3696,8 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 					// strategy as the index row href.
 					return `- [${label}.md](file:///${path.join(root, rel + '.md').replace(/\\/g, '/')})`;
 				});
-				const body = skillTemplate(name, {
-					status: priorStatus,
+				const buildBody = (status) => skillTemplate(name, {
+					status,
 					date,
 					srcs,
 					description,
@@ -3630,6 +3711,19 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 					verification,
 					srcLines,
 				});
+				let body = buildBody(priorStatus);
+				// The gate runs on the body that is ABOUT to be written, so a
+				// re-crystallization cannot keep `active` on content that would have
+				// been refused at activation. Applies to candidates too: if the new
+				// draft fails, it simply stays a candidate and the receipt says why.
+				if (priorStatus === 'active') {
+					const quality = checkSkillQuality(name, body);
+					if (!quality.ok) {
+						priorStatus = 'candidate';
+						body = buildBody(priorStatus);
+						warnings.push(`重结晶后的内容未通过质量闸门，已自动降为 candidate（原 active 不再发布）：${quality.failures.join('；')}`);
+					}
+				}
 				// Write the BUNDLE: <dshHome>/skills/<name>/SKILL.md. The directory is
 				// the host's discovery unit, so the tool creates exactly what the host
 				// (and the panel) reads — one storage location, no memory-root copy.
@@ -3684,11 +3778,19 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				const note = oneLine(args.note ?? '');
 				if (cur === to) throw new Error(`${name} 已是 ${to}`);
 				if (to === 'retired' && cur === 'candidate') warnings.push('candidate 直接 retired：未经使用即放弃，确认是否应保留观察');
-				// Caller signals and notes do not verify execution of this skill version.
+				// Promotion is gated by QUALITY, not by unprovable execution evidence.
+				// The gate is mechanical (see checkSkillQuality): a bundle that cannot
+				// be routed, followed or verified must not become live, because the
+				// host will hand it to a future session as instructions.
 				if (to === 'active') {
-					const error = new Error(`${SKILL_ACTIVATION.reason}: ${name} 自动转正暂不可用；${SKILL_ACTIVATION.detail}。`);
-					error.code = SKILL_ACTIVATION.reason;
-					throw error;
+					const quality = checkSkillQuality(name, text);
+					if (!quality.ok) {
+						const error = new Error(`${SKILL_ACTIVATION.reason}: ${name} 未通过质量闸门，不能转正 —— ${quality.failures.join('；')}。`);
+						error.code = SKILL_ACTIVATION.reason;
+						error.failures = quality.failures;
+						throw error;
+					}
+					warnings.push(...quality.warnings);
 				}
 				const date = localDateStr();
 				// Update whichever status marker the file actually carries so the two

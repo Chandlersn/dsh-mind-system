@@ -1329,11 +1329,17 @@ ok(T.relTime(new Date(Date.now() - 3600_000).toISOString()) === '1 小时前', '
 	ok(html.includes('dmo-node clickable'), 'the zone nodes are still clickable');
 
 	// Zone nodes must be buttons (they have pages).
-	for (const key of ['daily', 'functions', 'insights', 'dao', 'capabilities']) {
+	for (const key of ['daily', 'functions', 'insights', 'dao', 'capabilities', 'skills']) {
 		ok(nodeTags[key] !== undefined, `${key} node renders`);
 		ok(/role="button"/.test(nodeTags[key]), `${key} has a page and must be clickable`);
 		ok(/clickable/.test(nodeTags[key]), `${key} must look clickable`);
 	}
+	// The skill ladder must be ON the diagram, not only a number in the storage
+	// card: the memory ladder ends at a host bundle, and leaving it out made the
+	// picture look like distillation stops at 道 (2026-11-30 review).
+	ok(html.includes('结晶技能'), 'the crystallization node is drawn');
+	ok(html.includes('static-edge-e16'), 'the functions → skill edge is drawn');
+	ok(/static-edge-e16[\s\S]{0,600}?dmo-edge muted dashed/.test(html), 'the skill edge is static, never a live claim');
 	// index has a page too (the MEMORY.md registry at zone '').
 	ok(/role="button"/.test(nodeTags.index), 'the index node links to the MEMORY.md registry');
 	ok(/role="button"/.test(nodeTags.inbox), 'the issue inbox opens its real panel');

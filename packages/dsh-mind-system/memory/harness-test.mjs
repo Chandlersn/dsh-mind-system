@@ -1489,13 +1489,13 @@ await T.memory_write.execute({ ...distillationSources, feature: '分离延迟重
 // procedure for crystallization purely by having injected it, without the model
 // ever opening it. Reads + verdicts are what a "repeatedly re-run procedure"
 // actually looks like.
-for (let i = 0; i < 6; i++) await US.execute({ action: 'record', href: 'functions/分离延迟重启.md', kind: i < 2 ? 'positive' : 'read' }, exec);
+for (let i = 0; i < 10; i++) await US.execute({ action: 'record', href: 'functions/分离延迟重启.md', kind: i < 3 ? 'positive' : 'read' }, exec);
 // Exposure with no engagement must NOT nominate, however large it gets.
 for (let i = 0; i < 20; i++) await US.execute({ action: 'record', href: 'functions/只被召回域.md', kind: 'recall' }, exec);
 for (let i = 0; i < 4; i++) await US.execute({ action: 'record', href: 'functions/弱信号域.md', kind: 'recall' }, exec);
 await US.execute({ action: 'record', href: 'functions/弱信号域.md', kind: 'correction' }, exec);
 const sk1 = await T.memory_skill.execute({ action: 'candidates' }, exec);
-ok(sk1.candidates.some((c) => c.href === 'functions/分离延迟重启.md' && c.uses >= 6 && c.positives >= 1), `nomination lists a high-engagement confirmed area (${sk1.candidates.length})`);
+ok(sk1.candidates.some((c) => c.href === 'functions/分离延迟重启.md' && c.uses >= 8 && c.positives >= 2), `nomination lists a high-engagement confirmed area (${sk1.candidates.length})`);
 ok(!sk1.candidates.some((c) => c.href === 'functions/弱信号域.md'), 'nomination skips low-usage / corrected areas');
 ok(!sk1.candidates.some((c) => c.href === 'functions/只被召回域.md'), 'nomination ignores pure recall exposure (the self-reference fix)');
 const skCry = await T.memory_skill.execute(
@@ -1602,23 +1602,31 @@ try {
 	ownThrew = /不是本插件结晶/.test(String(e?.message));
 }
 ok(ownThrew, 'crystallize refuses to overwrite a foreign (non-agent_created) bundle');
-// The evidence gate: activation with zero usage signal AND no note throws —
-// "only after the procedure was actually followed" is code now, not prose. The
-// source area must be one NOTHING has read/confirmed: a memory_write creates the
-// file but is NOT a usage signal, so the skill's evidence base stays empty.
+// The quality gate: a crystallized draft that does not clear the authoring
+// standard must not go live, and the candidate must be preserved. `note`/usage
+// claims cannot substitute for quality — that is the point of the change from
+// the old unsatisfiable "verified execution" rule (2026-11-30).
 await T.memory_write.execute({ ...distillationSources, feature: '闸门零信号源', title: 't', summary: 's', change: 'c', result: 'done' }, exec);
 await T.memory_skill.execute({ action: 'crystallize', name: 'gate-skill', summary: '闸门回归', when: '闸门回归', procedure: ['一', '二'], verification: 'v', sources: ['闸门零信号源'] }, exec);
 const gateFile = path.join(skillRoot, 'gate-skill', 'SKILL.md');
+// Force a body that cannot pass: drop the 何时使用 section the gate requires.
+const gateValid = await readFile(gateFile, 'utf8');
+await writeFile(gateFile, gateValid.replace('## 何时使用', '## 别的标题'), 'utf8');
 const gateBefore = await readFile(gateFile, 'utf8');
 for (const note of ['', 'Caller claims prior success']) {
 	let gateThrew = false;
 	try {
 		await T.memory_skill.execute({ action: 'activate', name: 'gate-skill', ...(note ? { note } : {}) }, exec);
 	} catch (e) {
-		gateThrew = e?.code === 'verified_skill_execution_unavailable';
+		gateThrew = e?.code === 'skill_quality_gate';
 	}
-	ok(gateThrew && await readFile(gateFile, 'utf8') === gateBefore, 'activation rejects unverified execution and preserves the candidate');
+	ok(gateThrew && await readFile(gateFile, 'utf8') === gateBefore, 'activation enforces the quality gate and preserves the candidate');
 }
+// The positive path: the same bundle WITH a standard-conforming body activates,
+// so the loop is genuinely closed rather than only refusing.
+await writeFile(gateFile, gateValid, 'utf8');
+const gateOk = await T.memory_skill.execute({ action: 'activate', name: 'gate-skill' }, exec);
+ok(gateOk.status === 'active' && /^status: active$/m.test(await readFile(gateFile, 'utf8')), 'a standard-conforming candidate activates (loop closes)');
 // Seed an existing active bundle only in the disposable skill root. This is a
 // fixture for downstream lifecycle and bridge behavior, not execution evidence.
 async function seedExistingActive(name) {

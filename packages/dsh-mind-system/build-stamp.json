@@ -145,15 +145,15 @@
     },
     "memory/api-test.mjs": {
       "source": "dsh-memory-manager/api-test.mjs",
-      "sha256": "b23985125c86f4185a86a214e3c79e6a2a7dca2d4f99102464f072ec387f861a"
+      "sha256": "7eb3a4de353d9a4edf3cabc387d3b3312d8a87a97858179997ce532cfe241713"
     },
     "memory/client.js": {
       "source": "dsh-memory-manager/client.js",
-      "sha256": "b0cd443d8b39b006c26f2f5e8716703eb4601b5810900ebd49cda51643f2503c"
+      "sha256": "253b0bfb125b62528d84124df162123eb3673658860bb6d1ed4bf7db2e6abf8e"
     },
     "memory/harness-test.mjs": {
       "source": "dsh-memory-manager/harness-test.mjs",
-      "sha256": "dd1f2025adb2eaa34fe6d0c45c70c0cb1ab69d3d93caf8a7edac2521324cf0e3"
+      "sha256": "0bbc7435ea356ef2fea137bb79b5037b05a734bbd9075cf0f84949d801bf39ce"
     },
     "memory/health-inbox.js": {
       "source": "dsh-memory-manager/health-inbox.js",
@@ -177,7 +177,7 @@
     },
     "memory/server.js": {
       "source": "dsh-memory-manager/server.js",
-      "sha256": "329de5748aff18b34fdac46bd7e314b3adba622020f62230a3f537954e91c5cf"
+      "sha256": "53d7c94f8a0f41290cae6d7681d06d513997f74aff04a1c1179b04f1940e55ae"
     },
     "memory/src/activity-health-check.js": {
       "source": "dsh-memory-manager/src/activity-health-check.js",
@@ -229,7 +229,7 @@
     },
     "memory/src/constants.js": {
       "source": "dsh-memory-manager/src/constants.js",
-      "sha256": "a057b182f426ae7a996ad1adba3b7f4331ec2504302f530cfa7bd2c91b58f457"
+      "sha256": "cdca0c084d638692326ab4565de4af058e0c42db2d8475223ef57f2c12a36842"
     },
     "memory/src/daily-archive.js": {
       "source": "dsh-memory-manager/src/daily-archive.js",
@@ -975,13 +975,13 @@
       "source": "dsh-memory-manager/tests/schema-contract.test.js",
       "sha256": "db339ca2660262e2db15cc8139c61b855863b33f4bccce2864563dd0c4fae562"
     },
+    "memory/tests/skill-activation-quality-gate.test.js": {
+      "source": "dsh-memory-manager/tests/skill-activation-quality-gate.test.js",
+      "sha256": "41e029df4f233882ed82c02d2f5a989ac77d33ff4f68fe0d09c73f280727b5d5"
+    },
     "memory/tests/skill-activation-route.test.js": {
       "source": "dsh-memory-manager/tests/skill-activation-route.test.js",
-      "sha256": "7da0e5b6e3c8ee41e326d35e86e577b68c1f0408eff4c4f02dc3905a4c6fc205"
-    },
-    "memory/tests/skill-activation-unavailable.test.js": {
-      "source": "dsh-memory-manager/tests/skill-activation-unavailable.test.js",
-      "sha256": "72accd7d19ea13d1c9d64fe0f624bb0297685673700db29c33f06454d09fe9db"
+      "sha256": "89d0377b764b2f386528b6dc10538ccf452577dd0e9f633401c55a00b63d9d15"
     },
     "memory/tests/skill-history-exclusive.test.js": {
       "source": "dsh-memory-manager/tests/skill-history-exclusive.test.js",
@@ -1101,7 +1101,7 @@
     },
     "memory/ui-test.mjs": {
       "source": "dsh-memory-manager/ui-test.mjs",
-      "sha256": "8feeef2aa4d212e97593fb2a44f249366498d955ab5734de58fe30a684768264"
+      "sha256": "6f29a6d90416699fdfd7eba4af477143867e392534a8fc331af46630581c2c66"
     },
     "meta/README.md": {
       "source": "dsh-meta-framework/README.md",

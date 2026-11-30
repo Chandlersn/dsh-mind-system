@@ -73,7 +73,7 @@ export const SKILL_TABLE_HEADER = '| 技能 | 一句话用途 | 状态 |';
 // Nomination thresholds (the mechanical half of MemOS's support/gain floors,
 // fed by .usage.jsonl): an area earns a look when it has been USED repeatedly,
 // CONFIRMED at least once, and is not mostly corrections.
-export const SKILL_NOMINATE = { minUses: 6, minPositives: 1, maxBadRate: 0.2 };
+export const SKILL_NOMINATE = { minUses: 8, minPositives: 2, maxBadRate: 0.2 };
 
 export const MONTH_ARCHIVE_DIR = 'month';
 export const MONTH_ARCHIVE_NAME_RE = /^\d{4}-(?:0[1-9]|1[0-2])\.md(?![\s\S])/u;

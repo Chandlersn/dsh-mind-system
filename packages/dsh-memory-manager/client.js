@@ -1735,6 +1735,9 @@ window.__ModuleLoader__.load({
 			insights: { kind: 'zone', zone: 'insights' },
 			dao: { kind: 'zone', zone: 'dao' },
 			capabilities: { kind: 'zone', zone: 'capabilities' },
+			// A skill bundle is a real destination: the library page splits
+			// memory-crystallized bundles from host-installed ones.
+			skills: { kind: 'zone', zone: 'skills' },
 			files: { kind: 'zone', zone: 'functions' },
 			inbox: { kind: 'inbox' },
 			// The index node is the MEMORY.md registry. Its page is a zone view with an
@@ -1961,6 +1964,16 @@ window.__ModuleLoader__.load({
 							h('path', { key: 'e9', d: 'M840 200 L800 200 L800 294', ...flowProps('e9') }),
 							label('l6', 430, 268, '功能域 / 思想索引调用'),
 							label('l9', 820, 192, '指针'),
+							// Skill ladder (2026-11-30): a re-runnable function area is
+							// distilled into a bundle, which the HOST loads on a later task.
+							// Static (dashed) on purpose: this diagram can count bundles and
+							// verifies the promotion rule, but it cannot observe that a host
+							// actually loaded one into a prompt — claiming otherwise would be
+							// the same "green light from the loop itself" trap.
+							h('path', { key: 'e16', 'data-dmo': 'static-edge-e16', d: 'M330 228 L330 252 L1048 252 L1048 228', className: 'dmo-edge muted dashed', markerEnd: 'url(#dmo-ah-m)' }, h('title', null, '可重复执行的功能域经验经质量闸门结晶为宿主技能包；此线是静态关系，不表示宿主已加载过它。')),
+							label('l16', 690, 246, '结晶 · 质量闸门通过后生成技能包'),
+							h('path', { key: 'e17', 'data-dmo': 'static-edge-e17', d: 'M984 189 L960 189 L960 430 L1048 430 L1048 504', className: 'dmo-edge muted dashed', markerEnd: 'url(#dmo-ah-m)' }, h('title', null, '技能包由宿主技能工具按需加载到后续会话；本图不掌握加载记录。')),
+							label('l17', 1004, 388, '宿主按需加载'),
 							// 索引 → 召回准入 / 会话
 							h('path', { d: 'M520 366 L520 430', ...flowProps('e10') }),
 							h('path', { key: 'e11', d: 'M170 366 L170 430', ...flowProps('e11') }),
@@ -1996,7 +2009,8 @@ window.__ModuleLoader__.load({
 							node('dao', { x: 648, y: 150, w: 142, h: 78, name: '道', count: nOf('dao'), unit: '条', role: layers.dao?.role, tier: 'L0d' }),
 							// count = capability-ledger entries; skills are a separate host
 							// bundle count. Showing both as one number on this node misleads.
-							node('capabilities', { x: 840, y: 150, w: 240, h: 78, name: '能力台账', count: nOf('capabilities'), unit: '条台账', role: '外部工具/MCP/CLI 台账', tier: 'L2c' }),
+							node('capabilities', { x: 840, y: 150, w: 128, h: 78, name: '能力台账', count: nOf('capabilities'), unit: '条台账', role: '外部工具台账', tier: 'L2c' }),
+							node('skills', { x: 984, y: 150, w: 128, h: 78, name: '结晶技能', count: m.skillCount, unit: '个', role: '宿主技能包', tier: 'L4s' }),
 							node('index', { x: 40, y: 294, w: 800, h: 72, name: 'MEMORY.md 索引', count: m.indexRows, unit: '行', role: '索引行与档案供召回读取', accent: true }),
 							node('ctx', { x: 40, y: 430, w: 272, h: 74, name: '下一轮会话上下文', role: '注入点：决定未来知道什么' }),
 							node('gate', { x: 390, y: 430, w: 262, h: 74, name: '召回准入', role: '预算 / 分层 / 阀门规则' }),

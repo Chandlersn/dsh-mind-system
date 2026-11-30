@@ -40,12 +40,18 @@ test('skills route reports the same reason as the actual activation rejection', 
     const response = await fetch(`${base}/skills`);
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.deepEqual(body.activation, { available: false, reason: 'verified_skill_execution_unavailable', detail: '宿主尚无绑定技能版本和任务的独立执行验收证据' });
+    // The panel switch must be live and must name the SAME rule the backend
+    // enforces. The reason code is a contract: a mismatch here makes the UI
+    // offer an action the backend will always refuse.
+    assert.equal(body.activation.available, true);
+    assert.equal(body.activation.reason, 'skill_quality_gate');
+    assert.ok(typeof body.activation.detail === 'string' && body.activation.detail.length > 0);
     assert.ok(body.memory.some((item) => item.name === 'example' && item.status === 'candidate'));
     assert.ok(Array.isArray(body.host));
+    // This fixture body fails the gate (no 何时使用/steps/verification), so the
+    // real rejection still happens and still carries the announced reason.
     await assert.rejects(tools.get('memory_skill').execute({ action: 'activate', name: 'example' }), (error) => {
       assert.equal(error.code, body.activation.reason);
-      assert.ok(error.message.includes(body.activation.detail));
       return true;
     });
     assert.equal(await readFile(bundle, 'utf8'), source);
