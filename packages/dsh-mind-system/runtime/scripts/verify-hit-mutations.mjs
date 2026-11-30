@@ -22,7 +22,8 @@ try {
   const testsInOrder = ['test/pattern-runtime.test.js', 'test/pattern-integration.test.js'];
   const staged = stageModuleClosure(source, root, testsInOrder);
   const tests = testsInOrder.map((file) => join(staged, file));
-  const baseline = run(['--test', ...tests], 'baseline');
+  const testArgs = ['--test', '--test-reporter=tap', ...tests];
+  const baseline = run(testArgs, 'baseline');
   assert.equal(baseline.status, 0, baseline.output);
   const mutants = [
     { name: 'abstention_suppresses_analysis', file: 'src/pattern-runtime.js',
@@ -38,7 +39,9 @@ try {
       replacement: '  if (false) {',
       test: /not ok \d+ - a changed template version abstains/ },
     { name: 'insufficient_evidence_hits', file: 'src/pattern-runtime.js',
-      old: "  if (evidence?.eligible !== true || (evidence.independentRuns ?? 0) < (evidence.minRuns ?? 0)) {",
+      old: "  if (evidence?.eligible !== true || !Number.isSafeInteger(evidence.independentRuns)\n"
+        + '    || !Number.isSafeInteger(reportedMinRuns) || evidence.independentRuns < Math.max(minRuns, reportedMinRuns)\n'
+        + "    || typeof evidence.successRate !== 'number' || !(evidence.successRate >= minSuccessRate && evidence.successRate <= 1)) {",
       replacement: '  if (false) {',
       test: /not ok \d+ - insufficient evidence abstains/ },
     { name: 'rollback_restores_ticket', file: 'src/pattern-runtime.js',
@@ -54,7 +57,7 @@ try {
       replacement: '        const updated = { version: run.version }, _ignored = this.#store.observe(taskId, \'pattern_abstained\'',
       test: /not ok \d+ - an abstaining pattern still lets analysis run/ },
     { name: 'hit_still_calls_analyzer', file: 'src/exceptions.js',
-      old: "        return { status: 'pattern_applied', run: this.#store.getRun(taskId), decision };",
+      old: "        return { status: 'pattern_applied', run, decision, meta: { ...meta, pattern: decision } };",
       replacement: '        void decision;',
       test: /not ok \d+ - an approved pattern answers the sixth case/ },
   ];
@@ -66,7 +69,7 @@ try {
     writeFileSync(filename, original.replace(mutant.old, mutant.replacement));
     const syntax = run(['--check', filename], `${mutant.name}-syntax`);
     assert.equal(syntax.status, 0, syntax.output);
-    const result = run(['--test', ...tests], mutant.name);
+    const result = run(testArgs, mutant.name);
     observed.push({ name: mutant.name, exitCode: result.status,
       killed: result.status === 1 && result.error === null && mutant.test.test(result.output) });
     writeFileSync(filename, original);

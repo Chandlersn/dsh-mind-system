@@ -23,7 +23,8 @@ try {
   const testsInOrder = ['test/pattern-resolver.test.js', 'test/csv-recipe.test.js', 'test/pattern-automation.test.js'];
   const staged = stageModuleClosure(source, root, testsInOrder);
   const tests = testsInOrder.map((file) => join(staged, file));
-  const baseline = run(['--test', ...tests], 'baseline');
+  const testArgs = ['--test', '--test-reporter=tap', ...tests];
+  const baseline = run(testArgs, 'baseline');
   assert.equal(baseline.status, 0, baseline.output);
   const mutants = [
     // Activation must never be inferred from evidence alone: with no policy and no ticket, abstain.
@@ -85,7 +86,7 @@ try {
       test: /not ok \d+ - a pattern that wants human review cannot be auto-confirmed/ },
     // The run requirement is what stops a single task from manufacturing confidence.
     { name: 'automation_ignores_run_requirement', file: 'src/pattern-approval.js',
-      old: '  if (independentRuns < minRuns) {',
+      old: '  if (!Number.isSafeInteger(independentRuns) || independentRuns < minRuns) {',
       replacement: '  if (false) {',
       test: /not ok \d+ - the first evidence is never enough/ },
     // Issuing a ticket must not skip the version binding.
@@ -102,7 +103,7 @@ try {
     writeFileSync(filename, original.replace(mutant.old, mutant.replacement));
     const syntax = run(['--check', filename], `${mutant.name}-syntax`);
     assert.equal(syntax.status, 0, syntax.output);
-    const result = run(['--test', ...tests], mutant.name);
+    const result = run(testArgs, mutant.name);
     observed.push({ name: mutant.name, exitCode: result.status,
       killed: result.status === 1 && result.error === null && mutant.test.test(result.output) });
     writeFileSync(filename, original);

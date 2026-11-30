@@ -31,7 +31,7 @@
 
 `summarizePatternEvidence`按**独立run**计数：同一run内反复修正只算一个独立样本；重复回执按`repairId`去重。`eligible`要求独立run数达阈值**且**成功率达标，两个条件缺一不可。
 
-字节级用例：一个run里四次成功修复 → `samples:4, independentRuns:1, insufficient_runs`；三个run各修一次 → 合格候选；混入一次已验证失败后成功率降到0.667，在0.9阈值下判`insufficient_success`。
+本阶段的隔离用例显式配置三个独立任务。一个 run 内四次成功修复得到 `samples:4, independentRuns:1, insufficient_runs`。三个 run 各修一次形成候选。混入已验证失败后，成功率 0.667 在 0.9 的测试阈值下判为 `insufficient_success`。现行默认门槛见[融合计划第 7 节](DUAL-LOOP-INTEGRATION-PLAN.md#7-跨任务回写与既有记忆融合)。
 
 ## 5. 候选不是规则
 

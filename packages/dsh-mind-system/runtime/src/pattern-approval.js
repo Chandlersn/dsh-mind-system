@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { RuntimeContractError, jsonSnapshot, requireString } from './contracts.js';
+import { AUTOMATIC_PATTERN_DEFAULT_SUCCESS_RATE, validatePatternEvidenceThreshold } from './repair-patterns.js';
 
 const fail = (code, message) => { throw new RuntimeContractError(code, message); };
 const HASH = /^[a-f0-9]{64}$/;
@@ -106,15 +107,14 @@ export function rejectBorrowedTicket(candidate) {
  * of the human gate; it is a bounded delegation with every condition checkable:
  *
  * - Opt-in only. The caller must pass an object; there is no default that silently enables it.
- * - Never on the first evidence: the requirement is strictly above the resolver's own threshold, so a
- *   pattern only auto-confirms after it already cleared the normal bar.
+ * - The declared automation requirements are applied on top of the candidate evidence threshold.
  * - Never for out-of-scope or review-required patterns: those still need a person.
  * - Short-lived, and bound to a distinct pattern version, so any edit to the pattern disables it.
  * - The ticket records that it was machine-issued, so an audit can always tell the two apart.
  *
  * An auto ticket is a real confirmed approval: `approvalApplies` accepts it, and revocation still works.
  */
-export function confirmApprovalAutomatically(pending, { automation = null, evidence, pattern, now = Date.now } = {}) {
+export function confirmApprovalAutomatically(pending, { automation = null, evidence, threshold, pattern, now = Date.now } = {}) {
   if (automation === null || typeof automation !== 'object' || Array.isArray(automation)) {
     fail('automation_disabled', 'Automatic confirmation must be explicitly enabled by the caller.');
   }
@@ -127,16 +127,22 @@ export function confirmApprovalAutomatically(pending, { automation = null, evide
   if (value.requiresHumanReview === true) {
     fail('automation_not_permitted', 'A pattern requiring human review cannot be auto-confirmed.');
   }
-  const minRuns = automation.minIndependentRuns;
-  if (!Number.isSafeInteger(minRuns) || minRuns < 2) {
+  const declaredRuns = automation.minIndependentRuns;
+  if (!Number.isSafeInteger(declaredRuns) || declaredRuns < 2) {
     fail('automation_not_permitted', 'Automatic confirmation needs a declared independent-run requirement.');
   }
+  const candidateThreshold = validatePatternEvidenceThreshold(threshold, 2);
+  const minRuns = Math.max(declaredRuns, candidateThreshold.minRuns);
   const independentRuns = evidence?.independentRuns ?? 0;
-  if (independentRuns < minRuns) {
+  if (!Number.isSafeInteger(independentRuns) || independentRuns < minRuns) {
     fail('automation_evidence_insufficient', `Automatic confirmation needs ${minRuns} independent runs, saw ${independentRuns}.`);
   }
   const checked = validateVerificationLike(evidence);
-  if (checked.successRate < (automation.minSuccessRate ?? 0.8)) {
+  const declaredSuccessRate = automation.minSuccessRate ?? AUTOMATIC_PATTERN_DEFAULT_SUCCESS_RATE;
+  if (typeof declaredSuccessRate !== 'number' || !(declaredSuccessRate >= 0 && declaredSuccessRate <= 1)) {
+    fail('automation_not_permitted', 'Automatic confirmation needs a valid success-rate requirement.');
+  }
+  if (checked.successRate < Math.max(candidateThreshold.minSuccessRate, declaredSuccessRate)) {
     fail('automation_success_rate_too_low', 'Automatic confirmation requires a high success rate.');
   }
   if (now() >= value.expiresAt) fail('approval_expired', 'The approval request expired before confirmation.');

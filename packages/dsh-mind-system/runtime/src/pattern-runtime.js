@@ -1,5 +1,6 @@
 import { RuntimeContractError, jsonSnapshot, requireString } from './contracts.js';
 import { approvalApplies } from './pattern-approval.js';
+import { validatePatternEvidenceThreshold } from './repair-patterns.js';
 
 const fail = (code, message) => { throw new RuntimeContractError(code, message); };
 
@@ -8,7 +9,7 @@ const fail = (code, message) => { throw new RuntimeContractError(code, message);
  * that still applies, a matching scope/trigger/tool, an unchanged version, and a pattern that has actually
  * proven itself on several independent runs. Anything short of that abstains and lets analysis run.
  */
-export function matchPattern({ approval, pattern, context, evidence, now = Date.now } = {}) {
+export function matchPattern({ approval, pattern, context, evidence, threshold, now = Date.now } = {}) {
   requireString(context?.scopeRef, 'context.scopeRef');
   requireString(context?.trigger, 'context.trigger');
   requireString(context?.toolName, 'context.toolName');
@@ -32,7 +33,12 @@ export function matchPattern({ approval, pattern, context, evidence, now = Date.
     // A new template version is a new environment; an old pattern must not silently keep working.
     return Object.freeze({ hit: false, reason: 'out_of_scope:recipeVersion', analysesSuppressed: false });
   }
-  if (evidence?.eligible !== true || (evidence.independentRuns ?? 0) < (evidence.minRuns ?? 0)) {
+  const { minRuns, minSuccessRate } = validatePatternEvidenceThreshold(threshold, 2);
+  // Honor a stricter legacy evidence minimum without letting evidence set a lower policy.
+  const reportedMinRuns = evidence?.minRuns ?? minRuns;
+  if (evidence?.eligible !== true || !Number.isSafeInteger(evidence.independentRuns)
+    || !Number.isSafeInteger(reportedMinRuns) || evidence.independentRuns < Math.max(minRuns, reportedMinRuns)
+    || typeof evidence.successRate !== 'number' || !(evidence.successRate >= minSuccessRate && evidence.successRate <= 1)) {
     return Object.freeze({ hit: false, reason: 'evidence_insufficient', analysesSuppressed: false });
   }
   return Object.freeze({ hit: true, reason: 'approved_pattern_hit', analysesSuppressed: true,

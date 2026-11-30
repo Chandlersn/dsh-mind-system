@@ -9,8 +9,8 @@ const root = join(here, '..');
 const src = join(root, 'src/pattern-resolver.js');
 const original = readFileSync(src, 'utf8');
 const mutations = [
-  ['revert-flatten', 'summarizePatternEvidence(flattenPatternEvidence(entries), { minRuns, minSuccessRate })',
-    'summarizePatternEvidence(entries, { minRuns, minSuccessRate })'],
+  ['revert-flatten', 'summarizePatternEvidence(flattenPatternEvidence(entries), threshold)',
+    'summarizePatternEvidence(entries, threshold)'],
 ];
 const tests = ['test/pattern-resolver.test.js', 'test/pattern-cross-task-e2e.test.js'];
 let killed = 0;

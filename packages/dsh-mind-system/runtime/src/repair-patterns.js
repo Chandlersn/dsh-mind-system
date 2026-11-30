@@ -4,6 +4,21 @@ import { RuntimeContractError, jsonSnapshot, requireString } from './contracts.j
 const fail = (code, message) => { throw new RuntimeContractError(code, message); };
 const HASH = /^[a-f0-9]{64}$/;
 
+// v1.1, docs/DUAL-LOOP-INTEGRATION-PLAN.md §7. Changes require user confirmation.
+// If loosening to 3 / 0.66 is approved, change only this line in code and sync the plan.
+export const PATTERN_EVIDENCE_THRESHOLD = Object.freeze({ minRuns: 5, minSuccessRate: 0.70 });
+// An opted-in automation policy without an explicit success rate already requires 0.80.
+export const AUTOMATIC_PATTERN_DEFAULT_SUCCESS_RATE = 0.80;
+
+export function validatePatternEvidenceThreshold({ minRuns = PATTERN_EVIDENCE_THRESHOLD.minRuns,
+  minSuccessRate = PATTERN_EVIDENCE_THRESHOLD.minSuccessRate } = {}, minimumRuns = 1) {
+  if (!Number.isSafeInteger(minRuns) || minRuns < minimumRuns || typeof minSuccessRate !== 'number'
+    || !(minSuccessRate > 0 && minSuccessRate <= 1)) {
+    fail('invalid_pattern_policy', 'A bounded run requirement and success rate are required.');
+  }
+  return { minRuns, minSuccessRate };
+}
+
 /**
  * A pattern is identified by what it actually constrains, never by an exit code or a model's label.
  * Two failures that differ only in their transient message are the same pattern; two different tools
@@ -53,12 +68,9 @@ export function classifyRepairEvidence(entry) {
  * Aggregate per-pattern evidence. Independent samples are keyed by run, so one run cannot manufacture
  * confidence by repairing itself repeatedly.
  */
-export function summarizePatternEvidence(entries, { minRuns = 3, minSuccessRate = 0.66 } = {}) {
+export function summarizePatternEvidence(entries, threshold) {
   if (!Array.isArray(entries)) fail('invalid_pattern_evidence', 'Pattern evidence must be an array.');
-  if (!Number.isSafeInteger(minRuns) || minRuns < 1 || typeof minSuccessRate !== 'number'
-    || !(minSuccessRate > 0 && minSuccessRate <= 1)) {
-    fail('invalid_pattern_policy', 'A bounded run requirement and success rate are required.');
-  }
+  const { minRuns, minSuccessRate } = validatePatternEvidenceThreshold(threshold);
   const byPattern = new Map();
   for (const entry of entries) {
     const classified = classifyRepairEvidence(entry);

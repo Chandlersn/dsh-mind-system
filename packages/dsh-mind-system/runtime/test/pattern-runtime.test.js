@@ -66,6 +66,16 @@ test('insufficient evidence abstains even when the approval is otherwise valid',
   }
 });
 
+test('reuse applies policy thresholds even when the evidence claims to qualify', () => {
+  const approval = approved();
+  const match = item => matchPattern({ approval, pattern: pattern(), context: context(), evidence: item, now: () => 3000 });
+  for (const item of [evidence({ independentRuns: 3, minRuns: 3 }), evidence({ successRate: 0.69 }),
+    evidence({ successRate: undefined }), evidence({ minRuns: 6 })]) {
+    assert.equal(match(item).reason, 'evidence_insufficient');
+  }
+  assert.equal(match(evidence({ successRate: 0.70 })).hit, true);
+});
+
 test('editing the approved pattern stops the hit without touching the approval record', () => {
   const approval = approved();
   const edited = matchPattern({ approval, pattern: pattern({ statement: 'Replace anything.' }),

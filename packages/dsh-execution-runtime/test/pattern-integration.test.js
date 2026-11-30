@@ -58,7 +58,7 @@ async function fixture(t, { patterns = null } = {}) {
 }
 
 const hitting = () => matchPattern({ approval, pattern,
-  evidence: { eligible: true, independentRuns: 6, minRuns: 3 },
+  evidence: { eligible: true, independentRuns: 6, successRate: 1 },
   context: { scopeRef: 'pattern-scope', trigger: 'verification_failed', toolName: 'runtime_write_json',
     recipeId: 'json-normalize', recipeVersion: '1' }, now: () => 3000 });
 

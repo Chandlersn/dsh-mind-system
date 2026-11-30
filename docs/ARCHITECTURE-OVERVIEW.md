@@ -169,7 +169,7 @@ scheduler.run(task)
 
 ④  真实任务样本 = 0
    活动库 ~/.dsh/execution-runtime/runtime.sqlite 不存在。
-   阈值（3 独立任务）与聚合逻辑都在，但没有数据。
+   已实现独立任务聚合。历史审计时尚无样本，现行门槛见[融合计划第 7 节](DUAL-LOOP-INTEGRATION-PLAN.md#7-跨任务回写与既有记忆融合)。
 
 ⑤  阶段五对照实验未做
    DR-17/18：三组对照（既有循环 / 纯规则 / 规则+Jev）、P50/P95、成本、漏判率。

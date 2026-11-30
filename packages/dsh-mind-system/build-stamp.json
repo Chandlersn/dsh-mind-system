@@ -1329,7 +1329,7 @@
     },
     "runtime/scripts/threshold-three-live.mjs": {
       "source": "dsh-execution-runtime/scripts/threshold-three-live.mjs",
-      "sha256": "f2e71d8dd3877b0c595d8935b3485ef6c8174d66c84872634a630f9c16ebc80c"
+      "sha256": "841879c20ef4e47a5c2728def1a4d49be9a31ba454ce56afbba31c90d909d0d0"
     },
     "runtime/scripts/tune-detector-vocab.mjs": {
       "source": "dsh-execution-runtime/scripts/tune-detector-vocab.mjs",
@@ -1377,7 +1377,7 @@
     },
     "runtime/scripts/verify-hit-mutations.mjs": {
       "source": "dsh-execution-runtime/scripts/verify-hit-mutations.mjs",
-      "sha256": "09b61d6d8f89dde1e2a2dfec00f5720e66493c7230337969ac35dc314279eabc"
+      "sha256": "b14eee31401eea528d20e8720b96b8adc8199d5a120f32af6226ef5a8f21b8fc"
     },
     "runtime/scripts/verify-intervention.mjs": {
       "source": "dsh-execution-runtime/scripts/verify-intervention.mjs",
@@ -1405,11 +1405,11 @@
     },
     "runtime/scripts/verify-loop-mutations.mjs": {
       "source": "dsh-execution-runtime/scripts/verify-loop-mutations.mjs",
-      "sha256": "0642a70886eac1af86120e9e741ca357226f8afb0472564cb4f86ba57deed248"
+      "sha256": "a585b4f07290b64aadd484ecebd1d78500a19edd25cf7e12e4783896f5260f32"
     },
     "runtime/scripts/verify-pattern-flatten-mutations.mjs": {
       "source": "dsh-execution-runtime/scripts/verify-pattern-flatten-mutations.mjs",
-      "sha256": "22ed85ef4edfcf737702238ae8a18014801e98b9ecb32f4dd49dd3abb963cef5"
+      "sha256": "c7f3d59184d8a2e25ee9cdef9874b196c91d321d1eaa3b51b79f6edacce12463"
     },
     "runtime/scripts/verify-pattern-mutations.mjs": {
       "source": "dsh-execution-runtime/scripts/verify-pattern-mutations.mjs",
@@ -1529,15 +1529,15 @@
     },
     "runtime/src/pattern-approval.js": {
       "source": "dsh-execution-runtime/src/pattern-approval.js",
-      "sha256": "cba9d581983a426007cbe3967c6b0f45e3d40f7914a5ac13c5392e20191df193"
+      "sha256": "75ea223b3c736058ad45193b87eae08b4848ebdb6f55b0d31e6acd32a52bc673"
     },
     "runtime/src/pattern-resolver.js": {
       "source": "dsh-execution-runtime/src/pattern-resolver.js",
-      "sha256": "51280fad5aae6e9f7cab694cbc6a4462dbda6a19af62b2c8293e3d5cb8cbe02f"
+      "sha256": "effb18b3a6e399357d4f385145c14457ee018897dcbf87e7534635f1ba89daf7"
     },
     "runtime/src/pattern-runtime.js": {
       "source": "dsh-execution-runtime/src/pattern-runtime.js",
-      "sha256": "b14bb534249c940984f75bf5f850783f583be2e210724dce60a2dacef0180641"
+      "sha256": "900101d04dd8e29b78b1d0f136c4db6ec44367ee69c078e4d3f2d8e08224b38a"
     },
     "runtime/src/phase1-contract.js": {
       "source": "dsh-execution-runtime/src/phase1-contract.js",
@@ -1565,7 +1565,7 @@
     },
     "runtime/src/repair-patterns.js": {
       "source": "dsh-execution-runtime/src/repair-patterns.js",
-      "sha256": "3f49172227df1eb21ce7e507b6967a8a5cf64445e6b2e44d5d08a0afef542652"
+      "sha256": "9cce7f47e75f60a5c169ac279577e5572ddd5c605a977fcb8b3d90238fbbc92b"
     },
     "runtime/src/rollback.js": {
       "source": "dsh-execution-runtime/src/rollback.js",
@@ -1793,7 +1793,7 @@
     },
     "runtime/test/pattern-automation.test.js": {
       "source": "dsh-execution-runtime/test/pattern-automation.test.js",
-      "sha256": "73d687ce115b1597c4eaa925625fb455f2d8a6baa5e54bf472743bd84ee6402f"
+      "sha256": "b70ce1781c854e00385191c081770eed676e818e5894d6e893e83e1cc5119c16"
     },
     "runtime/test/pattern-cross-task-e2e.test.js": {
       "source": "dsh-execution-runtime/test/pattern-cross-task-e2e.test.js",
@@ -1801,15 +1801,15 @@
     },
     "runtime/test/pattern-integration.test.js": {
       "source": "dsh-execution-runtime/test/pattern-integration.test.js",
-      "sha256": "4e38a9c4b4685f457edd9582d6a785d619c042db6caa2aa797fe04b99ae6342d"
+      "sha256": "f5a9a77a07b6ddead62b6aaabdcc9b93a78b3b91593fbe35dfb4874089303adc"
     },
     "runtime/test/pattern-resolver.test.js": {
       "source": "dsh-execution-runtime/test/pattern-resolver.test.js",
-      "sha256": "78f1bd9c52d3f58d661b5f2bb0f6ba045aed9f41e33475f56cd168f6d67cdb60"
+      "sha256": "5ca74809c1456afcffab9aa079f85fd9c2c84781374b470bccab5b3a620491af"
     },
     "runtime/test/pattern-runtime.test.js": {
       "source": "dsh-execution-runtime/test/pattern-runtime.test.js",
-      "sha256": "76930877acbe16c928ac5b10240e6afa7eccd983b027842742324f232d86ee29"
+      "sha256": "73f5fefcc895ea2f667c4e0cfb7e9ef1c26028a47a5094aa8369e8fe7ab6f04c"
     },
     "runtime/test/pattern-tool.test.js": {
       "source": "dsh-execution-runtime/test/pattern-tool.test.js",

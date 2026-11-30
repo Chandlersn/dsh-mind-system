@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPatternResolver, describePatternEvidence, evidenceFromRepairs } from '../src/pattern-resolver.js';
 import { confirmApproval, proposeApproval, revokeApproval } from '../src/pattern-approval.js';
+import { PATTERN_EVIDENCE_THRESHOLD } from '../src/repair-patterns.js';
 
 /**
  * The resolver is where the self-iterating loop closes: evidence becomes a reusable decision without a
@@ -47,10 +48,10 @@ const samples = (patternId, runs, succeeded = true) => Array.from({ length: runs
 
 test('a proven pattern is resolved from evidence without the caller naming it', () => {
   const body = patternBody();
-  const resolve = createPatternResolver({ store: stubStore(samples('p1', 4)),
+  const resolve = createPatternResolver({ store: stubStore(samples('p1', PATTERN_EVIDENCE_THRESHOLD.minRuns)),
     ...approved(body), now: () => 1000 });
   const found = resolve('t1', run());
-  assert.ok(found, 'Four independent runs with a live approval must be reusable.');
+  assert.ok(found, 'Threshold evidence with a live approval must be reusable.');
   assert.equal(found.patternId, 'p1');
   assert.equal(found.decision.hit, true);
 });
@@ -66,12 +67,28 @@ const groupedSamples = (patternId, runs, succeeded = true) => [{
 
 test('a pattern is resolved from the real grouped store evidence shape', () => {
   const body = patternBody();
-  const resolve = createPatternResolver({ store: stubStore(groupedSamples('p1', 4)),
+  const resolve = createPatternResolver({ store: stubStore(groupedSamples('p1', PATTERN_EVIDENCE_THRESHOLD.minRuns)),
     ...approved(body), now: () => 1000 });
   const found = resolve('t1', run());
   assert.ok(found, 'Grouped store evidence must be flattened and reused, not rejected.');
   assert.equal(found.patternId, 'p1');
   assert.equal(found.decision.hit, true);
+});
+
+test('the v1.1 default requires both independent runs and the unrounded success rate', () => {
+  const resolve = entries => createPatternResolver({ store: stubStore(entries), ...approved(patternBody()), now: () => 1000 });
+  assert.equal(resolve(samples('p1', 3))('t1', run()), null);
+  const withFailures = (passes, failures) => [...samples('p1', passes), ...samples('p1', failures, false)
+    .map((entry, index) => ({ ...entry, repairId: `failure-${index}`, taskId: `failure-${index}` }))];
+  const below = withFailures(4, 2);
+  assert.equal(describePatternEvidence(below)[0].eligible, false);
+  assert.equal(resolve(below)('t1', run()), null);
+  const roundsUp = withFailures(699, 300);
+  assert.equal(describePatternEvidence(roundsUp)[0].successRate, 0.70);
+  assert.equal(resolve(roundsUp)('t1', run()), null);
+  const atRate = withFailures(7, 3);
+  assert.equal(describePatternEvidence(atRate)[0].eligible, true);
+  assert.equal(resolve(atRate)('t1', run()).decision.hit, true);
 });
 
 test('no approval means no reuse, however strong the evidence', () => {

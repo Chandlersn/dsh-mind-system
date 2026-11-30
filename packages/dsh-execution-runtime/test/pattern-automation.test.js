@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { confirmApproval, confirmApprovalAutomatically, proposeApproval, revokeApproval,
   approvalApplies, patternVersionOf } from '../src/pattern-approval.js';
+import { PATTERN_EVIDENCE_THRESHOLD } from '../src/repair-patterns.js';
 
 /**
  * The auto-confirmation policy is the one place where a machine may issue a ticket. Every test here is
@@ -59,6 +60,17 @@ test('a mediocre success rate is refused rather than rounded up', () => {
     evidence: evidence({ successRate: 0.79 }), pattern: pattern() }), { code: 'automation_success_rate_too_low' });
   assert.throws(() => confirmApprovalAutomatically(pending(), { automation: automation(),
     evidence: evidence({ successRate: undefined }), pattern: pattern() }), { code: 'automation_evidence_insufficient' });
+});
+
+test('automation must declare its run requirement and cannot lower the candidate defaults', () => {
+  const confirm = (policy, observed) => confirmApprovalAutomatically(pending(), {
+    automation: automation(policy), evidence: evidence(observed), pattern: pattern(), now: () => 2000,
+  });
+  assert.throws(() => confirm({ minIndependentRuns: undefined }), { code: 'automation_not_permitted' });
+  assert.throws(() => confirm({}, { independentRuns: 4 }), { code: 'automation_evidence_insufficient' });
+  assert.throws(() => confirm({ minSuccessRate: 0.66 }, { successRate: 0.69 }), { code: 'automation_success_rate_too_low' });
+  assert.throws(() => confirm({ minSuccessRate: undefined }, { successRate: 0.79 }), { code: 'automation_success_rate_too_low' });
+  assert.equal(confirm({ minSuccessRate: 0.70 }, { successRate: 0.70 }).status, 'confirmed');
 });
 
 test('a pattern that wants human review cannot be auto-confirmed', () => {
@@ -144,7 +156,7 @@ test('with automation enabled the loop reuses a proven pattern without a human t
     verifierId: 'csv-source-output', verifierVersion: '1', trigger: 'verification_failed',
     toolName: 'runtime_write_text', statement: 'The verified output differs from the source projection.',
     negativeType: 'out_of_scope_scenario', keywords: ['output', 'mismatch'] };
-  const resolve = createPatternResolver({ store: resolverStore(resolverSamples(4)), patterns: [body],
+  const resolve = createPatternResolver({ store: resolverStore(resolverSamples(PATTERN_EVIDENCE_THRESHOLD.minRuns)), patterns: [body],
     automation: automation(), now: () => 1000 });
   const found = resolve('t1', resolverRun());
   assert.ok(found, 'A proven pattern must become usable once automation is explicitly enabled.');
@@ -160,7 +172,7 @@ test('the same evidence reuses nothing when automation stays off', async () => {
     verifierId: 'csv-source-output', verifierVersion: '1', trigger: 'verification_failed',
     toolName: 'runtime_write_text', statement: 'The verified output differs from the source projection.',
     negativeType: 'out_of_scope_scenario', keywords: ['output', 'mismatch'] };
-  const resolve = createPatternResolver({ store: resolverStore(resolverSamples(4)), patterns: [body],
+  const resolve = createPatternResolver({ store: resolverStore(resolverSamples(PATTERN_EVIDENCE_THRESHOLD.minRuns)), patterns: [body],
     now: () => 1000 });
   assert.equal(resolve('t1', resolverRun()), null, 'Without an explicit policy nothing is reused.');
 });

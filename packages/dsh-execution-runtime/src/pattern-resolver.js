@@ -1,5 +1,5 @@
 import { RuntimeContractError, requireString } from './contracts.js';
-import { patternIdentity, summarizePatternEvidence } from './repair-patterns.js';
+import { patternIdentity, summarizePatternEvidence, validatePatternEvidenceThreshold } from './repair-patterns.js';
 import { confirmApprovalAutomatically, proposeApproval } from './pattern-approval.js';
 import { matchPattern } from './pattern-runtime.js';
 
@@ -50,7 +50,7 @@ export function flattenPatternEvidence(entries) {
  *   analysis — never as an implicit pass.
  */
 export function createPatternResolver({ store, approvals = [], patterns = [], automation = null,
-  minRuns = 3, minSuccessRate = 0.66, now = Date.now } = {}) {
+  minRuns, minSuccessRate, now = Date.now } = {}) {
   if (!store || typeof store.readRepairTrace !== 'function') {
     fail('invalid_pattern_resolver', 'A store with repair history is required.');
   }
@@ -59,9 +59,7 @@ export function createPatternResolver({ store, approvals = [], patterns = [], au
   if (automation !== null && (typeof automation !== 'object' || Array.isArray(automation))) {
     fail('invalid_pattern_resolver', 'An automatic policy must be an explicit object.');
   }
-  if (!Number.isSafeInteger(minRuns) || minRuns < 2) {
-    fail('invalid_pattern_policy', 'At least two independent runs are required before a pattern may be reused.');
-  }
+  const threshold = validatePatternEvidenceThreshold({ minRuns, minSuccessRate }, 2);
   // The reviewed bodies, keyed by the identity the approval refers to: an approval says "this pattern was
   // reviewed", so the text it covers has to be resolvable separately from the ticket.
   const registry = new Map(patterns.map((item) => [item?.patternId, Object.freeze({ ...item })]));
@@ -93,9 +91,11 @@ export function createPatternResolver({ store, approvals = [], patterns = [], au
     // A pattern can only be considered when every constraint it names is knowable; otherwise abstain
     // instead of matching on a missing key.
     if (Object.values(context).some((value) => value === null)) return null;
-    const summarized = summarizePatternEvidence(flattenPatternEvidence(entries), { minRuns, minSuccessRate });
+    const summarized = summarizePatternEvidence(flattenPatternEvidence(entries), threshold);
     for (const candidate of summarized) {
       if (!candidate.eligible) continue;
+      const evidence = { eligible: true, independentRuns: candidate.independentRuns,
+        successRate: candidate.successes / candidate.samples };
       // The approval is a credential, not a body: confirming it does not copy the pattern text. The body
       // must come from the registry of what was actually reviewed, because a version hash over a
       // synthesized stub could never equal the version the human approved — and inventing one here would
@@ -109,15 +109,13 @@ export function createPatternResolver({ store, approvals = [], patterns = [], au
         if (automation === null) continue;
         try {
           const request = proposeApproval({ ...approved, activatable: false }, { requestedBy: 'resolver', now });
-          approval = confirmApprovalAutomatically(request, { automation,
-            evidence: { independentRuns: candidate.independentRuns, successRate: candidate.successRate },
-            pattern: approved, now });
+          approval = confirmApprovalAutomatically(request, { automation, threshold, pattern: approved, now,
+            evidence: { independentRuns: candidate.independentRuns, successRate: candidate.successRate } });
           issued.push(approval);
         } catch { continue; }
       }
       const pattern = { ...approved };
-      const decision = matchPattern({ approval, pattern, context,
-        evidence: { eligible: true, independentRuns: candidate.independentRuns, minRuns }, now });
+      const decision = matchPattern({ approval, pattern, context, evidence, threshold, now });
       if (decision.hit === true) {
         return Object.freeze({ ...pattern, patternId: candidate.patternId, decision,
           automatic: approval.confirmedBy?.startsWith('automation:') === true });
