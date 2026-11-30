@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { apply } from '../server.js';
@@ -198,4 +198,49 @@ test('pre-step dispatch honors requested roots even when the index suggests anot
   queries.length = 0;
   await invoke('只查能力台账中 SAG CLI 的正文', cases.length + 1);
   assert.deepEqual(queries, ['sag cli']);
+});
+
+test('the two architecture edges fire on body hits and stay quiet on zero results', async t => {
+  const files = await fixture(t);
+  await writeFile(path.join(files.root, 'MEMORY.md'), '# Memory\n\n## 决策共识 / 规范\n\n- 太阳能 LOCAL_POINTER\n');
+  const activity = path.join(files.home, 'storages', 'sag-activity.jsonl');
+  const readActivity = async () => {
+    try {
+      return (await readFile(activity, 'utf8')).split('\n').filter(Boolean).map(JSON.parse);
+    } catch { return []; }
+  };
+
+  // 1) A body hit: dispatch, one result, and a recall join.
+  let answer = { ok: true, results: [{ path: files.file, content: '太阳能 BODY' }] };
+  const invoke = hostEntry(t, files, async () => answer);
+  assert.match(textOf(await invoke(question, 1)), /太阳能 BODY/);
+  let rows = await readActivity();
+  assert.deepEqual(rows.map(r => `${r.kind}:${r.outcome}`), ['dispatch:unknown', 'result:success', 'recall_join:success']);
+
+  // 2) Zero results: a real search that returned nothing is NOT a join.
+  answer = { ok: true, results: [] };
+  await invoke(question, 2);
+  rows = (await readActivity()).slice(3);
+  assert.deepEqual(rows.map(r => `${r.kind}:${r.outcome}`), ['dispatch:unknown', 'result:failed']);
+});
+
+test('a cancelled or never-dispatched search leaves no false success behind', async t => {
+  const files = await fixture(t);
+  await writeFile(path.join(files.root, 'MEMORY.md'), '# Memory\n\n## 决策共识 / 规范\n\n- 太阳能 LOCAL_POINTER\n');
+  const activity = path.join(files.home, 'storages', 'sag-activity.jsonl');
+  const rows = async () => {
+    try { return (await readFile(activity, 'utf8')).split('\n').filter(Boolean).map(JSON.parse); }
+    catch { return []; }
+  };
+
+  // 3) Timeout: the search never settles, so the batch must not claim a success.
+  const { recallSagPassages: passages } = await import('../src/recall-sag.js');
+  const timedOut = await passages(plan, { root: files.root, deadline: performance.now() + 1000,
+    budget: 2048, search: () => new Promise(() => {}) });
+  assert.equal(timedOut, '');
+
+  // 4) No call at all: a rejected turn must not append anything.
+  const entry = hostEntry(t, files, async () => { throw new Error('must not be called'); });
+  await entry(question, 1, 'reject');
+  assert.deepEqual(await rows(), []);
 });
