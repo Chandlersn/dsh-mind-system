@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { isAbsolute, normalize } from 'node:path';
 import { validateRepairAction } from './analyzer.js';
 import { buildRecipeFromSpec, recipeIdentity } from './recipe-factory.js';
+import { assessDistillationOutput } from './distillation-verifier.js';
 import { RuntimeContractError, jsonSnapshot, requireString, validateAcceptanceContract, validateBudget, validateCandidate, validateTask, validateTaskProvenance, validateVerification } from './contracts.js';
 
 const error = (code, message) => new RuntimeContractError(code, message);
@@ -387,7 +388,7 @@ export class RuntimeStore {
   }
 
   /** Bindings are supplied only by trusted host callers; this store is not a trust boundary. */
-  createRun(input, { acceptanceBinding, recipeBinding } = {}) {
+  createRun(input, { acceptanceBinding, recipeBinding, distillationGoal } = {}) {
     let binding;
     if (acceptanceBinding !== undefined) {
       const value = storageSnapshot(acceptanceBinding);
@@ -430,11 +431,25 @@ export class RuntimeStore {
         (task_id, recipe_id, recipe_version, identity_json, origin_json) VALUES (?, ?, ?, ?, ?)`)
         .run(task.taskId, recipeBinding.recipeId, recipeBinding.version, recipeBinding.identity,
           JSON.stringify(Object.hasOwn(task, 'origin') ? { kind: 'declared', value: task.origin } : { kind: 'unknown' }));
-      this.#event(task.taskId, null, 'run_created', { task });
+      this.#event(task.taskId, null, 'run_created', { task,
+        ...(distillationGoal === undefined ? {} : { distillationGoal }) });
       if (binding) this.#db.prepare('INSERT INTO acceptance_bindings (task_id, native_ref, contract_json, authority_json) VALUES (?, ?, ?, ?)')
         .run(task.taskId, binding.nativeRef, JSON.stringify(binding.contract), binding.authority === null ? null : JSON.stringify(binding.authority));
       return this.getRun(task.taskId);
     });
+  }
+
+  getDistillationGoal(taskId) {
+    const event = this.#db.prepare(`SELECT json_extract(payload_json, '$.distillationGoal') AS goal
+      FROM events WHERE task_id = ? AND kind = 'run_created' ORDER BY sequence LIMIT 1`).get(taskId);
+    return typeof event?.goal === 'string' ? JSON.parse(event.goal) : null;
+  }
+
+  getDistillationAssessment(taskId, attemptId) {
+    const event = this.#db.prepare(`SELECT json_extract(payload_json, '$.independentAcceptance') AS assessment
+      FROM events WHERE task_id = ? AND attempt_id = ? AND kind = 'outcome_recorded' ORDER BY sequence DESC LIMIT 1`)
+      .get(taskId, attemptId);
+    return typeof event?.assessment === 'string' ? JSON.parse(event.assessment) : null;
   }
 
   /** Report only future bindings and the current run state; origin is caller-declared. */
@@ -908,24 +923,34 @@ export class RuntimeStore {
       if (attempt.status === 'reserved' && outcome.status !== 'not_started') {
         throw error('invalid_attempt_state', 'A tool outcome requires a persisted dispatch-start record.');
       }
+      const assessGoal = outcome.status === 'succeeded' && (verification.goalSatisfied === true || verification.status === 'fail');
+      const goal = assessGoal ? this.getDistillationGoal(taskId) : null;
+      const independentAcceptance = goal === null ? null : assessDistillationOutput(JSON.parse(row.task_json), goal, verification);
+      const held = independentAcceptance !== null && (independentAcceptance.status === 'verifier_disagreement'
+        || (verification.goalSatisfied === true && independentAcceptance.status !== 'pass'));
+      const committedState = held ? undefined : state;
       const unknown = outcome.status === 'outcome_unknown' || verification.status === 'unknown';
       const status = unknown ? 'reconciling'
         : outcome.status === 'not_started' ? notStartedStatus
+          : held ? 'waiting_human'
           : verification.goalSatisfied === true ? 'completed'
           : verification.status === 'pass' ? 'running' : 'waiting_analysis';
       this.#db.prepare('UPDATE attempts SET status = ?, outcome_json = ?, verification_json = ? WHERE attempt_id = ?')
         .run(unknown ? 'unknown' : 'settled', JSON.stringify(outcome), JSON.stringify(verification), attemptId);
-      const reason = ['running', 'completed'].includes(status) ? null
+      const holdReason = held && (independentAcceptance.status === 'verifier_disagreement'
+        ? `independent_acceptance_${independentAcceptance.reason}` : 'independent_acceptance_unavailable');
+      const reason = holdReason || (['running', 'completed'].includes(status) ? null
         : typeof verification.reason === 'string' ? verification.reason
-          : typeof outcome.error?.code === 'string' ? outcome.error.code : null;
+          : typeof outcome.error?.code === 'string' ? outcome.error.code : null);
       this.#db.prepare('UPDATE runs SET status = ?, reason = ?, state_json = ?, version = version + 1, updated_at = ? WHERE task_id = ?')
-        .run(status, reason, state === undefined ? row.state_json : JSON.stringify(state), this.#now(), taskId);
+        .run(status, reason, committedState === undefined ? row.state_json : JSON.stringify(committedState), this.#now(), taskId);
       this.#event(taskId, attemptId, 'outcome_recorded', { outcome, verification, status,
-        ...(state === undefined ? {} : { nextState: state }) });
-      if (checkpointEnvironment !== undefined && outcome.status === 'succeeded'
+        ...(independentAcceptance === null ? {} : { independentAcceptance }),
+        ...(committedState === undefined ? {} : { nextState: committedState }) });
+      if (!held && checkpointEnvironment !== undefined && outcome.status === 'succeeded'
           && verification.status === 'pass' && verification.evidenceRefs.length) {
         this.#insertCheckpoint(taskId, { attemptId, stepIndex: row.attempts_used,
-          state: state === undefined ? JSON.parse(row.state_json) : state,
+          state: committedState === undefined ? JSON.parse(row.state_json) : committedState,
           environment: checkpointEnvironment, evidenceRef: verification.evidenceRefs[0] });
       }
       return this.getRun(taskId);

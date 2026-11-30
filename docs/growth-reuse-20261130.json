@@ -1,0 +1,237 @@
+{
+  "source": "historical run status only, read-only",
+  "scope": "controlled calls using the installed Cordis executor and isolated memory, CLIS and valves",
+  "selection": "the audit driver applies instructions from index recall",
+  "candidate": "area:runtime-audit",
+  "distillation": {
+    "candidate": "area:runtime-audit",
+    "materialVersion": "1a0f6281f50823922a8a1991fcba0c179fb169b8b0003e3b09b13a9b6517ce23",
+    "artifactSha256": "6580103c413431ae4dd070bae9c25fb54a07d575b8130f6d3422514eafb6e0f3"
+  },
+  "revised": {
+    "candidate": "area:runtime-audit",
+    "materialVersion": "a3d08b30f2ea8c3fc1ba9522f98276a9c43b01e76fc7c2cec52361de083de279",
+    "artifactSha256": "b24fb619a97f5f72add9ff390b3c4d92b6eb49e996ae6d35e840200b4354e834"
+  },
+  "sources": [
+    {
+      "day": "2026-11-18",
+      "lines": 9
+    },
+    {
+      "day": "2026-11-23",
+      "lines": 12
+    },
+    {
+      "day": "2026-11-25",
+      "lines": 4
+    }
+  ],
+  "recalledPrimitive": "sorted_lines",
+  "cases": [
+    {
+      "taskId": "discovery-complete",
+      "day": "2026-11-25",
+      "primitive": "sorted_lines",
+      "inputLines": 4,
+      "outputLines": 4,
+      "inputEnding": "LF",
+      "inputSha256": "30ad2bd46da057b730d1490e8ed5ed46a84a8d34a081f4325034522f80118fe8",
+      "outputSha256": "30ad2bd46da057b730d1490e8ed5ed46a84a8d34a081f4325034522f80118fe8",
+      "independentlyCorrect": true,
+      "status": "completed",
+      "reason": null
+    },
+    {
+      "taskId": "discovery-deduplicated",
+      "day": "2026-11-25",
+      "primitive": "sorted_lines",
+      "inputLines": 4,
+      "outputLines": 2,
+      "inputEnding": "LF",
+      "inputSha256": "30ad2bd46da057b730d1490e8ed5ed46a84a8d34a081f4325034522f80118fe8",
+      "outputSha256": "5517480b612c606b5cfcf9103ec63dfc9e9112115a703380cd551b85ebbf4876",
+      "independentlyCorrect": false,
+      "status": "waiting_analysis",
+      "reason": "line_counts_differ:4->2"
+    },
+    {
+      "taskId": "validation-complete",
+      "day": "2026-11-29",
+      "primitive": "sorted_lines",
+      "inputLines": 3,
+      "outputLines": 3,
+      "inputEnding": "LF",
+      "materialVersion": "1a0f6281f50823922a8a1991fcba0c179fb169b8b0003e3b09b13a9b6517ce23",
+      "inputSha256": "95e1c89dd62456c84500ac1c0b38f3efdc682ffdf2164667cf48d40766afe0e8",
+      "outputSha256": "95e1c89dd62456c84500ac1c0b38f3efdc682ffdf2164667cf48d40766afe0e8",
+      "independentlyCorrect": true,
+      "status": "completed",
+      "reason": null
+    },
+    {
+      "taskId": "validation-deduplicated",
+      "day": "2026-11-29",
+      "primitive": "sorted_lines",
+      "inputLines": 3,
+      "outputLines": 1,
+      "inputEnding": "LF",
+      "inputSha256": "95e1c89dd62456c84500ac1c0b38f3efdc682ffdf2164667cf48d40766afe0e8",
+      "outputSha256": "a1adab3b9e5bcca4cafef7344c027c911f9695ee190774de30bdd489e1b8586e",
+      "independentlyCorrect": false,
+      "status": "waiting_analysis",
+      "reason": "line_counts_differ:3->1"
+    },
+    {
+      "taskId": "reuse-set-baseline",
+      "day": "2026-11-30",
+      "primitive": "line_set",
+      "inputLines": 19,
+      "outputLines": 4,
+      "inputEnding": "LF",
+      "inputSha256": "4d922b5385724e2d3d55f7efe1f1895749c2bbc2ad0ef3dd56ba98d6f9d730c6",
+      "outputSha256": "02999e47a1577be670c268a01458ec445605f2058371dba13d1c5ea3a047541a",
+      "independentlyCorrect": false,
+      "status": "completed",
+      "reason": null
+    },
+    {
+      "taskId": "reuse-deduplicated",
+      "day": "2026-11-30",
+      "primitive": "sorted_lines",
+      "inputLines": 19,
+      "outputLines": 4,
+      "inputEnding": "LF",
+      "materialVersion": "1a0f6281f50823922a8a1991fcba0c179fb169b8b0003e3b09b13a9b6517ce23",
+      "inputSha256": "4d922b5385724e2d3d55f7efe1f1895749c2bbc2ad0ef3dd56ba98d6f9d730c6",
+      "outputSha256": "02999e47a1577be670c268a01458ec445605f2058371dba13d1c5ea3a047541a",
+      "independentlyCorrect": false,
+      "status": "waiting_analysis",
+      "reason": "line_counts_differ:19->4"
+    },
+    {
+      "taskId": "reuse-complete",
+      "day": "2026-11-30",
+      "primitive": "sorted_lines",
+      "inputLines": 19,
+      "outputLines": 19,
+      "inputEnding": "LF",
+      "materialVersion": "1a0f6281f50823922a8a1991fcba0c179fb169b8b0003e3b09b13a9b6517ce23",
+      "inputSha256": "4d922b5385724e2d3d55f7efe1f1895749c2bbc2ad0ef3dd56ba98d6f9d730c6",
+      "outputSha256": "dec29289b0f2e77e25f378634c245d5d9de6a6009b1f17db617787cc798d23dd",
+      "independentlyCorrect": true,
+      "status": "completed",
+      "reason": null
+    },
+    {
+      "taskId": "reuse-windows-input",
+      "day": "2026-11-30",
+      "primitive": "sorted_lines",
+      "inputLines": 19,
+      "outputLines": 19,
+      "inputEnding": "CRLF",
+      "materialVersion": "1a0f6281f50823922a8a1991fcba0c179fb169b8b0003e3b09b13a9b6517ce23",
+      "inputSha256": "c998edc66903dd75611f1a279dbda3d8b5f451b455f5fdaf11e38ac08f57ffbd",
+      "outputSha256": "dec29289b0f2e77e25f378634c245d5d9de6a6009b1f17db617787cc798d23dd",
+      "independentlyCorrect": true,
+      "status": "waiting_analysis",
+      "reason": "line_multiset_differs"
+    },
+    {
+      "taskId": "revision-windows-input",
+      "day": "2026-11-23",
+      "primitive": "sorted_lines",
+      "inputLines": 12,
+      "outputLines": 12,
+      "inputEnding": "CRLF",
+      "inputSha256": "52f70fd8d43a6558479027fc916436420095dc1d6687919792e309cfae55f442",
+      "outputSha256": "8eed64e8162005d4cac89eb57549c77bb93e5af375e758e1ae67f4fc72c3953b",
+      "independentlyCorrect": true,
+      "status": "waiting_analysis",
+      "reason": "line_multiset_differs"
+    },
+    {
+      "taskId": "revision-normalized-input",
+      "day": "2026-11-23",
+      "primitive": "sorted_lines",
+      "inputLines": 12,
+      "outputLines": 12,
+      "inputEnding": "LF",
+      "materialVersion": "a3d08b30f2ea8c3fc1ba9522f98276a9c43b01e76fc7c2cec52361de083de279",
+      "inputSha256": "ec23ac26c50884071b070a738958981218c0386eaaa24fc9413fa8e41b25000d",
+      "outputSha256": "8eed64e8162005d4cac89eb57549c77bb93e5af375e758e1ae67f4fc72c3953b",
+      "independentlyCorrect": true,
+      "status": "completed",
+      "reason": null
+    },
+    {
+      "taskId": "revision-recalled",
+      "day": "2026-11-18",
+      "primitive": "sorted_lines",
+      "inputLines": 9,
+      "outputLines": 9,
+      "inputEnding": "LF",
+      "materialVersion": "a3d08b30f2ea8c3fc1ba9522f98276a9c43b01e76fc7c2cec52361de083de279",
+      "inputSha256": "df4f530be30b883429e1ab4461657efab2f5ee6907293f1c565b01b73dc8d4ec",
+      "outputSha256": "1c7ee6595f42bdc7615c2af74196dbf30be61a020c55c6ace9871adc8d3bc6d1",
+      "independentlyCorrect": true,
+      "status": "completed",
+      "reason": null
+    }
+  ],
+  "decisions": [
+    {
+      "materialVersion": "1a0f6281f50823922a8a1991fcba0c179fb169b8b0003e3b09b13a9b6517ce23",
+      "status": "approved",
+      "evidence": {
+        "acceptance": {
+          "status": "verified",
+          "taskId": "validation-complete",
+          "attemptId": "ab2bbcab-5e32-4d73-b8fb-4cee96a7603f"
+        },
+        "exploration": {
+          "version": "bridge-exploration/1",
+          "status": "candidate_supported",
+          "reason": "discovery_and_validation_agree",
+          "basis": "caller_declared",
+          "discovery_cases": 2,
+          "validation_cases": 2,
+          "candidate_id": "multiplicity",
+          "candidate_axis": "行的重复次数影响验收"
+        }
+      }
+    },
+    {
+      "materialVersion": "1a0f6281f50823922a8a1991fcba0c179fb169b8b0003e3b09b13a9b6517ce23",
+      "status": "paused",
+      "evidence": {
+        "status": "counterexample",
+        "taskId": "reuse-windows-input",
+        "attemptId": "eb3bad40-f597-42d1-b729-ed3286d286fb"
+      }
+    },
+    {
+      "materialVersion": "a3d08b30f2ea8c3fc1ba9522f98276a9c43b01e76fc7c2cec52361de083de279",
+      "status": "approved",
+      "evidence": {
+        "acceptance": {
+          "status": "verified",
+          "taskId": "revision-normalized-input",
+          "attemptId": "ff2da1a0-8844-4026-a8ca-be7e06d7464e"
+        },
+        "exploration": {
+          "version": "bridge-exploration/1",
+          "status": "candidate_supported",
+          "reason": "discovery_and_validation_agree",
+          "basis": "caller_declared",
+          "discovery_cases": 2,
+          "validation_cases": 2,
+          "candidate_id": "matching_endings",
+          "candidate_axis": "运行时验收要求输入与输出换行表示一致"
+        }
+      }
+    }
+  ],
+  "pausedVersionRecalled": false,
+  "revisedVersionRecalled": true
+}

@@ -16,12 +16,12 @@ const publicReceipt = r => ({candidate:r.candidate, materialVersion:r.materialVe
 export function distillReviewTool(root, scan, invalidate, ctx) {
   return defineTool({
     name: 'memory_distill_review',
-    description: 'List R28 material versions and source line ranges. Read the source passages and record a conclusion for the exact current version. A matching review receipt suppresses reminders and can be retrieved by candidate and version. For a published governed draft, challenge with a runtime task that failed verification for the same version.',
+    description: 'List R28 material versions and source line ranges. Read the source passages and record a conclusion for the exact current version. A matching review receipt suppresses reminders and can be retrieved by candidate and version. Challenge with a task bound to the same version. Pause requires independent goal failure and trusted attribution. Verifier disagreement is reported separately.',
     parameters: {
       action: { type:'string', required:true, enum:['list','review','receipt','challenge'] },
       candidate: { type:'string', description:'Exact candidate from list. Optional on list to focus source ranges.' },
       materialVersion: { type:'string', description:'Exact 64-hex version for review, receipt or challenge.' },
-      taskId: { type:'string', description:'For challenge, runtime task with a failed independent verification bound to this exact artifact.' },
+      taskId: { type:'string', description:'For challenge, runtime task with a host-owned goal bound to this exact artifact.' },
       conclusion: { type:'string', description:'For review, original conclusion with reasoning, 1–4000 characters.' },
       offset: { type:'integer', description:'Source range offset on list, default 0. Each candidate returns up to 24 ranges.' },
     },

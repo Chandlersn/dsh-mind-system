@@ -23,9 +23,9 @@
 
 ### 蒸馏验收
 
-提交 `runtime_execute` 时，可将 `memory_write` 返回的 `distillation` 对象原样放入 `inputs.distillationUse`。宿主服务 `executionDistillationEvidence` 按任务 ID 查询最新已结算尝试，要求候选、素材版本和产物 SHA-256 一致，并回读验证器引用的工作区文件。发布使用已完成且通过验收的任务。反例使用工具执行成功但验证失败、文件证据仍可核对的任务。
+提交 `runtime_execute` 时，可将 `memory_write` 返回的 `distillation` 对象原样放入 `inputs.distillationUse`。宿主配置 `distillationGoals` 以任务 ID 为键。每项包含 `candidate` 和 `contract`。契约为 `{schemaVersion: 1, predicate: {id: 'file_sha256', version: 1}, output: {path, sha256}}`，其中 `path` 是相对于挂载工作区的产物路径，`sha256` 是宿主根据目标独立确定的预期产物摘要。运行时在建任务时记录契约。结算时要求配方宣布任务完成且独立验收通过，才写入 `completed`。验收分歧或宣布完成时缺少有效产物证据，会写入 `waiting_human`。`independentAcceptance` 返回与结算一同记录的独立判定，配方判定也一并保留。产物留在工作区供复核。目标未预登记的任务沿用配方验收，且无法用于发布或暂停经验。
 
-调用方声明任务使用了哪个产物及验收标准。运行时能核对验证器的结果与文件字节。实际采用和因果归因需要另行验证。 [证据实现](src/distillation-verifier.js) · [蒸馏治理工作流](../dsh-memory-manager/README.md#蒸馏治理试点)
+两套验收都通过且任务已完成时，才可提供发布验收证据。两套验收分歧时报告 `false_accept` 或 `false_reject`。两套验收均失败时进入复核。可信宿主服务 `executionDistillationAttribution.review(identity)` 若能归因，返回原 `identity` 并补充 `status: 'confirmed'`、`claimRef` 和 `evidenceRef`。`identity` 含任务 ID、尝试 ID、候选、素材版本及蒸馏产物摘要。宿主负责验证经验实际使用、适用条件及具体主张的归因证据。 [证据实现](src/distillation-verifier.js) · [蒸馏治理工作流](../dsh-memory-manager/README.md#蒸馏治理试点)
 
 ## 预算、持久化与恢复
 

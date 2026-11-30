@@ -68,7 +68,7 @@ const SPEC_PARAMETERS = {
  * @param {object} [input.registry] Optional pre-built registry.
  */
 export function createExecuteTool({ store, schedulerFor, toolEffects, mount, registry = null,
-  library = null, analyzeRun = null }) {
+  library = null, analyzeRun = null, distillationGoals, inspectDistillationTask }) {
   requireString(mount?.scopeRef, 'mount.scopeRef');
   requireString(mount?.workspaceRoot, 'mount.workspaceRoot');
   const recipes = registry ?? createRecipeRegistry();
@@ -84,7 +84,8 @@ export function createExecuteTool({ store, schedulerFor, toolEffects, mount, reg
       + 'the host explicitly enables it. When enabled, it may send task goals, scope, paths, arguments, outcomes '
       + 'and evidence references to the configured external provider; no redaction is guaranteed. Analysis '
       + 'records proposals only and shares the task deadline and the host provider timeout. '
-      + 'A bridge exploration request is returned in analysis.bridgeExploration.',
+      + 'A bridge exploration request is returned in analysis.bridgeExploration. '
+      + 'Host-registered distillation goals return a separate independentAcceptance result.',
     parameters: SPEC_PARAMETERS,
     output: { schema: { type: 'object' },
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
@@ -125,7 +126,9 @@ export function createExecuteTool({ store, schedulerFor, toolEffects, mount, reg
       const scheduler = schedulerFor(exec.agent, recipes);
       const authority = { scopeRef: mount.scopeRef, workspaceRoot: mount.workspaceRoot,
         allowedTools: mount.allowedTools, agent: exec.agent };
-      let run = await scheduler.run(task, { authority, signal: exec.signal });
+      const distillationGoal = distillationGoals?.get(taskId);
+      let run = await scheduler.run(task, { authority, signal: exec.signal,
+        ...(distillationGoal === undefined ? {} : { distillationGoal }) });
       let analysis = null;
       if (run.status === 'waiting_analysis') {
         if (typeof analyzeRun !== 'function') analysis = { status: 'analysis_unavailable' };
@@ -155,8 +158,10 @@ export function createExecuteTool({ store, schedulerFor, toolEffects, mount, reg
         }
       }
 
+      const independentAcceptance = distillationGoal === undefined ? undefined : inspectDistillationTask(taskId);
       return { taskId: run.task.taskId, status: run.status, reason: run.reason,
         recipe: `${recipe.id}@${recipe.version}`, verifier: recipe.verifier.id,
+        ...(independentAcceptance === undefined ? {} : { independentAcceptance }),
         budgetUsage: run.budgetUsage, library: libraryNote, ...(analysis === null ? {} : { analysis }) };
     },
   };

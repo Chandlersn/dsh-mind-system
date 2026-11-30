@@ -80,7 +80,11 @@ export function createDistillationGate(storageDir, options) {
         if (action === 'challenge') {
           if (!priorApproval) return { status: 'pending' };
           const proof = await runtime?.verifyCounterexample?.({ binding, taskId: evidence?.taskId });
-          if (proof?.status !== 'counterexample') return { status: 'unavailable', reason: proof?.reason };
+          if (['verifier_disagreement', 'needs_review'].includes(proof?.status)) {
+            return { status: proof.status, reason: proof.reason };
+          }
+          if (proof?.status !== 'counterexample' || proof.selected !== 'fail' || proof.independent !== 'fail'
+            || proof.attribution?.status !== 'confirmed') return { status: 'unavailable', reason: proof?.reason };
           const written = record(key, binding, 'paused', proof, (db, evidence) => db.prepare(`UPDATE distillation SET status='paused', evidence_json=?
             WHERE root=? AND candidate=? AND material_version=? AND binding_sha=? AND status='approved'`)
             .run(evidence, ...key, bindingHash).changes);
@@ -97,7 +101,9 @@ export function createDistillationGate(storageDir, options) {
         if (evidence?.candidate !== binding.candidate || evidence?.materialVersion !== binding.materialVersion
           || evidence?.artifactSha256 !== binding.artifact.sha256) return { status: 'pending', reason: 'exploration_version_unbound' };
         const acceptance = await runtime?.verifyAcceptance?.({ binding, taskId: evidence.validationTaskId });
-        if (acceptance?.status !== 'verified') return { status: 'pending', reason: acceptance?.reason ?? 'acceptance_unverified' };
+        if (acceptance?.status !== 'verified' || acceptance.selected !== 'pass' || acceptance.independent !== 'pass') {
+          return { status: 'pending', reason: acceptance?.reason ?? 'acceptance_unverified' };
+        }
         const report = await options.getDistillationReview?.()?.review?.(evidence);
         if (report?.status !== 'candidate_supported') return { status: 'pending', reason: report?.reason };
         const updated = record(key, binding, 'approved', { acceptance, exploration: report }, (db, evidence) =>

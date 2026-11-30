@@ -51,7 +51,7 @@ config:
 
 记忆插件通过宿主服务 `valves.reviewDistillation` 申请发布。阀门先请执行运行时核对素材和产物字节，以及绑定到该版本的任务验收证据，再请 CLIS 比较发现组和验证组。条件满足才许可正式索引。自动召回会查许可并再次核对素材和产物。
 
-`memory_distill_review(action=challenge)` 提交对同一产物的运行时验收失败。核对成功后，阀门暂停该素材版本，后续自动召回和 SAG 注入将跳过它。`storageDir/distillation-governance.sqlite` 保存当前裁决及历次状态变化，按记忆根、候选和素材版本区分。新版素材可以重新申请。 [阀门实现](src/distillation-gate.js) · [蒸馏治理工作流](https://github.com/Chandlersn/dsh-mind-system/tree/main/packages/dsh-memory-manager#蒸馏治理试点)
+`memory_distill_review(action=challenge)` 提交绑定同一经验版本的任务。阀门单独报告配方验收与独立目标的分歧。两套验收均失败时，由可信宿主复核归因。归因确认后，阀门暂停该素材版本的自动召回和 SAG 注入。`storageDir/distillation-governance.sqlite` 按记忆根、候选和素材版本保存生效及暂停裁决。新版素材可以重新申请。 [阀门实现](src/distillation-gate.js) · [蒸馏治理工作流](https://github.com/Chandlersn/dsh-mind-system/tree/main/packages/dsh-memory-manager#蒸馏治理试点)
 
 ## 运行时修复与采纳记录
 

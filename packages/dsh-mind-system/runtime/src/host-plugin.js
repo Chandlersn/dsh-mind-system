@@ -44,7 +44,7 @@ import { DecisionClient, SINGLE_DECISION_BUDGET_MS } from './decision-client.js'
 import { registerJevSettings, resolveJevKey } from './jev-settings.js';
 import { makeHostLlmAnalyzer } from './host-llm-analyzer.js';
 import { AnalysisCoordinator, analyzeWithReassessment, summarizeAnalysis } from './exceptions.js';
-import { createDistillationVerifier } from './distillation-verifier.js';
+import { createDistillationVerifier, registerDistillationGoals } from './distillation-verifier.js';
 import { jsonNormalizeRecipe } from '../recipes/json-normalize.js';
 import { jsonNormalizeRepairPolicy } from '../recipes/json-repair.js';
 import { csvNormalizeRecipe } from '../recipes/csv-normalize.js';
@@ -649,9 +649,14 @@ export async function apply(ctx, config = {}) {
       base.replaceTool = 'registered';
     }
 
+    const distillationGoals = registerDistillationGoals(config?.distillationGoals);
+    const distillationVerifier = createDistillationVerifier(store, {
+      reviewAttribution: evidence => optional(ctx, 'executionDistillationAttribution')?.review?.(evidence),
+    });
     const dynamicTools = [
       createExecuteTool({ store, schedulerFor: schedulerFactory, toolEffects, mount,
-        registry: dynamicRegistry, library, analyzeRun: async ({ taskId, authority, signal }) => {
+        registry: dynamicRegistry, library, distillationGoals, inspectDistillationTask: distillationVerifier.inspectTask,
+        analyzeRun: async ({ taskId, authority, signal }) => {
           if (!allowDynamicAnalysis) return { status: 'analysis_disabled' };
           const scopedAnalyzer = dynamicAnalyzerFor(authority.agent);
           if (scopedAnalyzer === null) return { status: 'analysis_unavailable' };
@@ -677,7 +682,7 @@ export async function apply(ctx, config = {}) {
       allowedTools: mount.allowedTools };
     base.state = 'ready';
     try {
-      const disposeVerifier = ctx.provide?.('executionDistillationEvidence', createDistillationVerifier(store));
+      const disposeVerifier = ctx.provide?.('executionDistillationEvidence', distillationVerifier);
       if (typeof disposeVerifier === 'function') mountedDisposers.push(disposeVerifier);
     } catch { /* The distillation gate can report unavailable separately. */ }
     // A database-scoped identity is required for receiver-side deduplication across restarts.

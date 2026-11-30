@@ -163,7 +163,7 @@ export class RuntimeScheduler {
       history: Object.freeze(this.#store.readRepairTrace(taskId).map((item) => Object.freeze(item))) });
   }
 
-  async #run(input, { authority, signal = new AbortController().signal, decisionMode = 'rules' } = {}, repairAnalysisId = null) {
+  async #run(input, { authority, signal = new AbortController().signal, decisionMode = 'rules', distillationGoal } = {}, repairAnalysisId = null) {
     const task = snapshot(validateTask(input));
     if (this.#nativeTask && JSON.stringify(task) !== JSON.stringify(this.#nativeTask)) fail('native_task_drift', 'The native task changed.');
     const baseRecipe = this.#recipes.get(`${task.recipeId}:${task.recipeVersion}`);
@@ -303,6 +303,7 @@ export class RuntimeScheduler {
       } else {
         const identity = this.#recipeIdentities.get(`${task.recipeId}:${task.recipeVersion}`);
         this.#store.createRun(task, { ...(this.#nativeBinding === undefined ? {} : { acceptanceBinding: this.#nativeBinding }),
+          ...(distillationGoal === undefined ? {} : { distillationGoal }),
           ...(!this.#bindGeneratedRecipes || identity === undefined ? {} : { recipeBinding: { recipeId: baseRecipe.id, version: baseRecipe.version, identity } }) });
         created = true;
       }

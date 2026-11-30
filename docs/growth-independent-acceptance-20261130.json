@@ -1,0 +1,269 @@
+{
+  "source": "historical run status only, read-only",
+  "scope": "controlled calls using the installed Cordis executor and isolated memory, CLIS and valves",
+  "selection": "the audit driver applies instructions from index recall",
+  "executedTasks": 11,
+  "cases": [
+    {
+      "taskId": "validation-complete",
+      "day": "2026-11-29",
+      "primitive": "sorted_lines",
+      "inputLines": 3,
+      "outputLines": 3,
+      "inputEnding": "LF",
+      "materialVersion": "1a0f6281f50823922a8a1991fcba0c179fb169b8b0003e3b09b13a9b6517ce23",
+      "inputSha256": "95e1c89dd62456c84500ac1c0b38f3efdc682ffdf2164667cf48d40766afe0e8",
+      "outputSha256": "95e1c89dd62456c84500ac1c0b38f3efdc682ffdf2164667cf48d40766afe0e8",
+      "independentlyCorrect": true,
+      "status": "completed",
+      "reason": null,
+      "independentAcceptance": {
+        "status": "pass",
+        "reason": "goal_met",
+        "selected": "pass",
+        "independent": "pass",
+        "taskId": "validation-complete",
+        "attemptId": "8cda576b-b0ba-433f-80b9-27366a3cbd85",
+        "runVersion": 14,
+        "selectedCompleted": true
+      }
+    },
+    {
+      "taskId": "reuse-set-baseline",
+      "day": "2026-11-30",
+      "primitive": "line_set",
+      "inputLines": 19,
+      "outputLines": 4,
+      "inputEnding": "LF",
+      "inputSha256": "4d922b5385724e2d3d55f7efe1f1895749c2bbc2ad0ef3dd56ba98d6f9d730c6",
+      "outputSha256": "02999e47a1577be670c268a01458ec445605f2058371dba13d1c5ea3a047541a",
+      "independentlyCorrect": false,
+      "status": "completed",
+      "reason": null,
+      "independentAcceptance": {
+        "status": "verifier_disagreement",
+        "reason": "false_accept",
+        "selected": "pass",
+        "independent": "fail",
+        "taskId": "reuse-set-baseline",
+        "attemptId": "ee1f62c3-9a7c-44f0-ac2a-906a2ffe4069",
+        "runVersion": 14,
+        "selectedCompleted": true
+      }
+    },
+    {
+      "taskId": "reuse-deduplicated",
+      "day": "2026-11-30",
+      "primitive": "sorted_lines",
+      "inputLines": 19,
+      "outputLines": 4,
+      "inputEnding": "LF",
+      "materialVersion": "1a0f6281f50823922a8a1991fcba0c179fb169b8b0003e3b09b13a9b6517ce23",
+      "inputSha256": "4d922b5385724e2d3d55f7efe1f1895749c2bbc2ad0ef3dd56ba98d6f9d730c6",
+      "outputSha256": "02999e47a1577be670c268a01458ec445605f2058371dba13d1c5ea3a047541a",
+      "independentlyCorrect": false,
+      "status": "waiting_analysis",
+      "reason": "line_counts_differ:19->4",
+      "independentAcceptance": {
+        "status": "fail",
+        "reason": "goal_missed",
+        "selected": "fail",
+        "independent": "fail",
+        "taskId": "reuse-deduplicated",
+        "attemptId": "b92e587c-24ee-49ed-9f2b-1383737c84ca",
+        "runVersion": 13,
+        "selectedCompleted": false
+      }
+    },
+    {
+      "taskId": "reuse-complete",
+      "day": "2026-11-30",
+      "primitive": "sorted_lines",
+      "inputLines": 19,
+      "outputLines": 19,
+      "inputEnding": "LF",
+      "materialVersion": "1a0f6281f50823922a8a1991fcba0c179fb169b8b0003e3b09b13a9b6517ce23",
+      "inputSha256": "4d922b5385724e2d3d55f7efe1f1895749c2bbc2ad0ef3dd56ba98d6f9d730c6",
+      "outputSha256": "dec29289b0f2e77e25f378634c245d5d9de6a6009b1f17db617787cc798d23dd",
+      "independentlyCorrect": true,
+      "status": "completed",
+      "reason": null,
+      "independentAcceptance": {
+        "status": "pass",
+        "reason": "goal_met",
+        "selected": "pass",
+        "independent": "pass",
+        "taskId": "reuse-complete",
+        "attemptId": "e11ecb5f-91b3-4ea1-95bd-26b8991c987b",
+        "runVersion": 14,
+        "selectedCompleted": true
+      }
+    },
+    {
+      "taskId": "reuse-windows-input",
+      "day": "2026-11-30",
+      "primitive": "sorted_lines",
+      "inputLines": 19,
+      "outputLines": 19,
+      "inputEnding": "CRLF",
+      "materialVersion": "1a0f6281f50823922a8a1991fcba0c179fb169b8b0003e3b09b13a9b6517ce23",
+      "inputSha256": "c998edc66903dd75611f1a279dbda3d8b5f451b455f5fdaf11e38ac08f57ffbd",
+      "outputSha256": "dec29289b0f2e77e25f378634c245d5d9de6a6009b1f17db617787cc798d23dd",
+      "independentlyCorrect": true,
+      "status": "waiting_analysis",
+      "reason": "line_multiset_differs",
+      "independentAcceptance": {
+        "status": "verifier_disagreement",
+        "reason": "false_reject",
+        "selected": "fail",
+        "independent": "pass",
+        "taskId": "reuse-windows-input",
+        "attemptId": "48be4d32-a7e8-4d73-96d4-d43a3ee840f7",
+        "runVersion": 13,
+        "selectedCompleted": false
+      }
+    },
+    {
+      "taskId": "revision-normalized-input",
+      "day": "2026-11-23",
+      "primitive": "sorted_lines",
+      "inputLines": 12,
+      "outputLines": 12,
+      "inputEnding": "LF",
+      "materialVersion": "a3d08b30f2ea8c3fc1ba9522f98276a9c43b01e76fc7c2cec52361de083de279",
+      "inputSha256": "ec23ac26c50884071b070a738958981218c0386eaaa24fc9413fa8e41b25000d",
+      "outputSha256": "8eed64e8162005d4cac89eb57549c77bb93e5af375e758e1ae67f4fc72c3953b",
+      "independentlyCorrect": true,
+      "status": "completed",
+      "reason": null,
+      "independentAcceptance": {
+        "status": "pass",
+        "reason": "goal_met",
+        "selected": "pass",
+        "independent": "pass",
+        "taskId": "revision-normalized-input",
+        "attemptId": "540cec29-b780-4aa4-937e-5c9b0c31ed75",
+        "runVersion": 14,
+        "selectedCompleted": true
+      }
+    },
+    {
+      "taskId": "revision-recalled",
+      "day": "2026-11-18",
+      "primitive": "sorted_lines",
+      "inputLines": 9,
+      "outputLines": 9,
+      "inputEnding": "LF",
+      "materialVersion": "a3d08b30f2ea8c3fc1ba9522f98276a9c43b01e76fc7c2cec52361de083de279",
+      "inputSha256": "df4f530be30b883429e1ab4461657efab2f5ee6907293f1c565b01b73dc8d4ec",
+      "outputSha256": "1c7ee6595f42bdc7615c2af74196dbf30be61a020c55c6ace9871adc8d3bc6d1",
+      "independentlyCorrect": true,
+      "status": "completed",
+      "reason": null,
+      "independentAcceptance": {
+        "status": "pass",
+        "reason": "goal_met",
+        "selected": "pass",
+        "independent": "pass",
+        "taskId": "revision-recalled",
+        "attemptId": "dfbcc72a-c3d2-4c69-af76-d719b1314b2e",
+        "runVersion": 14,
+        "selectedCompleted": true
+      }
+    }
+  ],
+  "challenges": [
+    "distillation_verifier_disagreement (false_reject)",
+    "distillation_needs_review (independent_failure_unattributed)"
+  ],
+  "indexDecisions": [
+    {
+      "materialVersion": "1a0f6281f50823922a8a1991fcba0c179fb169b8b0003e3b09b13a9b6517ce23",
+      "status": "approved"
+    },
+    {
+      "materialVersion": "a3d08b30f2ea8c3fc1ba9522f98276a9c43b01e76fc7c2cec52361de083de279",
+      "status": "approved"
+    }
+  ],
+  "revisedVersionRecalled": true,
+  "deliveryGateReplay": {
+    "executedTasks": 11,
+    "cases": [
+      {
+        "taskId": "validation-complete",
+        "inputLines": 3,
+        "outputLines": 3,
+        "status": "completed",
+        "reason": null,
+        "selected": "pass",
+        "independent": "pass",
+        "assessment": "goal_met"
+      },
+      {
+        "taskId": "reuse-set-baseline",
+        "inputLines": 19,
+        "outputLines": 4,
+        "status": "waiting_human",
+        "reason": "independent_acceptance_false_accept",
+        "selected": "pass",
+        "independent": "fail",
+        "assessment": "false_accept"
+      },
+      {
+        "taskId": "reuse-deduplicated",
+        "inputLines": 19,
+        "outputLines": 4,
+        "status": "waiting_analysis",
+        "reason": "line_counts_differ:19->4",
+        "selected": "fail",
+        "independent": "fail",
+        "assessment": "goal_missed"
+      },
+      {
+        "taskId": "reuse-complete",
+        "inputLines": 19,
+        "outputLines": 19,
+        "status": "completed",
+        "reason": null,
+        "selected": "pass",
+        "independent": "pass",
+        "assessment": "goal_met"
+      },
+      {
+        "taskId": "reuse-windows-input",
+        "inputLines": 19,
+        "outputLines": 19,
+        "status": "waiting_human",
+        "reason": "independent_acceptance_false_reject",
+        "selected": "fail",
+        "independent": "pass",
+        "assessment": "false_reject"
+      },
+      {
+        "taskId": "revision-normalized-input",
+        "inputLines": 12,
+        "outputLines": 12,
+        "status": "completed",
+        "reason": null,
+        "selected": "pass",
+        "independent": "pass",
+        "assessment": "goal_met"
+      },
+      {
+        "taskId": "revision-recalled",
+        "inputLines": 9,
+        "outputLines": 9,
+        "status": "completed",
+        "reason": null,
+        "selected": "pass",
+        "independent": "pass",
+        "assessment": "goal_met"
+      }
+    ],
+    "challenges": [
+      "distillation_verifier_disagreement (false_reject)",
+      "distillation_needs_review (independent_failure_unattributed)"
+    ]
+  }
+}

@@ -168,9 +168,9 @@ memory/
 
 1. 用 `memory_distill_review(action=list)` 定位 `area:<功能域>` 的原文和素材版本。读完原文后用 `review` 提交当前版本的结论。
 2. 调用 `memory_write`，把该版本传给 `distillVersion`，并在 `sources` 中提交该候选的全部素材日。返回的 `distillation` 包含 `candidate`、`materialVersion` 和 `artifactSha256`。
-3. 在实际验收任务（如 `runtime_execute`）的 `inputs.distillationUse` 中传入完整的 `distillation`。验收任务须完成，且执行运行时的验证器须通过验收并留下可回读的文件证据。
+3. 宿主在执行前按任务 ID 注册 `distillationGoals`。在 `runtime_execute` 的 `inputs.distillationUse` 中传入完整的 `distillation`。发布要求任务完成、配方验收和宿主独立验收均通过，并留下可回读的文件证据。
 4. 用 `memory_index(zone=functions)` 提交与草稿一致的 `summary`。在 `distillEvidence` 中传入 `distillation` 的三个字段、验收的 `validationTaskId`，以及符合 `clis_bridge_explore` 约定的 `hypotheses` 和 `cases`。CLIS 的发现样本要包含同一上游状态下的结果差异，验证样本要能区分入选假设和其他假设。
-5. 后续任务若对同一份产物的验收失败，并留下可回读的文件证据，可通过 `memory_distill_review(action=challenge, candidate, materialVersion, taskId)` 提交。阀门保存裁决历史，暂停该版本的索引召回和自动 SAG 注入。同一素材版本保持暂停，新素材版本可重新审阅。
+5. 用 `memory_distill_review(action=challenge, candidate, materialVersion, taskId)` 提交后续任务。两套判据分歧时返回 `distillation_verifier_disagreement`；目标失败但归因待核对时返回 `distillation_needs_review`。只有两套判据均失败、同次尝试的文件证据可回读且可信宿主确认归因，阀门才会暂停同版索引召回和自动 SAG 注入。新素材版本可重新审阅。
 
 首次传入 `distillVersion` 时该功能域进入试点，绑定存放在记忆根的 `.distillation/`。素材或产物字节变化，或独立核验服务不可用时，该产物暂停自动复用。归档素材按整份月文件核对。历史索引和原文仍可直接查阅。CLIS 案例及任务使用该产物的关系由调用方声明，运行时独立核对验收结果及其文件字节，真实任务收益待验证。
 
