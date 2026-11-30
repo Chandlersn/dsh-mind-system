@@ -1295,6 +1295,10 @@
       "source": "dsh-execution-runtime/scripts/diagnose-detector-vocab.mjs",
       "sha256": "06a8887d7395a3641e31a436d65590431de04800ae3b0e8ce220379e697a2897"
     },
+    "runtime/scripts/dl53-drill.mjs": {
+      "source": "dsh-execution-runtime/scripts/dl53-drill.mjs",
+      "sha256": "4739a88815cf36c8fc5b23e3ad047f0ecee37996df67211821c22ebc76a2d268"
+    },
     "runtime/scripts/dr17-cases.mjs": {
       "source": "dsh-execution-runtime/scripts/dr17-cases.mjs",
       "sha256": "7f229c0b6067c0ab9d6fa5de661407254da6e2df3be2cd1f71109938a6433d87"
