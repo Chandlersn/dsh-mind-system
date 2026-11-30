@@ -1311,6 +1311,10 @@
       "source": "dsh-execution-runtime/scripts/drill-analyzer-reach.mjs",
       "sha256": "e8c48938b031d16725c6adb128181ff46862f11ea4a5fa92ab56f0de1e2413aa"
     },
+    "runtime/scripts/escalate-stuck-runs.mjs": {
+      "source": "dsh-execution-runtime/scripts/escalate-stuck-runs.mjs",
+      "sha256": "c23fde6d156cfe89acda39b989886fb2a8e7eff66239203da1f1101426eacfff"
+    },
     "runtime/scripts/jev-live-check.mjs": {
       "source": "dsh-execution-runtime/scripts/jev-live-check.mjs",
       "sha256": "125ffb1b5f525ff3d042e0a7d0fa6940286951c67f2e193111b5fed205889e2c"
