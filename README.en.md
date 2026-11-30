@@ -2,13 +2,17 @@
 
 [简体中文](README.md)
 
-DSH Mind System gives a DeepSeek Harness agent tools to investigate recurring problems, retrieve decisions from earlier sessions, and run tasks with explicit acceptance checks. Install one bundle to load all six components into a DSH profile. The agent can use each component independently.
+A problem returns after the apparent fix. What did the team try last time? Did the change solve the underlying problem, or only move the symptom? And what evidence would make the next fix worth keeping?
 
-## Why we built it
+DSH Mind System brings six components into a DeepSeek Harness profile to help an agent answer those questions across sessions. Memory can retrieve earlier decisions, CLIS and Meta Framework can help examine the problem, Execution Runtime can check a defined output, and Valves can record decisions about candidate rules. Agent Mind connects this work to the host conversation by recognizing situations and offering tool-selection guidance.
 
-A team can fix an incident in one session. When it recurs two weeks later, the next person has to reconstruct why the team chose that fix, which conditions it depended on, and what anyone actually checked before shipping it. A chat transcript may contain the command and the conclusion while leaving their connection hard to recover.
+## How the pieces work together
 
-We built this bundle for people who maintain the same project across many DSH sessions. It gives decisions a searchable source, offers diagnostic tools when repeated changes fail, and records how a deliverable was checked. A solo developer returning to a project and a teammate picking up someone else’s work can both inspect the original reasoning and the task record.
+Imagine a service queue that shrinks when you add workers, then grows again. You can describe that behavior in an ordinary DSH conversation. Agent Mind looks for signals in the request; the agent can retrieve earlier decisions, use CLIS to examine whether delayed feedback is plausible, and use Meta Framework to question whether queue length is the right measure. If there is a concrete output to check, a runtime task can apply a specified verifier and record the result. The result is evidence about that check, not proof that the service problem is solved.
+
+The system can also bring relevant context forward without waiting for a named tool: host hooks support situation recognition and memory recall, and CLIS can inject diagnostic hints after qualifying failures. This depends on host integration, configuration and matching signals; hints can be missed, and the agent decides how to use them. You can inspect signals with `mind_signals` and intervention counts and misses with `clis_metrics`.
+
+Over time, recorded decisions and outcomes can become material for reuse. Memory Manager supports reviewing and distilling source records, while the runtime can collect repair evidence and propose a rule when configured criteria are met. These are reviewable candidates, not automatic proof of improvement or authorization to apply a repair. The individual components remain available on their own.
 
 ## What you can do with it
 
@@ -39,6 +43,8 @@ Review the [bundle configuration](packages/dsh-mind-system/cordis.patch.yml) for
 Open a session in the target profile and ask the agent to **call `mind_signals` and `runtime_verifiers`**. The first result should list signal names and trigger words. The second should include acceptance checks such as `exact_bytes` and `json_fields`. If either tool is missing, check the bundle’s activation state in Plugin Manager and restart the target host if required. These calls check live registration after the source check above.
 
 ## Use the tools
+
+Start with the work you need done, such as “This queue keeps growing after we add workers; find our previous decision and help me investigate what to measure.” The agent can combine recall and diagnosis in the same conversation. To inspect a particular step, ask for a tool directly; these examples are useful starting points:
 
 | Component | Example request in a DSH conversation |
 | --- | --- |
