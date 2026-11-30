@@ -217,6 +217,8 @@ test('判为 unknown 时 clis_used 仍为 true（库的语义：调用成功即�
   assert.equal(out.causal_type, null, 'unknown 不是可用类型，故无 hint');
   assert.equal(out.clis_used, true, '但 CLIS 确实被调用了');
   assert.ok(out.note.includes('unknown'), 'note 要说明是判为 unknown');
+  assert.doesNotMatch(out.note, /不属于|排除/);
+  assert.match(out.note, /尚未确定/);
 });
 
 test('分类器崩溃不能说成"未知结构"（故障 ≠ 结论）', async () => {
@@ -271,9 +273,8 @@ test('分类器崩溃不能说成"未知结构"（故障 ≠ 结论）', async (
     '故障说明必须明确否定"问题不属于已知结构"这个结论',
   );
 
-  // unknown 的才可以说"不属于已知结构"，且不带否定前缀
-  assert.ok(unknownOut.note.includes('不属于已知'), '真 unknown 应给结论性表述');
-  assert.ok(!unknownOut.note.includes('不代表'), 'unknown 是结论，不需要否定前缀');
+  assert.match(unknownOut.note, /unknown/);
+  assert.doesNotMatch(unknownOut.note, /不属于已知|调用失败/);
 
   // clis_used 也能区分：故障时库没记使用
   assert.equal(broken.clis_used, false, '调用失败不算用过');
@@ -341,6 +342,19 @@ test('输出结构完整（工具消费方依赖这些字段名）', async () =>
   }
 });
 
+test('each candidate exposes the four inputs used for its reported score', async () => {
+  const result = await reframe({ description: 'Compare candidate paths' }, undefined, { root: makeTraceDir() });
+  assert.ok(result.candidates.length > 1);
+  for (const candidate of result.candidates) {
+    const { type_match_score, expected_effect, side_effect_risk, execution_cost } = candidate;
+    for (const value of [type_match_score, expected_effect, side_effect_risk, execution_cost]) {
+      assert.ok(Number.isFinite(value) && value >= 0 && value <= 1, candidate.path_id);
+    }
+    const score = 0.4 * type_match_score + 0.3 * expected_effect + 0.2 * (1 - side_effect_risk) + 0.1 * (1 - execution_cost);
+    assert.ok(Math.abs(score - candidate.score) < 1e-12, candidate.path_id);
+  }
+});
+
 test('候选按分数降序（名次必须与分数一致）', async () => {
   const out = await reframe({ description: '为什么改了配置没生效' }, undefined, { root: makeTraceDir() });
   const scores = out.candidates.map((c) => c.score);
@@ -348,11 +362,18 @@ test('候选按分数降序（名次必须与分数一致）', async () => {
   assert.deepEqual(scores, sorted, '候选未按分数降序');
 });
 
-test('不同问题得到不同的 problem_id（trace 文件不会互相覆盖）', async () => {
-  const a = await reframe({ description: '问题一' }, undefined, { root: makeTraceDir() });
-  await new Promise((r) => setTimeout(r, 5));
-  const b = await reframe({ description: '问题二' }, undefined, { root: makeTraceDir() });
-  assert.notEqual(a.problem_id, b.problem_id);
+test('concurrent calls at the same time persist distinct readable traces', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) });
+  const root = makeTraceDir();
+  const descriptions = ['First observation', 'Second observation'];
+  const results = await Promise.all(descriptions.map((description) => reframe({ description }, undefined, { root })));
+  assert.notEqual(results[0].problem_id, results[1].problem_id);
+  assert.equal(readdirSync(root).length, descriptions.length);
+  for (const [index, result] of results.entries()) {
+    const saved = JSON.parse(readFileSync(result.trace.path, 'utf8'));
+    assert.equal(saved.problem_id, result.problem_id);
+    assert.equal(saved.definition.original_definition, descriptions[index]);
+  }
 });
 
 // ── trace 落盘 ──────────────────────────────────────────────────────

@@ -98,6 +98,8 @@ agent-mind 在宿主发出 `agent/inbox/claimed` 时读取用户输入并判定�
 
 CLIS 将分类、策略、反馈、编排拆为独立服务，并注册对应工具。分类器可能返回结构对偶、循环、单向、嵌套或 `unknown`；信息不足时不应把候选假设当成已证实因果。`clis_run` 记录调用方声明的上次干预结果。内置执行器对只读动作返回采集指令，对白名单内的写动作返回放行回执；实际外部干预仍需执行方实施。
 
+执行运行时在桥接裁决为 `construct_first` 时给出中间维度探索任务，并等待复核。`clis_bridge_explore` 比较多个假设在发现组和验证组中的预测，要求验证组能区分候选。详见[桥接判据和探索输入](packages/dsh-clis/README.md#桥接复核与中间维度探索)。
+
 meta-framework 的 `meta_reframe` 主要执行问题重定义和边界分析。四项因果回答齐全且分类服务可用时，可附带因果结构判断；它不自动完成用户任务。诊断路径与完整执行回退循环不同，记录 trace 也不等于证明干预已执行或有效。
 
 主要实现：[`dsh-clis/index.js`](packages/dsh-clis/index.js)、[`dsh-meta-framework/src/tools.js`](packages/dsh-meta-framework/src/tools.js)。
@@ -118,6 +120,8 @@ memory-manager 默认使用 DSH 数据根下的 `memory/`；`DSH_HOME` 和插件
 写每日记录时按本次写入的当地日期选择文件。工具守卫拒绝新建非本机当日的日文件。日期守卫检查目标路径，无法判断追加到既有日期文件里的内容实际发生在哪一天。
 
 写入工具的层级判据与落盘后自检实现分别在 [`layer-gate.js`](packages/dsh-memory-manager/src/layer-gate.js) 和 [`layer-selfcheck.js`](packages/dsh-memory-manager/src/layer-selfcheck.js)。`memory_write` 会读取指定日期的日记录或月归档，要求至少三个不同、可读且非空的素材日，并要求说明选日理由。只有一至两天时，必须填写规定类别和具体豁免事由；零天会被拒绝。素材与主题的相关性、豁免事由和结论由调用方说明。
+
+在蒸馏治理试点中，记忆绑定素材与产物版本，CLIS 比较中间维度假设，执行运行时核验任务验收结果，阀门据此许可正式索引。后续任务对同一产物的验收失败并提交后，阀门可暂停该版本的自动召回。工作流见[记忆管理器](packages/dsh-memory-manager/README.md#蒸馏治理试点)。
 
 召回的可选内容默认限制为 8192 个 UTF-8 字节，按完整条目取舍并标出省略；负向规则块不受该上限约束。这个限制既不是整条消息的硬上限，也不是模型 token 数；整体超时或规则服务不可用时，规则仍可能未送达。
 
@@ -173,7 +177,7 @@ execution-runtime 的任务入口包括：`runtime_run` 执行宿主原生声明
 
 `runtime_execute` 的调用方在提交规格时选择验收原语及预期值，运行时按已选判据检查。通过意味着产物满足该判据，任务目标是否实现还取决于判据如何定义。`runtime_run` 使用宿主预先注册的模板。
 
-动态任务在等待分析时可生成并记录修复提议。原生模板显式开启 `autoRepair` 后，符合配方、权限和复核条件的 `retry_with` 才能重新准入、派发并由原验证器复核。跨任务模式查询返回按签名分组的记录，`taskId` 位于 `repairs[]` 内，而已接入的解析器读取顶层 `taskId`。这条持久记录复用路径目前会拒绝非空分组。独立的修复事件投递通道已接入 valves，可做技术核对。[原生修复入口](packages/dsh-execution-runtime/src/plugin.js)
+动态任务在等待分析时可生成并记录修复提议。原生模板显式开启 `autoRepair` 后，符合配方、权限和复核条件的 `retry_with` 才能重新准入、派发并由原验证器复核。跨任务模式查询返回按签名分组的记录，`taskId` 位于 `repairs[]` 内；解析器先把分组记录展平为逐条证据（保留各自的 `taskId`），再交给汇总器，因此一条 run 内的重复修复不会算成多个独立任务。第六次命中与异签名/无批准对照已有端到端隔离证据。独立的修复事件投递通道已接入 valves，可做技术核对。[原生修复入口](packages/dsh-execution-runtime/src/plugin.js)
 
 两条边界值得注意：**未知副作用冻结**（不可逆或效应未知的动作不自动执行，停下核对）；**检查点带环境**（产生时的模板版本、范围、工作区任一项变化就不是合法回滚点）。
 

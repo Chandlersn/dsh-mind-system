@@ -43,6 +43,7 @@
   "files": [
     "server.js",
     "health-inbox.js",
+    "cordis.patch.yml",
     "src/",
     "client.js",
     "locale/",

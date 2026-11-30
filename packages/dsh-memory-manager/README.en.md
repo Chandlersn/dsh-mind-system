@@ -14,8 +14,7 @@ The plugin keeps an iteration history for each function area, such as login, bui
 - **Capability ledger**: every EXTERNAL CLI / MCP / local tool you used is filed in `capabilities/` — look before
   you rediscover it (harness built-ins and the project's own scripts/APIs are NOT capabilities)
 - **Skills** live under `<dshHome>/skills/<kebab-name>/SKILL.md` by default. `agent_created: true` marks an owned bundle. Usage records nominate procedures. The plugin can write candidates with global or project scope. Existing active skills can enter recall and the optional host catalog. Candidate activation awaits independent execution evidence for the specific version and task.
-- **Granularity gate**: iteration blocks hold distilled conclusions only; a block over 900 chars or an index
-  row over 110 chars warns at write time and is named by lint rule R14
+- Standard writes warn when an iteration body exceeds 900 characters or its summary exceeds 110. Governed drafts must pass the structure and length checks. R14 checks stored material.
 - The shared Markdown writer redacts recognized credential patterns. Direct daily edits have separate provenance and redaction properties. R21 can flag sensitive content on disk.
 - Insight headers summarize declared positives and corrections. R22 flags a shaken insight for review. These counts cannot validate a principle.
 - **Temporal search (Hindsight's temporal recall)**: `memory_search` gains `after`/`before` date bounds, and every
@@ -81,7 +80,7 @@ Layer 4 · <skillRoot>/<kebab-name>/SKILL.md (host skill bundle)
   (「基础设施」「业务功能」…), and `memory_index`'s `group` argument writes into the right sub-table — grouping
   is a migration, so the old flat row is moved rather than duplicated; `memory_check` nags while a big table
   is still flat.
-- A block over 900 characters or a summary over 110 produces a write warning. R14 checks stored material during lint.
+- Standard `memory_write` calls warn about oversized iteration bodies or block summaries. R14 checks stored material during lint.
 - Beyond 30 KiB, `memory_fold` can compress old blocks into dated summaries while retaining recent blocks. Folded dates still count toward same-day numbering.
 
 ## Layer definitions: 道 / 法 / 术 / 器 (philosophy / rules / method / tool)
@@ -138,7 +137,7 @@ records *why* we believed it then.
 
 | Tool | What it does |
 |---|---|
-| `memory_distill_review` | `list` reports material versions and source ranges. Read the cited passages, then `review` the exact version with a 1–4000 character conclusion. `receipt` retrieves a historical declaration. Only matching versions suppress reminders. Incomplete scans cannot be reviewed. |
+| `memory_distill_review` | `list` reports material versions and source ranges. Read the passages and `review` the current complete version with a 1–4000 character conclusion. `receipt` retrieves a historical declaration. `challenge` submits a verification failure tied to the same version. |
 | `memory_cycle` | `begin` anchors a task to its native call ID. `report` lists committed reads, actions and reviews. `checkpoint` re-reads bounded artifacts and binds a question to that version. |
 | `memory_retention_inventory` | Bounded counts and bytes for the configured memory root and fixed default storage locations. Unknown counts are lower bounds. Runtime SQLite/WAL, system caches and custom storage can fall outside this inventory. |
 | `memory_read` | Read index, function, insight, dao, capability, skill or daily material. `live_flow` shows current observations and `graph_evidence` historical checks. `operation` takes a request ID. `object_trace` and paged `adoption_evidence` take an object key. Records report observations and caller declarations. |
@@ -159,6 +158,16 @@ records *why* we believed it then.
 | `memory_inbox` | List, post, update or delete issue records. Health findings can arrive automatically. Closing a record preserves its history. Deleting an inbox item is irreversible. |
 
 The overview’s `closureEvidence` reports whether recall completion, an active tool or a completed tool appeared in a short activity window. The public query accepts neither a task ID nor a review answer. Task correlation and human review remain unverified. `memory_read(kind=live_flow)` returns live edges and drop counts in this release.
+
+### Distillation governance pilot
+
+1. Use `memory_distill_review(action=list)` to find the current `area:<feature>` material version and source passages. Read the passages and record a conclusion with `review`.
+2. Pass the version as `distillVersion` to `memory_write` and supply all candidate days in `sources`. The resulting `distillation` object contains `candidate`, `materialVersion` and `artifactSha256`.
+3. Supply that object as `inputs.distillationUse` to an acceptance task, for example with `runtime_execute`. The task must complete under its runtime verifier with readable file evidence.
+4. Use `memory_index(zone=functions)` with the draft's `summary`. Supply `distillEvidence` with the three `distillation` fields, the `validationTaskId`, and the `hypotheses` and `cases` defined by `clis_bridge_explore`. The discovery cases need contrasting outcomes for the same upstream state. The held-out cases need to distinguish the chosen hypothesis from the alternatives.
+5. If a later task fails verification for the same artifact with readable file evidence, submit `memory_distill_review(action=challenge, candidate, materialVersion, taskId)`. Valves records the decision and suspends index-based recall and automatic SAG injection for that material version. A new material version can enter review again.
+
+Passing `distillVersion` opts the feature into governance. The memory root stores bindings in `.distillation/`. Changes to source or artifact bytes, or loss of runtime verification, withhold automatic reuse. Monthly archives are checked as whole files. The historical index and source files remain available for direct inspection. The caller declares the CLIS observations and the task's use of the artifact. The runtime independently checks its declared acceptance criterion and the supporting file bytes. Production impact remains unmeasured.
 
 `memory_cycle` rebuilds task evidence from committed session events through `sessionProjections`. Begin before the work, then use `report` to select a successful named/index `memory_read` and a later `write`, `edit` or `memory_write`. `checkpoint` reads files up to 4 MiB within the workspace or memory root, checks the recalled file against the original read hash, and binds the action's artifact version to a `questionId`. Use that exact ID with `ask_user_question`, then inspect `report` again. PTC is unsupported and degrades the projection.
 

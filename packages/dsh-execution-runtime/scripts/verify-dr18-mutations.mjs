@@ -1,21 +1,19 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { stageModuleClosure } from './build/module-closure.mjs';
 
 const source = fileURLToPath(new URL('..', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'dr18-mutations-'));
 const checked = realpathSync(root);
 try {
-  for (const directory of ['src', 'recipes']) cpSync(join(source, directory), join(root, directory), { recursive: true });
-  mkdirSync(join(root, 'scripts'));
-  cpSync(join(source, 'test', 'helpers'), join(root, 'test', 'helpers'), { recursive: true });
+  const staged = stageModuleClosure(source, root, ['scripts/verify-dr18-arms.mjs']);
   writeFileSync(join(root, 'package.json'), '{"type":"module"}');
-  const path = join(root, 'scripts', 'verify-dr18-arms.mjs');
-  const original = readFileSync(join(source, 'scripts', 'verify-dr18-arms.mjs'), 'utf8');
-  writeFileSync(path, original);
+  const path = join(staged, 'scripts', 'verify-dr18-arms.mjs');
+  const original = readFileSync(path, 'utf8');
   const invoke = () => spawnSync(process.execPath, [path], { cwd: root, stdio: 'ignore' });
   const baseline = invoke();
   assert.ifError(baseline.error);

@@ -51,7 +51,7 @@ test('a missing host validator fails assembly and leaves no execution tools', as
     assert.equal(existsSync(join(host.storage, 'missing.txt')), false);
     assert.equal(probe.facts.state, 'failed',
       `Missing validator must fail assembly; probe=${JSON.stringify(probe)}; run=${JSON.stringify(result.value)}`);
-    assert.equal(probe.status, 'error');
+    assert.equal(probe.status, 'failing');
     assert.equal(probe.facts.loadError, 'schema_validator_unavailable');
     assert.equal(result.isError, true, 'Assembly failure must leave runtime_execute unregistered.');
     assert.match(JSON.stringify(result.content), /unknown tool/);

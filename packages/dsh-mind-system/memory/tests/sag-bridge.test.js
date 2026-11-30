@@ -313,7 +313,12 @@ test('startSagService 对不存在的可执行文件如实报错而非抛异常'
 // 真机 bug 回归（2026-11-16）：Windows 上 sag 是 .cmd shim
 // ——————————————————————————————————————————————
 
-test('resolveSagCommand 在 Windows 上启用 shell（否则 .cmd 无法 spawn）', () => {
+test('resolveSagCommand uses the Windows PATH shim when no binary is configured', (t) => {
+	const configured = process.env.SAG_BIN;
+	delete process.env.SAG_BIN;
+	t.after(() => {
+		if (configured !== undefined) process.env.SAG_BIN = configured;
+	});
 	const r = sag.resolveSagCommand({});
 	assert.ok(typeof r.command === 'string' && r.command.length > 0);
 	if (process.platform === 'win32') {

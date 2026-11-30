@@ -18,10 +18,14 @@
   "engines": {
     "node": ">=22.13"
   },
+  "scripts": {
+    "test": "node --test \"*.test.js\""
+  },
   "exports": {
     ".": "./index.js",
     "./classifier": "./clis-classifier.js",
     "./strategy": "./clis-strategy.js",
+    "./strategies/causal-chain-integrity": "./src/strategies/causal-chain-integrity.js",
     "./feedback": "./clis-feedback.js",
     "./orchestrator": "./clis-orchestrator.js",
     "./classifier/locale/*.json": "./locale/classifier/*.json",
@@ -38,6 +42,7 @@
     "reload-core.mjs",
     "clis-classifier.js",
     "clis-strategy.js",
+    "src/strategies/causal-chain-integrity.js",
     "clis-feedback.js",
     "clis-orchestrator.js",
     "chunk-*.js",

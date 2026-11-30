@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createHost } from './helpers/host.js';
 import * as hostEntry from '../src/host-plugin.js';
 import { VERIFIER_PRIMITIVES } from '../src/verifier-primitives.js';
@@ -188,6 +188,71 @@ test('the verifier vocabulary is discoverable before a task is described', async
     assert.deepEqual(result.value.conditions.map((item) => item.kind),
       ['file_exists', 'file_sha256', 'step_less_than', 'always']);
     assert.match(result.value.steps, /steps\[\]/);
+  });
+});
+
+test('discovered verifier parameters and input paths drive all five primitives through runtime_execute', async (t) => {
+  await withRuntime(t, async (host) => {
+    const agent = await host.agent('discovery-caller');
+    const call = (name, args) => host.execute(name, { agent, arguments: args });
+    const discovery = await call('runtime_verifiers', {});
+    assert.equal(discovery.isError, false);
+    const { primitives, inputsSchema, usage } = discovery.value;
+    assert.match(usage, /recipe\.verifier/);
+    const [inputKey] = inputsSchema.required;
+    assert.equal(inputKey, 'inputFile');
+    const outputKey = 'outputFile';
+    assert.match(inputsSchema.properties[outputKey].description, /targetFile/);
+    const cases = {
+      exact_bytes: ['expectedSha256', createHash('sha256').update('hello').digest('hex'), 'hello'],
+      line_set: ['expectedLines', ['blue', 'red'], 'red\nblue'],
+      structure: ['rule', { type: 'object', requiredKeys: ['size'] }, '{"size":2}'],
+      sorted_lines: ['expectAscending', false, 'c\nb\na\n'],
+      json_fields: ['expected', { ready: true }, '{"ready":true}'],
+    };
+    for (const { name, parametersSchema } of primitives) {
+      const [expectedKey, value, content] = cases[name];
+      const { targetFile, ...specific } = parametersSchema.properties;
+      const [key] = Object.keys(specific);
+      assert.equal(key, expectedKey);
+      assert.deepEqual(parametersSchema.required, name === 'sorted_lines' ? [] : [key]);
+      if (name === 'sorted_lines') assert.equal(specific[key].default, true);
+      assert.match(targetFile.description, /bare workspace filename/);
+      const path = `${name}.txt`;
+      const inputs = { [inputKey]: 'input.txt' };
+      const parameters = { [key]: value };
+      if (name === 'json_fields') parameters.targetFile = path;
+      else inputs[outputKey] = path;
+      const run = await call('runtime_execute', { taskId: randomUUID(), goal: `Verify ${name}.`, inputs,
+        recipe: { recipeId: `discover-${name}`, tool: 'runtime_write_text', effect: 'reversible_write',
+          verifier: { primitive: name, parameters }, arguments: { path, content } } });
+      assert.equal(run.isError, false, JSON.stringify(run.content));
+      assert.equal(run.value.status, 'completed', JSON.stringify(run.value));
+      assert.equal(readFileSync(join(host.storage, path), 'utf8'), content);
+    }
+  });
+});
+
+test('mistyped verifier parameters and malformed rules are refused before writing', async (t) => {
+  await withRuntime(t, async (host) => {
+    const agent = await host.agent('invalid-verifier-caller');
+    for (const [primitive, parameters, message] of [
+      ['sorted_lines', { expectedAscending: true }, /expectedAscending/],
+      ['structure', { rule: { type: 'object', minItems: 1 } }, /minItems/],
+      ['structure', { rule: { type: 'object', requiredKeys: 'size' } }, /requiredKeys/],
+      ['json_fields', { expected: {} }, /non-empty object/],
+      ['exact_bytes', { expectedSha256: 'abcd' }, /sha256/],
+      ['line_set', {}, /expected lines/],
+    ]) {
+      const result = await host.execute('runtime_execute', { agent, arguments: {
+        goal: 'Check invalid verifier settings.', inputs: { inputFile: 'input.txt', outputFile: 'invalid.txt' },
+        recipe: { recipeId: 'invalid-settings', tool: 'runtime_write_text', effect: 'reversible_write',
+          verifier: { primitive, parameters }, arguments: { path: 'invalid.txt', content: 'invalid' } },
+      } });
+      assert.equal(result.isError, true);
+      assert.match(JSON.stringify(result.content), message);
+      assert.throws(() => readFileSync(join(host.storage, 'invalid.txt')), { code: 'ENOENT' });
+    }
   });
 });
 

@@ -47,6 +47,17 @@ test('a layer path keeps order and drops blanks', () => {
 	assert.equal(layerChain({ layer_path: null }), null);
 });
 
+test('mixed records preserve named layers and gates without inventing labels', () => {
+	const trace = buildTrace({
+		layerPath: [null, { label: 'L1' }, ' L2 '],
+		gateDecisions: [{ gate: 42, result: 'skipped' }, { gate: ' refs ', result: 'passed' }],
+	});
+	assert.equal(layerChain(trace), 'L2');
+	assert.deepEqual(trace.gate_decisions, [{ gate: 'refs', result: 'passed' }]);
+	assert.equal(normalizeLayerPath([42]), null);
+	assert.equal(normalizeGateDecisions([{ gate: 'refs', result: ['passed'] }]), null);
+});
+
 test('rule versions: only real declarations survive', () => {
 	assert.deepEqual(normalizeRuleVersions({ L1: 'v1', L2: '', L3: '  ' }), { L1: 'v1' });
 	assert.deepEqual(normalizeRuleVersions({ L1: 3 }), null, 'a non-string version is not a version');

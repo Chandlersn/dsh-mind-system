@@ -101,10 +101,11 @@ test('read with unknown risk and review repeats admission and settles from the l
   assert.equal(events.findLast(e => e.kind === 'step_decision_effective').payload.answer.reason, 'local_verifier');
 });
 
-test('four decisions share one second and each question is capped at 300 ms', async t => {
+test('four decisions share one second and each question is capped at the single-decision budget', async t => {
   let clock = 0;
   const { calls, result } = await fixture(t, { now: () => clock, answer() { clock += 280; } });
-  assert.deepEqual(calls.map(c => c.deadlineMs), [300, 300, 300, 160]);
+  // Single-question budget is 400 ms; the four questions still share one second.
+  assert.deepEqual(calls.map(c => c.deadlineMs), [400, 400, 400, 160]);
   assert.equal(result.status, 'completed');
 });
 

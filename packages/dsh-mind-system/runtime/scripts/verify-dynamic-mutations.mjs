@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { collectModuleClosure } from './build/module-closure.mjs';
+import { stageModuleClosure } from './build/module-closure.mjs';
 
 /**
  * Mutation checks for the general path: a task described at runtime, a recipe generated from it, and a
@@ -29,11 +29,8 @@ try {
   const testsInOrder = ['test/recipe-factory.test.js', 'test/dynamic-task.test.js',
     'test/verifier-primitives.test.js', 'test/recipe-library.test.js', 'test/analysis-wiring.test.js',
     'test/knowledge-wiring.test.js', 'test/pattern-tool.test.js', 'test/intervention.test.js'];
-  for (const file of collectModuleClosure(source, testsInOrder)) {
-    mkdirSync(dirname(join(root, file)), { recursive: true });
-    writeFileSync(join(root, file), readFileSync(join(source, file)));
-  }
-  const tests = testsInOrder.map((file) => join(root, file));
+  const staged = stageModuleClosure(source, root, testsInOrder);
+  const tests = testsInOrder.map((file) => join(staged, file));
   const baseline = run(['--test', ...tests], 'baseline');
   assert.equal(baseline.status, 0, baseline.output);
   const mutants = [
@@ -222,7 +219,7 @@ try {
   ];
   const observed = [];
   for (const mutant of mutants) {
-    const filename = join(root, mutant.file);
+    const filename = join(staged, mutant.file);
     const original = readFileSync(filename, 'utf8');
     assert.equal(original.split(mutant.old).length, 2, `Mutation must match once: ${mutant.name}`);
     writeFileSync(filename, original.replace(mutant.old, mutant.replacement));

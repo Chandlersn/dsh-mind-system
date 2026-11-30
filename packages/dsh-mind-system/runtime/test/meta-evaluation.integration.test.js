@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { checkInterpretation } from '../src/meta-evaluation.js';
+import { applyBridgeCheck, bridgePolicy, checkInterpretation } from '../src/meta-evaluation.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { createHost } from './helpers/host.js';
 import { RuntimeStore } from '../src/store.js';
 import { RuntimeScheduler } from '../src/scheduler.js';
 import { HostExecutor } from '../src/executor.js';
-import { AnalysisCoordinator } from '../src/exceptions.js';
+import { AnalysisCoordinator, summarizeAnalysis } from '../src/exceptions.js';
 import { Analyzer } from '../src/analyzer.js';
 
 async function setup(t) {
@@ -37,7 +37,7 @@ async function setup(t) {
     verifier: { id: 'integer', version: '1', verify() { throw new Error('A failed call must skip recipe verification.'); } },
   };
   executor = new HostExecutor({ context: host.ctx, tools: host.tools, agent });
-  const scheduler = new RuntimeScheduler({ store, executor, recipes: [recipe], tools: host.tools, validateArguments: () => [] });
+  const schedulerFor = () => new RuntimeScheduler({ store, executor, recipes: [recipe], tools: host.tools, validateArguments: () => [] });
   const authority = { agent, scopeRef: 'integer-reader', workspaceRoot: host.storage, allowedTools: [name] };
   const inputs = [];
   analyzer = new Analyzer({ async invoke({ input }) {
@@ -46,8 +46,10 @@ async function setup(t) {
       requiresHumanReview: false, reason: 'Frozen integer check.' });
   } });
   const taskId = randomUUID();
-  const run = await scheduler.run({ taskId, recipeId: recipe.id, recipeVersion: recipe.version, scopeRef: authority.scopeRef,
-    workspaceRoot: host.storage, goal: 'Read an integer.', inputs: {}, deadlineAt: Date.now() + 60000 }, { authority });
+  const start = (taskId, inputs, caller = authority) => schedulerFor().run({ taskId, recipeId: recipe.id,
+    recipeVersion: recipe.version, scopeRef: caller.scopeRef, workspaceRoot: caller.workspaceRoot,
+    goal: 'Read an integer.', inputs, deadlineAt: Date.now() + 60000 }, { authority: caller });
+  const run = await start(taskId, {});
   assert.equal(run.status, 'waiting_analysis');
   const attempt = store.getLatestAttempt(taskId);
   assert.equal(attempt.outcome.status, 'failed');
@@ -55,10 +57,101 @@ async function setup(t) {
     source: 'integer_grammar', version: '1', evidenceRef: 'local:integer-text', frame: 'independent',
     supportsInterpretation: !/^-?\d+$/.test(readFileSync(artifact, 'utf8')) });
   const analyze = (options, call = {}) => new AnalysisCoordinator({ store, agent, analyzer, ...options }).analyze(taskId, { authority, ...call });
-  return { taskId, inputs, observe, analyze, attempt, events: () => store.readEvents(taskId),
+  const newCase = async (inputs, settings, scope = {}) => {
+    const id = randomUUID();
+    const caller = { ...authority, ...scope };
+    await start(id, inputs, caller);
+    return new AnalysisCoordinator({ store, agent, analyzer, metaObserver: observe, ...settings }).analyze(id, { authority: caller });
+  };
+  return { taskId, inputs, newCase, host, observe, analyze, attempt, events: () => store.readEvents(taskId),
+    readMetaCase(id) { return store.getMetaCase(id, store.getMetaFreeze(id).eventId); },
     reserveRecheck(meta) { return store.reserveMetaReassessment(taskId, meta, { expectedVersion: store.getRun(taskId).version }); },
     restart() { store.close(); store = new RuntimeStore(filename); } };
 }
+
+function proposal(from = 'A', to = 'B', existing = false) {
+  return { from_axis: from, to_axis: to, known_axes: [from, 'mid', to], proposed_bridge: 'connect',
+    causal_type: 'unidirectional', existing_bridges: existing ? [{ from, to, type: 'unidirectional' }] : [],
+    bridge_evidence: { path: [from, 'mid', to], irreversible: { status: 'none' } } };
+}
+
+test('bridge history reads only checked distinct cases for the ordered pair in the same scope and workspace', async t => {
+  const env = await setup(t);
+  const both = proposal('A', 'B', true);
+  const check = async (bridge, options, scope) => (await env.newCase({ bridge }, options, scope)).meta.checks[0];
+  assert.equal((await check(proposal())).bridge_check.trigger_reason, 'first_bridge');
+  assert.equal((await check(proposal())).bridge_check.trigger_reason, 'first_bridge');
+  const construct = proposal();
+  construct.bridge_evidence.irreversible = { status: 'identified', axis: 'mid' };
+  const first = await check(construct);
+  assert.equal(first.bridge_check.result, 'construct_first');
+  assert.equal(first.route, 'pass');
+  assert.equal(first.action, 'human_review');
+  env.restart();
+  const policy = { bridgePolicy: { historyFailureThreshold: 2 } };
+  assert.equal((await check(both, policy)).bridge_check.result, 'skipped');
+  assert.equal((await check(both)).bridge_check.trigger_reason, 'history_failure');
+  const stopped = await check({ ...both, causal_type: 'unknown' });
+  assert.equal(stopped.bridge_check.result, 'blocked');
+  assert.equal(stopped.action, 'human_review');
+  assert.equal((await check(both, policy)).bridge_check.trigger_reason, 'history_failure');
+  assert.equal((await check(proposal('B', 'A', true))).bridge_check.trigger_reason, 'skipped');
+  assert.equal((await check(both, {}, { workspaceRoot: env.host.root })).bridge_check.trigger_reason, 'skipped');
+  assert.equal((await check(both, {}, { scopeRef: 'unrelated' })).bridge_check.trigger_reason, 'skipped');
+});
+
+test('construct first persists an exploration request and waits without repair or model calls', async t => {
+  const env = await setup(t);
+  const bridge = proposal();
+  bridge.bridge_evidence.irreversible = { status: 'identified', axis: 'mid' };
+  let resolves = 0;
+  const result = await env.newCase({ bridge }, { resolvePattern() { resolves++; return null; } });
+  const check = result.meta.checks[0];
+  const summary = summarizeAnalysis(result);
+  assert.equal(result.run.status, 'waiting_human');
+  assert.equal(result.status, 'human_review');
+  assert.equal(resolves, 0);
+  assert.equal(env.inputs.length, 0);
+  assert.equal(result.meta.analysisId, null);
+  assert.equal(summary.bridgeExploration.checkId, check.checkId);
+  assert.equal(summary.bridgeExploration.caseRef, result.meta.caseRef);
+  assert.equal(summary.bridgeExploration.missing_intermediate, 'mid');
+  assert.equal(summary.bridgeExploration.review_tool, 'clis_bridge_explore');
+  env.restart();
+  assert.deepEqual(env.readMetaCase(result.run.task.taskId), result.meta);
+  assert.equal(env.inputs.length, 0);
+});
+
+test('manual and high risk trigger existing pairs; a misjudged direct bridge stops analysis', async t => {
+  const env = await setup(t);
+  const bridge = proposal('A', 'B', true);
+  for (const flags of [{ external_side_effect: true }, { irreversible: true }, { target_layer: 'L0' }, { target_layer: 'L1' }]) {
+    const run = await env.newCase({ bridge, ...flags });
+    assert.equal(run.meta.checks[0].bridge_check.trigger_reason, 'high_risk');
+  }
+  assert.equal((await env.newCase({ bridge }, { bridgePolicy: { isHighRisk: () => true } })).meta.checks[0].bridge_check.trigger_reason, 'high_risk');
+  for (const inputs of [{ bridge, force_bridge_check: true }, { bridge: { ...bridge, force_bridge_check: true } }]) {
+    assert.equal((await env.newCase(inputs)).meta.checks[0].bridge_check.trigger_reason, 'manual');
+  }
+  const calls = env.inputs.length;
+  const halted = await env.newCase({ bridge: { ...bridge, force_bridge_check: true, clis_hints: { upstream_cause: 'outside' } } },
+    { bridgePolicy: { policyVersion: 'custom/1', pathPosition: () => 'outside' } });
+  assert.equal(halted.meta.checks[0].route, 'pass');
+  assert.equal(halted.meta.checks[0].bridge_check_result.result, 'direct_bridge');
+  assert.equal(halted.meta.checks[0].bridge_check.causal_type_misjudged, true);
+  assert.equal(halted.run.status, 'waiting_human');
+  assert.equal(env.inputs.length, calls);
+});
+
+test('ordinary task skips the strategy and history entirely', () => {
+  let evaluations = 0;
+  const check = applyBridgeCheck({ answers: { requiresHuman: false }, route: 'pass' },
+    { run: { task: { inputs: {} } }, attempt: { candidate: { effect: 'read' } }, policy: bridgePolicy() }, () => { evaluations++; });
+  assert.equal(evaluations, 0);
+  assert.equal(check.bridge_check.checked, false);
+  assert.equal(check.bridge_check.result, 'skipped');
+  assert.equal(check.action, 'pass');
+});
 
 test('unrelated intact bytes and a subsequently repaired output cannot confirm an output mismatch', async t => {
   const host = await createHost(t);

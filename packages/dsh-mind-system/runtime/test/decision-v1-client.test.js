@@ -101,11 +101,37 @@ test('expired budget and pre-cancellation prevent dispatch', async t => {
 test('deadlines include input preparation and response processing', async t => {
   let now = 0;
   t.mock.method(performance, 'now', () => now);
-  const send = t.mock.method(globalThis, 'fetch', () => { now += 301; return reply({ result_in_bounds: 1 }); });
+  // Response processing must exceed the single-decision budget (400 ms) to prove
+  // that processing time is counted inside the deadline, not only transport time.
+  const send = t.mock.method(globalThis, 'fetch', () => { now += 401; return reply({ result_in_bounds: 1 }); });
   envelope(bounds, await client.decide(bounds, { deadlineMs: 800 }), 'timeout', null, 'deadline');
   const slowInput = { ...review, get risk() { now += 51; return 'low'; } };
   envelope(review, await client.decide(slowInput, { deadlineMs: 50 }), 'timeout', null, 'deadline');
   assert.equal(send.mock.callCount(), 1);
+});
+
+test('credential resolution shares the deadline and never dispatches after failure or cancellation', async t => {
+  const send = t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected request'));
+  let resolveToken;
+  const secured = new DecisionClient({ provider: 'fixture', endpoint: 'https://fixture.invalid/score', model: 'fixture',
+    timeoutMs: 1000, auth: { type: 'bearer', resolveToken: signal => resolveToken(signal) } });
+  for (const lookup of [() => '', () => 'bad\r\nheader', () => { throw new Error('sensitive lookup error'); }]) {
+    resolveToken = lookup;
+    envelope(review, await secured.decide(review), 'unavailable', null, 'provider_unavailable');
+  }
+  let finishLookup;
+  let lookupSignal;
+  resolveToken = signal => { lookupSignal = signal; return new Promise(resolve => { finishLookup = resolve; }); };
+  envelope(review, await secured.decide(review, { deadlineMs: 20 }), 'timeout', null, 'deadline');
+  assert.equal(lookupSignal.aborted, true);
+  finishLookup('late-fixture');
+  const controller = new AbortController();
+  const pending = secured.decide(review, { signal: controller.signal });
+  controller.abort();
+  envelope(review, await pending, 'cancelled', null, 'cancelled');
+  finishLookup('late-fixture');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(send.mock.callCount(), 0);
 });
 
 test('remaining parent budget and cancellation abort the pending transport', async t => {

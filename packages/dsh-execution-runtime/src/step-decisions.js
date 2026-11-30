@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { RuntimeContractError } from './contracts.js';
-import { selectUniqueRuleFallback, validateDecisionOutput } from './decision-client.js';
+import { selectUniqueRuleFallback, validateDecisionOutput, SINGLE_DECISION_BUDGET_MS } from './decision-client.js';
 
 const levels = ['low', 'medium', 'high'];
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -37,7 +37,7 @@ export function createStepDecisions({ client, policy, task, stepRef, recipe, his
         else throw error;
       }
       if (!answer) {
-        const deadlineMs = Math.max(0, Math.min(300, remaining()));
+        const deadlineMs = Math.max(0, Math.min(SINGLE_DECISION_BUDGET_MS, remaining()));
         try { answer = validateDecisionOutput(request, await client.decide(request, { deadlineMs, signal })); }
         catch { answer = local('invalid', 'protocol_error'); }
       }

@@ -41,14 +41,14 @@ async function resolveInstallDir() {
 }
 
 const installDir = await resolveInstallDir();
-const childEnv = installDir === null
-  ? { ...process.env }
-  : { ...process.env, DSH_INSTALL_DIR: installDir };
+if (installDir === null) process.exit(1);
+const childEnv = { ...process.env, DSH_INSTALL_DIR: installDir, DSH_REQUIRE_HOST: '1' };
 
 const suites = [
   // 合成自身：清单/patch/探针契约
   { name: 'mind-system', files: readdirSync(join(pkgRoot, 'test')).filter((f) => f.endsWith('.test.js')).map((f) => `test/${f}`) },
-  // clis：无独立测试目录（其契约由 mind-system 清单测试 + mind 的接口测试覆盖）
+  // CLIS keeps its Node test files next to the package entry point.
+  { name: 'clis', files: readdirSync(join(pkgRoot, 'clis')).filter((f) => f.endsWith('.test.js')).map((f) => `clis/${f}`) },
   { name: 'agent-mind', files: readdirSync(join(pkgRoot, 'mind', 'test')).filter((f) => f.endsWith('.test.js')).map((f) => `mind/test/${f}`) },
   { name: 'meta-framework', files: readdirSync(join(pkgRoot, 'meta', 'test')).filter((f) => f.endsWith('.test.js')).map((f) => `meta/test/${f}`) },
   { name: 'valves', files: readdirSync(join(pkgRoot, 'valves', 'test')).filter((f) => f.endsWith('.test.js')).map((f) => `valves/test/${f}`) },

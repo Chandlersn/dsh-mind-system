@@ -95,6 +95,17 @@ function structure({ rule }) {
     || !['array', 'object', 'string'].includes(rule.type)) {
     fail('invalid_verifier_primitive', 'structure needs a declared { type } rule.');
   }
+  const fields = RULE_FIELDS[rule.type];
+  for (const [key, value] of Object.entries(rule)) {
+    if (key === 'type') continue;
+    if (!Object.hasOwn(fields, key)) fail('invalid_verifier_primitive', `Unknown ${rule.type} rule field: ${key}.`);
+    const type = fields[key].type;
+    if ((type === 'integer' && !(Number.isInteger(value) && value >= 0))
+      || (type === 'array' && !(Array.isArray(value) && value.every(field => typeof field === 'string')))
+      || (type === 'string' && typeof value !== 'string')) {
+      fail('invalid_verifier_primitive', `Invalid ${rule.type} rule field: ${key}.`);
+    }
+  }
   return ({ input, output, readBytes }) => {
     const outputBytes = readBytes(output, { allowMissing: true });
     if (outputBytes === null) {
@@ -237,21 +248,41 @@ function jsonFields({ expected }) {
   };
 }
 
+const stringList = { type: 'array', items: { type: 'string' } };
+const itemCount = { type: 'integer', minimum: 0 };
+const RULE_FIELDS = {
+  array: { minItems: itemCount, maxItems: itemCount, uniqueBy: { type: 'string' }, nonEmptyStrings: stringList },
+  object: { requiredKeys: stringList },
+  string: {},
+};
+
 /** The closed vocabulary. A generated recipe names one of these; it cannot add to the list. */
 const PRIMITIVES = Object.freeze({
-  exact_bytes: { build: exactBytes, describe: 'output bytes equal a declared sha256' },
-  line_set: { build: lineSet, describe: 'output line set equals a declared list, order-insensitive' },
-  structure: { build: structure, describe: 'output is well-formed and satisfies a declared shape' },
+  exact_bytes: { build: exactBytes, describe: 'output bytes equal a declared sha256',
+    field: 'expectedSha256', schema: { type: 'string', pattern: '^[a-f0-9]{64}$' } },
+  line_set: { build: lineSet, describe: 'output line set equals a declared list, order-insensitive',
+    field: 'expectedLines', schema: { type: 'array', items: { type: 'string' } } },
+  structure: { build: structure, describe: 'output is well-formed and satisfies a declared JSON shape',
+    field: 'rule', schema: { oneOf: ['array', 'object', 'string'].map(type => ({
+      type: 'object', required: ['type'], additionalProperties: false,
+      properties: { type: { const: type }, ...RULE_FIELDS[type] },
+    })) } },
   sorted_lines: { build: sortedLines,
-    describe: 'output is a reordering of the input lines, in the declared order, with nothing added or lost' },
-  json_fields: { build: jsonFields, describe: 'output JSON carries the declared field values, compared strictly' },
+    describe: 'output is a reordering of the input lines, in the declared order, with nothing added or lost',
+    field: 'expectAscending', optional: true, schema: { type: 'boolean', default: true } },
+  json_fields: { build: jsonFields, describe: 'output JSON carries the declared top-level field values, compared strictly',
+    field: 'expected', schema: { type: 'object', minProperties: 1, additionalProperties: true } },
 });
 
 export const VERIFIER_PRIMITIVES = Object.freeze(Object.keys(PRIMITIVES));
 
 export function describePrimitives() {
   return Object.freeze(Object.entries(PRIMITIVES).map(([name, entry]) => Object.freeze({
-    name, describe: entry.describe })));
+    name, describe: entry.describe,
+    parametersSchema: { type: 'object', required: entry.optional ? [] : [entry.field], additionalProperties: false,
+      properties: { [entry.field]: structuredClone(entry.schema), targetFile: { type: ['string', 'null'],
+        description: 'Optional bare workspace filename to verify in place of inputs.outputFile. Null uses inputs.outputFile.' } } },
+  })));
 }
 
 /**
@@ -265,7 +296,14 @@ export function buildVerifier({ primitive, parameters = {} } = {}) {
     fail('invalid_verifier_primitive',
       `Unknown verifier primitive. Registered: ${VERIFIER_PRIMITIVES.join(', ')}.`);
   }
-  const factory = PRIMITIVES[primitive].build(parameters);
+  const entry = PRIMITIVES[primitive];
+  if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) {
+    fail('invalid_verifier_primitive', `${primitive} parameters must be an object.`);
+  }
+  for (const key of Object.keys(parameters)) {
+    if (key !== entry.field && key !== 'targetFile') fail('invalid_verifier_primitive', `Unknown ${primitive} parameter: ${key}.`);
+  }
+  const factory = entry.build(parameters);
   return Object.freeze({
     id: `builtin:${primitive.replaceAll('_', '-')}`, version: '1',
     validateInputs({ task, state }) {

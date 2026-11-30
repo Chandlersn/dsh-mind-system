@@ -28,6 +28,7 @@ import {
 import { join as join5 } from "node:path";
 import { mkdirSync, statSync } from "node:fs";
 import { openClisEventStore, newClisEventId, readClisFeedback } from "./clis-event-store.js";
+import { reviewBridgeHypotheses } from "./src/strategies/causal-chain-integrity.js";
 
 function createEventOutbox() {
   let store;
@@ -1588,9 +1589,9 @@ var BUILTIN_SUBSTRINGS = [
   "registry",
   "inventory"
 ];
-function isBuiltin(id) {
-  if (id.startsWith("@deepseek-ai/")) return true;
-  if (id.startsWith("@")) return true;
+function isBuiltin(id, packageName) {
+  const scopedName = typeof packageName === "string" && packageName.startsWith("@") ? packageName : id;
+  if (scopedName.startsWith("@")) return scopedName.startsWith("@deepseek-ai/");
   if (/^[0-9a-f]{8}$/u.test(id)) return true;
   if (id.startsWith("dsh-")) return false;
   for (const seg of BUILTIN_SEGMENTS) {
@@ -1621,7 +1622,7 @@ function normalizeInject(raw) {
   return [];
 }
 function listPlugins(ctx) {
-  const loader = ctx.loader;
+  const loader = typeof ctx.get === "function" ? ctx.get("loader") : ctx.loader;
   if (loader === void 0 || typeof loader.entries !== "function") return [];
   const found = [];
   try {
@@ -1637,9 +1638,9 @@ function listPlugins(ctx) {
       found.push({
         id: rawId,
         state,
-        external: !isBuiltin(rawId),
+        external: !isBuiltin(rawId, entry.options?.name),
         disabled,
-        declaredInject: normalizeInject(entry.options?.inject),
+        declaredInject: normalizeInject(entry.fiber?.inject ?? entry.options?.inject),
         probeExport: findProbeExport(entry.moduleNamespace),
         moduleLoaded: entry.moduleNamespace !== void 0,
         exportForm: detectExportForm(entry.moduleNamespace),
@@ -1718,7 +1719,8 @@ function structuralProbe(ctx, plugin) {
           hint: "\u672A\u6FC0\u6D3B\u7684\u63D2\u4EF6\u4E0D\u63D0\u4F9B\u4EFB\u4F55\u529F\u80FD\uFF0C\u4E5F\u901A\u5E38\u4E0D\u51FA\u73B0\u5728\u9519\u8BEF\u65E5\u5FD7\u91CC\uFF1B\u68C0\u67E5\u5B83\u7684\u88C5\u8F7D\u62A5\u9519"
         });
       }
-      const missing = plugin.declaredInject.filter((name2) => !serviceAvailable(ctx, name2));
+      const owner = plugin.live?.fiber?.ctx ?? plugin.live?.ctx ?? ctx;
+      const missing = plugin.declaredInject.filter((name2) => !serviceAvailable(owner, name2));
       if (missing.length > 0) {
         findings.push({
           code: "auto.missing-dependency",
@@ -2122,7 +2124,25 @@ function registerTools(ctx, healthSources = () => [], eventOutbox) {
       description: '\u53EA\u56DE\u7B54"\u8FD9\u662F\u4EC0\u4E48\u56E0\u679C\u7ED3\u6784"\uFF0C\u4E0D\u7ED9\u5EFA\u8BAE\u4E5F\u4E0D\u52A8\u624B\u3002\u7528\u4E8E\u4F60\u60F3\u5148\u786E\u8BA4\u7ED3\u6784\u518D\u51B3\u5B9A\u600E\u4E48\u5904\u7406\u3001\u6216\u9700\u8981\u5411\u7528\u6237\u89E3\u91CA"\u4E3A\u4EC0\u4E48\u8FD9\u91CC\u4E0D\u80FD\u7528\u5E38\u89C4\u529E\u6CD5"\u3002\u56DB\u79CD\u7ED3\u679C\uFF1Astructural_duality\uFF08\u4E24\u8005\u540C\u65F6\u6210\u7ACB\u3001\u5F7C\u6B64\u5B9A\u4E49\uFF09\u3001cyclic\uFF08\u6709\u5EF6\u8FDF\u7684\u76F8\u4E92\u5F71\u54CD\uFF0C\u4F1A\u9707\u8361\uFF09\u3001unidirectional\uFF08\u4E25\u683C\u5148\u540E\u4E14\u4E0D\u53EF\u9006\uFF09\u3001nested\uFF08\u591A\u79CD\u7ED3\u6784\u5E76\u5B58\uFF09\uFF1B\u4FE1\u606F\u4E0D\u8DB3\u65F6\u8FD4\u56DE unknown \u5E76\u5217\u51FA\u5019\u9009\u5047\u8BBE\uFF0C\u4E0D\u786C\u731C\u3002',
       parameters: {
         description: { type: "string", required: true, description: "\u4E00\u53E5\u8BDD\u8BF4\u6E05 A \u4E0E B \u7684\u5173\u7CFB\u3002" },
-        ...questionParams()
+        ...questionParams(),
+        bridge_evidence: {
+          type: "object", additionalProperties: false,
+          description: "Observed irreversible step in the proposed bridge segment.",
+          properties: {
+            irreversible: {
+              type: "object", additionalProperties: false,
+              properties: {
+                status: { type: "string", enum: ["none", "unresolved", "identified"] },
+                axis: { type: "string" }
+              }
+            }
+          }
+        },
+        clis_hints: {
+          type: "object", additionalProperties: false,
+          description: "Caller-observed leverage point for a cyclic relationship.",
+          properties: { leverage_point: { type: "string" } }
+        }
       },
       output: {
         schema: { type: "json" },
@@ -2133,9 +2153,12 @@ function registerTools(ctx, healthSources = () => [], eventOutbox) {
         if (classifier === void 0) {
           throw new Error("CLIS \u672A\u5C31\u7EEA\uFF1Aclis.causalClassifier \u670D\u52A1\u4E0D\u53EF\u7528");
         }
-        const result = await classifier.classify(toProblem(args));
+        const result = await classifier.classify({
+          ...toProblem(args), bridge_evidence: args.bridge_evidence, clis_hints: args.clis_hints
+        });
         return toToolJson({
           causal_type: result.causal_type,
+          bridge_context: result.bridge_context,
           confidence: result.confidence,
           needs_exploration: result.needs_exploration,
           exploration_reason: result.exploration_reason,
@@ -2148,6 +2171,37 @@ function registerTools(ctx, healthSources = () => [], eventOutbox) {
           }))
         });
       }
+    })
+  );
+  toolRuntime(ctx).register(
+    defineTool({
+      name: "clis_bridge_explore",
+      description: "Compare proposed intermediate axes using caller-supplied observations. Record discovery and validation separately. Use the result as evidence for review.",
+      parameters: {
+        hypotheses: {
+          type: "array", required: true, description: "Two to four competing hypotheses.",
+          items: { type: "object", additionalProperties: false, properties: {
+            id: { type: "string", required: true },
+            axis: { type: "string", required: true }
+          } }
+        },
+        cases: {
+          type: "array", required: true, description: "Up to 24 discovery and held-out validation cases.",
+          items: { type: "object", additionalProperties: false,
+            properties: {
+              id: { type: "string", required: true },
+              phase: { type: "string", required: true, enum: ["discovery", "validation"] },
+              source_state: { type: "string", required: true },
+              observed_outcome: { type: "string", required: true },
+              evidence_ref: { type: "string", required: true },
+              predictions: { type: "object", required: true, additionalProperties: true,
+                description: "Exactly one string outcome keyed by each hypothesis ID." }
+            }
+          }
+        }
+      },
+      output: { schema: { type: "json" }, render: (_args, value) => [{ type: "text", text: JSON.stringify(value, null, 2) }] },
+      execute: reviewBridgeHypotheses
     })
   );
   toolRuntime(ctx).register(
@@ -2469,6 +2523,11 @@ function apply(ctx) {
     if (typeof ctx.provide === "function") ctx.provide("clisEventOutbox", eventOutbox);
     else if (typeof ctx.set === "function") ctx.set("clisEventOutbox", eventOutbox);
   } catch { /* The tool still reports local persistence independently. */ }
+  const distillationReview = Object.freeze({ review: reviewBridgeHypotheses });
+  try {
+    if (typeof ctx.provide === "function") ctx.provide("clisDistillationReview", distillationReview);
+    else if (typeof ctx.set === "function") ctx.set("clisDistillationReview", distillationReview);
+  } catch { /* The standalone review tool remains available. */ }
   registerTools(ctx, sources, eventOutbox);
   registerPromptSection(ctx);
   const emitSignal = ctx.emit;
@@ -2530,6 +2589,7 @@ function apply(ctx) {
     host.effect(() => () => { disposeListen?.(); eventOutbox.close(); });
   }
 }
+export { checkCausalChainIntegrity } from "./src/strategies/causal-chain-integrity.js";
 export {
   FEEDBACK_RULES_VERSION,
   ROLLBACK_LIMIT_DEFAULT,

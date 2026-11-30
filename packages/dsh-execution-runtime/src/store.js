@@ -1292,6 +1292,16 @@ export class RuntimeStore {
       ORDER BY rowid DESC LIMIT 3`).all(taskId);
   }
 
+  countBridgeFailures(task, caseRef, from, to) {
+    return this.#db.prepare(`SELECT COUNT(DISTINCT c.case_ref) AS failures
+      FROM meta_checks k JOIN meta_cases c ON c.case_ref=k.case_ref JOIN runs r ON r.task_id=c.task_id
+      WHERE c.case_ref <> ? AND json_extract(r.task_json,'$.workspaceRoot')=? AND json_extract(r.task_json,'$.scopeRef')=?
+      AND json_extract(k.check_json,'$.from_axis')=? AND json_extract(k.check_json,'$.to_axis')=?
+      AND json_extract(k.check_json,'$.bridge_check.checked')=1
+      AND json_extract(k.check_json,'$.bridge_check.result') IN ('blocked','construct_first')`)
+      .get(caseRef, task.workspaceRoot, task.scopeRef, from, to).failures;
+  }
+
   getMetaCase(taskId, freezeId) {
     const row = this.#db.prepare(`SELECT * FROM meta_cases WHERE task_id = ? AND freeze_id = ?`).get(taskId, freezeId);
     if (!row) return null;
@@ -1322,7 +1332,7 @@ export class RuntimeStore {
     });
   }
 
-  recordMetaCheck(taskId, { caseRef, freeze, trigger, attempt, check, reservation, expectedVersion }) {
+  recordMetaCheck(taskId, { caseRef, freeze, trigger, attempt, check, finalizeCheck, reservation, expectedVersion }) {
     return this.#transaction(() => {
       const row = this.#row(taskId);
       this.#version(row, expectedVersion);
@@ -1343,6 +1353,8 @@ export class RuntimeStore {
           observation: { status: attempt.outcome.status, verification: attempt.verification.status },
           evidenceRefs: [freeze.eventId] }, eventId, createdAt);
       }
+      if (finalizeCheck) check = finalizeCheck(check);
+      const action = check.action ?? check.route;
       const checkId = reservation?.checkId ?? randomUUID();
       if (reserved) {
         this.#db.prepare('UPDATE meta_checks SET check_json=? WHERE check_id=?').run(JSON.stringify(check), checkId);
@@ -1353,8 +1365,8 @@ export class RuntimeStore {
       this.#event(taskId, attempt.attemptId, 'meta_checked', { caseRef, metaCheckId: checkId, ...check });
       this.#db.prepare(`UPDATE runs SET version=version+1, updated_at=?,
         status=?, reason=? WHERE task_id=?`)
-        .run(this.#now(), check.route === 'human_review' ? 'waiting_human' : 'waiting_analysis',
-          check.route === 'human_review' ? 'meta_human_review' : reserved ? (freeze.payload.reason ?? attempt.verification.reason ?? trigger) : row.reason, taskId);
+        .run(this.#now(), action === 'human_review' ? 'waiting_human' : 'waiting_analysis',
+          action === 'human_review' ? 'meta_human_review' : reserved ? (freeze.payload.reason ?? attempt.verification.reason ?? trigger) : row.reason, taskId);
       return this.getMetaCase(taskId, freeze.eventId);
     });
   }
@@ -1426,7 +1438,7 @@ export class RuntimeStore {
         .run(this.#now(), taskId);
       if (caseRef !== undefined && !this.#db.prepare(`UPDATE meta_cases SET analysis_id=? WHERE case_ref=? AND task_id=?
         AND pattern_json IS NULL AND analysis_id IS NULL AND EXISTS (SELECT 1 FROM meta_checks
-          WHERE case_ref=? AND check_id=? AND json_extract(check_json,'$.route')='pass')`)
+          WHERE case_ref=? AND check_id=? AND COALESCE(json_extract(check_json,'$.action'),json_extract(check_json,'$.route'))='pass')`)
         .run(analysisId, caseRef, taskId, caseRef, checkId).changes) throw error('stale_meta_check', 'The case cannot reserve analysis.');
       this.#event(taskId, null, 'analysis_reserved', { analysisId, ...(caseRef === undefined ? {} : { caseRef, metaCheckId: checkId }) });
       return { analysisId, run: this.getRun(taskId) };

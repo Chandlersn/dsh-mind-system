@@ -16,6 +16,20 @@
 
 export const REWRITES = [
 	{
+		file: 'runtime/test/dynamic-analysis-host.test.js',
+		why: 'Resolve the valves service and ledger in the combined host integration test.',
+		edits: [{ find: '../../dsh-valves/', replace: '../../valves/', count: 2 }]
+	},
+	{
+		file: 'runtime/src/meta-evaluation.js',
+		why: 'Resolve the CLIS bridge policy from its bundled member directory.',
+		edits: [{
+			find: '../../dsh-clis/src/strategies/causal-chain-integrity.js',
+			replace: '../../clis/src/strategies/causal-chain-integrity.js',
+			count: 1
+		}]
+	},
+	{
 		file: 'memory/client.js',
 		why:
 			'注册 id 必须等于宿主为该包建的那条客户端行 id（= 包名）。同一份面板在独立包叫 ' +
@@ -67,6 +81,20 @@ export const REWRITES = [
 				replace: 'name2 !== "dsh-mind-system/clis"',
 				count: 1
 			}
+		]
+	},
+	{
+		file: 'clis/clis-entry.test.js',
+		why: 'The combined patch and public member exports belong to the parent bundle.',
+		edits: [
+			{ find: "from 'dsh-clis';", replace: "from './index.js';", count: 1 },
+			{ find: "from 'dsh-clis/classifier';", replace: "from './clis-classifier.js';", count: 1 },
+			{ find: "new URL('./cordis.patch.yml', import.meta.url)", replace: "new URL('../cordis.patch.yml', import.meta.url)", count: 1 },
+			{ find: 'for (const entry of insert) await ctx.plugin(await import(entry.name), entry.config);',
+			  replace: ["const bundle = createRequire(new URL('../package.json', import.meta.url));",
+			    "  const { pathToFileURL } = await import('node:url');",
+			    "  for (const entry of insert.filter(item => /^dsh-mind-system\\/clis(?:-|$)/u.test(item.name))) {",
+			    '    await ctx.plugin(await import(pathToFileURL(bundle.resolve(entry.name)).href), entry.config);', '  }'].join('\n'), count: 1 }
 		]
 	},
 	{

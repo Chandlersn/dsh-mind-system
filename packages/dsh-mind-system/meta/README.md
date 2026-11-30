@@ -49,7 +49,7 @@
 
 ## 怎样读结果
 
-`reframed` 为新定义，维持原定义时为 `null`。`boundary_declaration`、`redefine_reason`、`success_criteria` 和 `forbidden_actions` 说明边界、判断理由与检查条件。`candidates` 按排名返回 `path_id`、`description`、`source`、`score` 和 `rank`。这些分数用于候选排序。
+`reframed` 为新定义，维持原定义时为 `null`。`boundary_declaration`、`redefine_reason`、`success_criteria` 和 `forbidden_actions` 说明边界、判断理由与检查条件。`candidates` 按排名返回 `path_id`、`description`、`source`、总分 `score` 和名次 `rank`。每条候选还列出类型匹配度 `type_match_score`、预期效果 `expected_effect`、副作用风险 `side_effect_risk` 和执行成本 `execution_cost`，供复核评分。
 
 | 输入与服务状态 | 怎样辨认 |
 |---|---|

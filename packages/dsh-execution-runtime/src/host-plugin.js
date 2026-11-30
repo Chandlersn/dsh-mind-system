@@ -40,10 +40,11 @@ import { createInterventionPolicy } from './intervention.js';
 import { createWriteTools, createReplaceTool } from './write-tools.js';
 import { createRecipeLibrary } from './recipe-library.js';
 import { Analyzer } from './analyzer.js';
-import { DecisionClient } from './decision-client.js';
+import { DecisionClient, SINGLE_DECISION_BUDGET_MS } from './decision-client.js';
 import { registerJevSettings, resolveJevKey } from './jev-settings.js';
 import { makeHostLlmAnalyzer } from './host-llm-analyzer.js';
-import { AnalysisCoordinator, analyzeWithReassessment } from './exceptions.js';
+import { AnalysisCoordinator, analyzeWithReassessment, summarizeAnalysis } from './exceptions.js';
+import { createDistillationVerifier } from './distillation-verifier.js';
 import { jsonNormalizeRecipe } from '../recipes/json-normalize.js';
 import { jsonNormalizeRepairPolicy } from '../recipes/json-repair.js';
 import { csvNormalizeRecipe } from '../recipes/csv-normalize.js';
@@ -559,14 +560,22 @@ export async function apply(ctx, config = {}) {
         throw new Error('Invalid decision.v1 host policy.');
       }
       const endpoint = decision.endpoint ?? process.env.DSH_JEV_ENDPOINT;
-      const token = await resolveJevKey(decision, optional(ctx, 'credentials'));
+      let auth = { type: 'none' };
+      if (Object.hasOwn(decision, 'credentialId') && decision.credentialId !== null) {
+        const reference = { endpoint, credentialId: decision.credentialId };
+        auth = { type: 'bearer', resolveToken: () => resolveJevKey(reference, optional(ctx, 'credentials')) };
+      } else {
+        const token = await resolveJevKey(decision);
+        if (token) auth = { type: 'bearer', token };
+      }
       const decisionClient = new DecisionClient({ provider: 'jev', endpoint,
-        model: decision.model ?? process.env.DSH_JEV_MODEL, timeoutMs: 300,
-        auth: token ? { type: 'bearer', token } : { type: 'none' } });
+        model: decision.model ?? process.env.DSH_JEV_MODEL, timeoutMs: SINGLE_DECISION_BUDGET_MS, auth });
       decisionOptions = { decisionClient, decisionPolicy: { version: 'decision.v1', riskFloor, policyRequiresReview } };
     }
     base.decision = decisionOptions.decisionClient ? 'configured' : 'disabled';
-    const inner = createExecutionRuntimePlugin({ store, recipes: nativeRecipes, tasks, ...decisionOptions,
+    const bridgeOptions = { bridgePolicy: analysisConfig?.bridgePolicy,
+      recordBridgeCheck: (check, context) => optional(ctx, 'valves')?.recordBridgeCheck?.(check, context) };
+    const inner = createExecutionRuntimePlugin({ store, recipes: nativeRecipes, tasks, ...decisionOptions, ...bridgeOptions,
       validateArguments: supplied, owner: ctx, resolvePattern, analyzer, getRegistrationSnapshot,
       getOperationalStatus: operationalStatus });
     // Delegate with the host ctx: that is the ctx whose `tools` service must receive the registrations.
@@ -646,10 +655,9 @@ export async function apply(ctx, config = {}) {
           if (!allowDynamicAnalysis) return { status: 'analysis_disabled' };
           const scopedAnalyzer = dynamicAnalyzerFor(authority.agent);
           if (scopedAnalyzer === null) return { status: 'analysis_unavailable' };
-          const coordinator = new AnalysisCoordinator({ store, analyzer: scopedAnalyzer, agent: authority.agent, resolvePattern });
+          const coordinator = new AnalysisCoordinator({ store, analyzer: scopedAnalyzer, agent: authority.agent, resolvePattern, ...bridgeOptions });
           const result = await analyzeWithReassessment(coordinator, taskId, { authority, signal });
-          return { status: result.status, analysisId: result.analysisId ?? null,
-            route: coordinator.lastRoute?.route ?? null };
+          return summarizeAnalysis(result, coordinator.lastRoute?.route ?? null);
         } }),
       createLibraryTool({ library, store }),
       createKnowledgeTool({ adapter: knowledge.adapter, endpoint: knowledge.endpoint }),
@@ -668,6 +676,10 @@ export async function apply(ctx, config = {}) {
     base.mount = { scopeRef: mount.scopeRef, workspaceRoot: mount.workspaceRoot,
       allowedTools: mount.allowedTools };
     base.state = 'ready';
+    try {
+      const disposeVerifier = ctx.provide?.('executionDistillationEvidence', createDistillationVerifier(store));
+      if (typeof disposeVerifier === 'function') mountedDisposers.push(disposeVerifier);
+    } catch { /* The distillation gate can report unavailable separately. */ }
     // A database-scoped identity is required for receiver-side deduplication across restarts.
     let producerId = null;
     try { producerId = store.getProducerId?.(); } catch { /* Keep delivery unavailable. */ }
@@ -814,7 +826,7 @@ export const healthProbe = {
       findings.push({ code: 'execution-runtime.outbox-unavailable', severity: 'warn',
         message: `Repair event delivery is unavailable: ${facts.outbox.state}.` });
     }
-    return { plugin: 'execution-runtime', status: facts.state === 'failed' ? 'error' : outboxDegraded || acceptanceDegraded ? 'degraded' : 'ok',
+    return { plugin: 'execution-runtime', status: facts.state === 'failed' ? 'failing' : outboxDegraded || acceptanceDegraded ? 'degraded' : 'ok',
       findings, facts: { ...facts } };
   },
 };

@@ -28,6 +28,14 @@ import { validateBindingPage } from './store.js';
  */
 const fail = (code, message) => { throw new RuntimeContractError(code, message); };
 
+const verifierInputs = {
+  type: 'object', required: ['inputFile'], additionalProperties: true,
+  properties: {
+    inputFile: { type: 'string', minLength: 1, description: 'Existing workspace-relative input file used as evidence.' },
+    outputFile: { type: 'string', minLength: 1, description: 'Workspace-relative output file. Required for each verifier without a targetFile override.' },
+  },
+};
+
 const SPEC_PARAMETERS = {
   type: 'object',
   properties: {
@@ -39,14 +47,10 @@ const SPEC_PARAMETERS = {
     goal: { type: 'string', description: 'One sentence describing what must be true when the run ends.' },
     recipe: {
       type: 'object',
-      description: 'Recipe specification: { recipeId, tool, effect, verifier, arguments, description? }.',
+      description: 'Recipe specification: { recipeId, tool, effect, verifier, arguments, description? }. Use runtime_verifiers for verifier parameters.',
       additionalProperties: true,
     },
-    inputs: {
-      type: 'object',
-      description: 'Task inputs, e.g. { inputFile, outputFile }. Paths stay inside the mount workspace.',
-      additionalProperties: true,
-    },
+    inputs: verifierInputs,
     deadlineMs: { type: 'number', description: 'Optional budget in milliseconds; defaults to one minute.' },
   },
   required: ['goal', 'recipe', 'inputs'],
@@ -79,7 +83,8 @@ export function createExecuteTool({ store, schedulerFor, toolEffects, mount, reg
       + 'pipeline, so unknown side effects stay frozen for reconciliation. Dynamic analysis is disabled unless '
       + 'the host explicitly enables it. When enabled, it may send task goals, scope, paths, arguments, outcomes '
       + 'and evidence references to the configured external provider; no redaction is guaranteed. Analysis '
-      + 'records proposals only and shares the task deadline and the host provider timeout.',
+      + 'records proposals only and shares the task deadline and the host provider timeout. '
+      + 'A bridge exploration request is returned in analysis.bridgeExploration.',
     parameters: SPEC_PARAMETERS,
     output: { schema: { type: 'object' },
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
@@ -319,6 +324,8 @@ export const describePrimitivesTool = {
     render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
   async execute() {
     return { primitives: describePrimitives(), conditions: describeConditions(),
+      usage: 'Set recipe.verifier (or steps[].verifier) to { primitive: name, parameters } using its parametersSchema. Supply inputs at the top level of runtime_execute.',
+      inputsSchema: structuredClone(verifierInputs),
       steps: 'A recipe may declare steps[] instead of a single action; each step takes { id, tool, effect, '
         + 'arguments, verifier, next? }. next is [{ when?, goto }] tried in order; goto must be a declared id.' };
   },

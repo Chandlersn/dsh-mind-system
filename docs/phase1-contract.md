@@ -18,6 +18,14 @@
 
 用 `phase1MetaRoute` 决定动作。每个 case 共用一次取证或重新归因后的重评机会。集成时持久绑定 caseRef、checkId、已用机会和分析预约；重启不能重置配额。验收应观察实际分析 transport 调用数、通过后模式命中数及各分支分母。进入分析器的异常占比由实测确定。
 
+### 桥接复核
+
+调用方将提议放在 `task.inputs.bridge`。`from_axis` 和 `to_axis` 组成有序对，`existing_bridges` 列出当前已有的桥接。`bridge_context` 可直接使用分类器输出。`bridge_evidence.path` 表示含两端的完整有序路径，`known_axes` 仅列出已知轴。单向链通过 `bridge_evidence.irreversible.status` 区分 `none`、`unresolved` 和 `identified`，最后一种还需提供 `axis` 及其路径证据。
+
+三问得出 `route` 后，桥接复核按 `manual`、`high_risk`、`history_failure`、`first_bridge` 的优先顺序选择一个触发原因。历史取同一工作区及作用域内相同方向的其他案件，默认一宗 `blocked` 或 `construct_first` 即触发。未触发时 `bridge_check.checked` 为 `false`，`result` 为 `skipped`。调用方可显式设置 `force_bridge_check: true`。
+
+`bridge_check_result` 保存策略裁决，跳过时为 `null`。桥接受阻、需要先构造中间环节或因果类型误判时，`action` 为 `human_review`，其余情况沿用 `route`。检查与人工冻结在同一次 SQLite 事务中提交。若裁决为 `construct_first`，运行回执的 `analysis.bridgeExploration` 提供带 `caseRef` 和 `checkId` 的对照问题，可使用 `clis_bridge_explore` 核对发现组和验证组。接入 valves 后还会写入简要裁决，使用 `taskId`、`caseRef` 和 `checkId` 对照两处记录。
+
 ## 2　对象、层号与来源
 
 层号表达治理坐标。对象种类和来源决定证据资格，存储路径只用于定位。`phase1Objects` 是对象类型闭合枚举。
@@ -46,7 +54,7 @@
 
 noul 的 choice 采用最高分 ≥0.70 且领先 ≥0.15，单候选免分差；boolean 的肯定命题 ≥0.70 为 true、≤0.30 为 false、中间拒答。上述数值为版本化的初始决策策略。`low_confidence` 在 v1 无触发分支；将来启用须引入带校准依据的新字段及新契约版本。
 
-单问初始预算 300 ms，步骤共享 1 秒并受任务剩余时间约束；从适配器收到请求计到解析完成、拒答或终止，计入排队，无隐式重试。P95 扣除实际工具执行区间，保留拒答和超时样本。仅 next_action 遇服务不可用或超时且唯一只读候选已准入、配方和规则版本精确绑定时允许规则降级；多候选、协议异常、主动拒选均冻结。结果问题可用同命题的本地验收降级；风险或审批未知且可能写入转人工；只读动作仍需原准入。取消或预算耗尽终止派发。
+单问初始预算 400 ms（2026-11-30 由 300 ms 上调：实测真实 Jev 单批往返 376–617 ms，300 ms 必然超时；三处硬编码收拢为 `SINGLE_DECISION_BUDGET_MS`），步骤共享 1 秒并受任务剩余时间约束；从适配器收到请求计到解析完成、拒答或终止，计入排队，无隐式重试。P95 扣除实际工具执行区间，保留拒答和超时样本。仅 next_action 遇服务不可用或超时且唯一只读候选已准入、配方和规则版本精确绑定时允许规则降级；多候选、协议异常、主动拒选均冻结。结果问题可用同命题的本地验收降级；风险或审批未知且可能写入转人工；只读动作仍需原准入。取消或预算耗尽终止派发。
 
 ### 宿主接入范围
 

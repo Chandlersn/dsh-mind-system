@@ -61,6 +61,34 @@ test('semanticCheck writes a trace carrying all four contract fields', async () 
 	}
 });
 
+test('semantic traces distinguish completed, unavailable, and failed embedding evaluations', async () => {
+	const dir = tempDir();
+	try {
+		const { writeNegativeRules } = await import('../src/store.js');
+		await writeNegativeRules(dir, [{ id: 'format', boundary_keywords: ['layout'] }]);
+		const rt = createRuntime({ storageDir: dir });
+		const cases = [
+			{ id: 'completed', embed: async () => [1, 0], status: 'ok', result: 'passed' },
+			{ id: 'unavailable', embed: async () => [], status: 'unavailable', result: 'skipped', reason: 'embedder_bad_vector' },
+			{ id: 'failed', embed: async () => { throw new Error('offline'); }, status: 'degraded', result: 'skipped', reason: 'embedder_error' },
+		];
+		for (const sample of cases) {
+			const outcome = await rt.semanticCheck({ text: 'page margins', candidate_id: sample.id, embed: sample.embed });
+			assert.equal(outcome.semantic.status, sample.status);
+		}
+		await settle();
+		const traces = traceRows(await readLedger(dir));
+		for (const sample of cases) {
+			const row = traces.find((trace) => trace.candidate_id === sample.id);
+			const gate = row.gate_decisions.find((decision) => decision.gate === 'semantic');
+			assert.equal(gate.result, sample.result);
+			assert.equal(gate.reason, sample.reason);
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test('a check with no rules consulted is honestly incomplete, not silently fine', async () => {
 	const dir = tempDir();
 	try {

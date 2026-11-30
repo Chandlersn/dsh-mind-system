@@ -142,6 +142,36 @@ test('宿主根在但 dsh-tools 加载抛错：归类为 tools-unavailable（不
   assert.equal(r.status, 'failing', '工具没注册必须拉红灯');
 });
 
+test('tool execution retains the classifier lookup failure and malformed service reason', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-meta-lookup-'));
+  const previous = process.env.META_FRAMEWORK_TRACE_DIR;
+  process.env.META_FRAMEWORK_TRACE_DIR = root;
+  t.after(() => {
+    if (previous === undefined) delete process.env.META_FRAMEWORK_TRACE_DIR;
+    else process.env.META_FRAMEWORK_TRACE_DIR = previous;
+    rmSync(root, { recursive: true, force: true });
+  });
+  const cases = [
+    [() => { throw new Error('lookup unavailable'); }, /lookup unavailable/],
+    [() => ({}), /classify/],
+  ];
+  for (const [lookup, expected] of cases) {
+    const ctx = fakeCtx();
+    let lookups = 0;
+    ctx.get = (key) => {
+      if (key !== 'clis.causalClassifier') return undefined;
+      lookups++;
+      return lookup();
+    };
+    apply(ctx, { loadDefineTool: () => passthroughDefineTool });
+    const result = await ctx.registered[0].execute({ description: 'Observe the delay', q1: 'no', q2: 'yes', q3: 'no', q4: 'no' });
+    assert.equal(lookups, 1);
+    assert.equal(result.clis_available, false);
+    assert.match(result.clis_unavailable_reason, expected);
+    assert.match(result.note, expected);
+  }
+});
+
 test('失败原因必须进探针文案（只报代号等于让人重新查一遍）', () => {
   reset();
   const ctx = fakeCtx();

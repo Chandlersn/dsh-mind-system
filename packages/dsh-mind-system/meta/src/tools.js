@@ -30,6 +30,7 @@
  * **如实反映"这次只做了诊断，没有执行"**，而不是编造执行结果。
  */
 
+import { randomUUID } from 'node:crypto';
 import { loadHost } from './host.js';
 
 /** 缓存 meta-framework 模块。 */
@@ -159,10 +160,10 @@ function toProblem(args) {
     }
   }
 
-  // 问题标识：用时间戳保证 trace 文件名不冲突，也让使用者能按时间找。
+  // Keep IDs sortable while distinguishing concurrent calls across processes.
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const problem = {
-    problem_id: `meta-${stamp}`,
+    problem_id: `meta-${stamp}-${randomUUID()}`,
     description: args.description,
   };
 
@@ -235,6 +236,10 @@ export async function reframe(args, session, traceWriteOptions = {}, clisUnavail
     path_id: item.path.path_id,
     description: item.path.description,
     source: item.path.source,
+    type_match_score: item.path.type_match_score,
+    expected_effect: item.path.expected_effect,
+    side_effect_risk: item.path.side_effect_risk,
+    execution_cost: item.path.execution_cost,
     score: item.score,
     rank: item.rank,
   }));
@@ -323,7 +328,7 @@ export async function reframe(args, session, traceWriteOptions = {}, clisUnavail
       '已提供四问作答，CLIS 服务也在，但分类器调用失败（抛错或返回空）——' +
       '本次**没有拿到因果结论**，不代表这个问题不属于已知的四种结构。请检查分类器实现或重试。';
   } else {
-    note = '已提供四问作答且 CLIS 正常工作，结论为 unknown —— 这个问题不属于已知的四种结构。';
+    note = 'CLIS 返回 unknown，依据现有四问作答尚未确定因果结构。';
   }
 
   // ④ 落 trace。

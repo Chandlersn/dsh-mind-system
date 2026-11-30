@@ -26,7 +26,7 @@
  */
 
 import { reframe, getDefineTool, TOOL_NAME, QUESTION_DOCS } from './src/tools.js';
-import { createClisSession } from '@causal-layers/meta-framework';
+import { resolveSession } from './src/clis.js';
 import {
   healthProbe,
   bindContext,
@@ -151,7 +151,7 @@ export function apply(ctx, overrides = {}) {
   // 所以这里保留真实原因，让工具如实说出来。
   const session = () => {
     try {
-      return { session: createClisSession(ctx), unavailableReason: undefined };
+      return resolveSession(ctx);
     } catch (error) {
       // 建不出会话 ≠ 没装 CLIS：原因必须带出去，由工具如实转述。
       return {

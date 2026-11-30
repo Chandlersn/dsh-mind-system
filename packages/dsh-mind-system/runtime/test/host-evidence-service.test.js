@@ -122,6 +122,11 @@ test('receiver resolves an actual native repair through the service before and a
     assert.equal(result.isError, false, JSON.stringify(result.content));
     assert.equal(result.value.status, 'completed', JSON.stringify(result.value));
     assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), [{ id: 'a', name: 'Alpha' }]);
+    const tracePath = join(valveDir, 'mind-valves.jsonl');
+    const traceBeforeReview = readFileSync(tracePath);
+    const rows = traceBeforeReview.toString('utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(rows.map(row => [row.taskId, row.source, row.bridge_check?.result]),
+      [[task.taskId, 'causal_chain_integrity', 'skipped']]);
     const { message, evidence, service } = await waitFor(delivered.promise, 'repair evidence delivery');
     assert.equal(evidence.status, 'match', JSON.stringify(evidence));
     assert.equal(service.producerId, message.producerId);
@@ -183,7 +188,7 @@ test('receiver resolves an actual native repair through the service before and a
     assert.equal(remounted.readRepairArtifacts({ ...request, workspaceRoot: host.root }).reason, 'invalid_request');
     assert.deepEqual(persistentBytes(stateDir), before);
     assert.equal(existsSync(join(valveDir, 'mind-technical-reviews.sqlite')), true);
-    assert.equal(existsSync(join(valveDir, 'mind-valves.jsonl')), false);
+    assert.deepEqual(readFileSync(tracePath), traceBeforeReview);
   } finally {
     await fiber.dispose();
     await valveFiber.dispose();

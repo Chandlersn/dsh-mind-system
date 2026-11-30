@@ -41,7 +41,7 @@ const repairFor = (packet) => ({
 
 const proposalFor = (packet) => ({ status: 'proposed', repair: repairFor(packet) });
 
-function fixture(t, { analyzer = null, succeeds = false } = {}) {
+function fixture(t, { analyzer = null, succeeds = false, bridge } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'analysis-wiring-'));
   const store = new RuntimeStore(join(root, 'runtime.sqlite'));
   const registered = new Map();
@@ -163,7 +163,8 @@ function fixture(t, { analyzer = null, succeeds = false } = {}) {
 
   const taskId = randomUUID();
   const task = { taskId, recipeId: 'never-matches', recipeVersion: '1', goal: 'A goal this recipe never meets.',
-    scopeRef: 'scope-a', workspaceRoot: root, inputs: { inputFile: 'in.txt', outputFile: 'out.txt' },
+    scopeRef: 'scope-a', workspaceRoot: root, inputs: { inputFile: 'in.txt', outputFile: 'out.txt',
+      ...(bridge === undefined ? {} : { bridge }) },
     deadlineAt: Date.now() + 60_000 };
   writeFileSync(join(root, 'in.txt'), 'a\n');
 
@@ -177,6 +178,27 @@ function fixture(t, { analyzer = null, succeeds = false } = {}) {
   return { root, store, registered, owner, agent, taskId,
     close: async () => { await dispose?.(); store.close(); rmSync(root, { recursive: true, force: true }); } };
 }
+
+test('runtime_run returns the pending bridge exploration without contacting the analyzer', async t => {
+  let modelCalls = 0;
+  const env = fixture(t, {
+    analyzer: { async analyze() { modelCalls++; throw new Error('unexpected model call'); } },
+    bridge: {
+      causal_type: 'cyclic', from_axis: 'A', to_axis: 'B', known_axes: ['A', 'mid', 'B'],
+      proposed_bridge: 'A to B', existing_bridges: [],
+      bridge_evidence: { path: ['A', 'mid', 'B'] }, clis_hints: { leverage_point: 'mid' }
+    }
+  });
+  try {
+    const run = () => env.registered.get('runtime_run').execute({ taskRef: 'run' }, { agent: env.agent });
+    const first = await run();
+    assert.equal(first.status, 'waiting_human');
+    assert.equal(first.analysis.status, 'human_review');
+    assert.equal(first.analysis.bridgeExploration.missing_intermediate, 'mid');
+    assert.equal(first.analysis.bridgeExploration.review_tool, 'clis_bridge_explore');
+    assert.equal(modelCalls, 0);
+  } finally { await env.close(); }
+});
 
 test('without an analyzer the plugin behaves exactly as before', async (t) => {
   const env = fixture(t);

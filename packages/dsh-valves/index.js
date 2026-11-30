@@ -79,6 +79,7 @@ import { adoptionCandidates } from './src/adoption-consumer.js';
 import { collectCycleCoverage, COVERAGE_VERSION } from './src/cycle-coverage.js';
 import { createRepairEventReceiver } from './src/repair-event-receiver.js';
 import { createClisEventReceiver } from './src/clis-event-receiver.js';
+import { createDistillationGate } from './src/distillation-gate.js';
 import { readRepairEventPage } from './src/repair-event-review.js';
 import { createRepairIdentityResolver } from './src/repair-identity-resolver.js';
 import { createTechnicalReviewStore } from './src/technical-review-store.js';
@@ -228,6 +229,7 @@ function adoptionReport(adoption) {
  */
 export function createRuntime(options = {}) {
 	const storageDir = options.storageDir ?? defaultStorageDir();
+	const distillation = createDistillationGate(storageDir, options);
 	const thresholds = mergeThresholds(options.thresholds);
 	const layers = Array.isArray(options.layers) && options.layers.length >= 2 ? [...options.layers] : [...DEFAULT_LAYERS];
 
@@ -301,6 +303,17 @@ export function createRuntime(options = {}) {
 		storageDir,
 		thresholds,
 		layers,
+		reviewDistillation: distillation.review,
+		governedDistillationFeatures: distillation.governedFeatures,
+		/** Append the runtime observation after its local meta check has committed. */
+		async recordBridgeCheck(bridge_check, context = {}) {
+			if (!context || typeof context !== 'object' || Array.isArray(context)) return false;
+			const { from_axis, to_axis, taskId, caseRef, checkId } = context;
+			const provenance = { from_axis, to_axis, taskId, caseRef, checkId };
+			if (Object.values(provenance).some(value => value !== undefined &&
+				(typeof value !== 'string' || !value.trim()))) return false;
+			return appendTrace(storageDir, { source: 'causal_chain_integrity', bridge_check, ...provenance });
+		},
 		clisEventStatus() { return { ...clisDeliveryStatus, cursor: clisCursor }; },
 		async retryClisEvents() {
 			if (clisStopped) return;
@@ -487,6 +500,7 @@ export function createRuntime(options = {}) {
 			return { path: repairEventsPath, received: receiver.count(), ready: true };
 		},
 		dispose() {
+			try { distillation.close(); } catch { /* Preserve disposal of remaining services. */ }
 			clisStopped = true;
 			clearTimeout(clisWatchdog);
 			clisWatchdog = null;
@@ -755,11 +769,9 @@ export function createRuntime(options = {}) {
 				budgetUsage: { items: consulted.length || null, rows: null, maxItems: null, maxRows: null, over: null },
 				gateDecisions: [
 					{ gate: 'lexical', result: 'passed' },
-					// `degraded` is the normal "no embedder" state; recording it as a
-					// PASS would claim the semantic layer inspected something it never saw.
-					verdict?.status === 'degraded' || verdict?.status === undefined
-						? { gate: 'semantic', result: 'skipped', reason: 'no_embedder' }
-						: { gate: 'semantic', result: 'passed' },
+					verdict.semantic.status === 'ok' && verdict.semantic.similarity !== null
+						? { gate: 'semantic', result: 'passed' }
+						: { gate: 'semantic', result: 'skipped', reason: verdict.semantic.note?.split(':', 1)[0] ?? 'nothing_to_compare' },
 				],
 			});
 			return verdict;
@@ -1153,6 +1165,8 @@ export function apply(ctx, config = {}, overrides = {}) {
 		thresholds,
 		layers: config?.layers,
 		getEvidenceService: () => ctx.get?.('executionRuntimeEvidence'),
+		getDistillationVerifier: () => ctx.get?.('executionDistillationEvidence'),
+		getDistillationReview: () => ctx.get?.('clisDistillationReview'),
 		getClisOutbox: () => ctx.get?.('clisEventOutbox'),
 	});
 	const correlationStorageDir = runtime.storageDir;

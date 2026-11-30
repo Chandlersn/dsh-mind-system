@@ -21,11 +21,31 @@
 - `status: completed` 表示已通过该配方登记的验证器。动态配方的验收原语和参数由调用方选择；检查目标是否被充分表达仍需核对判据。`sorted_lines` 可核对输入与输出的重复行计数，`json_fields` 按指定字段比较值。
 - 原生任务可另外配置 `acceptanceContract`。受支持的 v1 合同在派发前绑定原生引用、合同与授权；运行后重读工作区文件，单独报告 SHA-256 谓词结果。`status: completed` 和 `acceptance.status: fail` 可以同时出现；文件缺失可返回 `unknown`。该结果不证明整体目标、原则归因或治理资格。[宿主验收用例](test/acceptance-host-guard.test.js)
 
+### 蒸馏验收
+
+提交 `runtime_execute` 时，可将 `memory_write` 返回的 `distillation` 对象原样放入 `inputs.distillationUse`。宿主服务 `executionDistillationEvidence` 按任务 ID 查询最新已结算尝试，要求候选、素材版本和产物 SHA-256 一致，并回读验证器引用的工作区文件。发布使用已完成且通过验收的任务。反例使用工具执行成功但验证失败、文件证据仍可核对的任务。
+
+调用方声明任务使用了哪个产物及验收标准。运行时能核对验证器的结果与文件字节。实际采用和因果归因需要另行验证。 [证据实现](src/distillation-verifier.js) · [蒸馏治理工作流](../dsh-memory-manager/README.md#蒸馏治理试点)
+
 ## 预算、持久化与恢复
 
 数据库使用 `stateDir`，未指定时使用 `DSH_HOME/execution-runtime`，再回退到工作目录的 `.execution-runtime`，文件名为 `runtime.sqlite`。动作、工具调用、逻辑 I/O、判别和分析分别计量。验证器声明的 I/O 在业务派发前预留；超出预算会停止。逻辑读取量和模型调用次数不能换算为系统调用数或 token 消耗。[存储实现](src/store.js)
 
 租约和递增的 `fence` 用于拒绝失权写者后续的预留和结算。`recoverRun` 冻结未结尝试，保留已用预算。旧 worker 的在途副作用仍可能稍后发生，调用方声明的 `evidenceRef` 不足以自动对账或重放。底层有暂停、环境比对、恢复预留、检查点和补偿逻辑；绑定了原生验收合同的任务拒绝恢复、修复和对账，绑定了生成配方的任务也拒绝恢复、修复。工具入口只提供恢复诊断。[迟到副作用测试](test/late-effect-recovery.test.js) · [配方绑定测试](test/recipe-run-binding.test.js)
+
+## 桥接复核
+
+冻结异常的元评估完成三问后，读取 `task.inputs.bridge` 中的策略输入。按以下优先级记录单一触发原因。
+
+1. `manual` 由 `task.inputs.force_bridge_check: true` 或 `task.inputs.bridge.force_bridge_check: true` 触发。
+2. `high_risk` 用于存在桥接提案且宿主判定需人工复核、候选副作用为 `irreversible`，或输入或提案声明 `irreversible: true`、`external_side_effect: true`、`target_layer: 'L0' | 'L1'` 的情形。
+3. `history_failure` 按 SQLite 中同一工作区、相同 `scopeRef`、相同有向端点的其他异常案例计数。每个有 `blocked` 或 `construct_first` 实测记录的案例计一次。
+4. `first_bridge` 表示 `existing_bridges` 中缺少相同有向端点，或提案端点不完整。
+5. 其他情况记录 `skipped` 并跳过策略计算。
+
+宿主可在 `analysis.bridgePolicy` 设置 `historyFailureThreshold`（默认 1）、`policyVersion`、`maxDepth`、`maxPathNodes`、`dualityBridgeType`。原生宿主还可传入 `isHighRisk({run,attempt,proposal,check})` 追加高风险条件，或将 `pathPosition` 传给策略以判定节点位置。自定义策略应配置独立的版本标识。
+
+元检查在同一事务中记录原三问 `answers`、原路线 `route`、实际 `action`、完整 `bridge_check_result` 和精简 `bridge_check`。`blocked`、`construct_first` 或 `causal_type_misjudged: true` 会使协调器进入 `waiting_human`。`construct_first` 的回执在 `analysis.bridgeExploration` 提供案件、检查标识和因果结构对应的对照问题，用 `clis_bridge_explore` 核对中间维度假设。SQLite 提交后，宿主如有 `valves.recordBridgeCheck`，会将精简裁决和案例标识发送给它；此副本采用尽力投递，历史查询直接读取 SQLite。
 
 ## 异常分析与原生修复
 
@@ -37,7 +57,7 @@
 
 ## 跨任务修复模式与阀门
 
-模式汇总器按 `repairId` 去重，按已结算且明确成败的修复计算成功率，另按不同 `taskId` 计算覆盖数。达到阈值可产生候选。**当前宿主的持久记录无法直接供此解析器复用。** `listPatternEvidence()` 按签名返回分组，`taskId` 和 `repairId` 在 `repairs[]` 内；解析器把整组直接传给要求顶层逐条身份的汇总器。非空分组进入汇总时会被拒。解析器测试注入扁平样例，不能据此断言真实历史已触发命中或减少分析调用。[数据库输出](src/store.js) · [解析器](src/pattern-resolver.js) · [汇总器](src/repair-patterns.js) · [解析器测试](test/pattern-resolver.test.js)
+解析器将 `listPatternEvidence()` 按签名返回的 `repairs[]` 展平后交给汇总器。汇总器按 `repairId` 去重，用已结算且明确成败的修复计算成功率，按不同 `taskId` 计算覆盖数。达到门槛后，仍需匹配当前上下文和已批准的模式正文。集成测试以五条已结算修复记录验证第六个同类任务可命中模式。 [数据库输出](src/store.js) · [解析器](src/pattern-resolver.js) · [跨任务测试](test/pattern-cross-task-e2e.test.js)
 
 `runtime_pattern` 用 `patternId` 选择宿主登记的正文，并检查批准状态、到期时间和正文版本。`human:true` 是调用声明；显式委托策略也可在满足条件时签发标记为 `automation:` 的批准。启用 `valves.enabled` 后，宿主优先使用传入的 `confirmRule`，缺省时可调用已挂载的 `valves.confirm`。后者自行签写入许可；桥未传 `human` 或 `permit` 不能证明有真人在场。要求真人批准的部署由宿主写入端核实该条件。[批准条件](src/pattern-approval.js) · [阀门桥](src/valve-bridge.js) · [宿主写入端选择](src/host-plugin.js)
 

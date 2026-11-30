@@ -4,6 +4,48 @@ import { readAcceptancePredicate } from './acceptance-predicate-reader.js';
 import { readArtifactEvidence } from './artifact-evidence-reader.js';
 import { phase1MetaRoute } from './phase1-contract.js';
 
+import { checkCausalChainIntegrity, POLICY_VERSION } from '../../clis/src/strategies/causal-chain-integrity.js';
+
+export function bridgePolicy(settings = {}) {
+  const { historyFailureThreshold = 1, policyVersion = POLICY_VERSION, maxDepth = 8, maxPathNodes = 256,
+    isHighRisk, pathPosition, dualityBridgeType = 'structural_duality' } = settings;
+  if (![historyFailureThreshold, maxDepth, maxPathNodes].every(n => Number.isSafeInteger(n) && n > 0)
+      || ![policyVersion, dualityBridgeType].every(s => typeof s === 'string' && s.trim())
+      || [isHighRisk, pathPosition].some(fn => fn !== undefined && typeof fn !== 'function')) throw new TypeError('Invalid bridge policy.');
+  return Object.freeze({ historyFailureThreshold, policyVersion, maxDepth, maxPathNodes, isHighRisk, pathPosition, dualityBridgeType });
+}
+
+// Run after the three answers, inside the same SQLite transaction that records the check.
+export function applyBridgeCheck(check, { run, attempt, store, caseRef, policy }, evaluate = checkCausalChainIntegrity) {
+  const inputs = run.task.inputs;
+  const proposal = inputs.bridge;
+  const from = proposal?.from_axis;
+  const to = proposal?.to_axis;
+  const hasPair = from !== to && [from, to].every(axis => typeof axis === 'string' && axis.trim());
+  const manual = inputs.force_bridge_check === true || proposal?.force_bridge_check === true;
+  const highRisk = check.answers.requiresHuman || attempt.candidate.effect === 'irreversible'
+    || [inputs, proposal].some(value => value?.irreversible === true || value?.external_side_effect === true
+      || ['L0', 'L1'].includes(value?.target_layer));
+  let trigger = 'skipped';
+  if (manual) trigger = 'manual';
+  else if (proposal != null && (highRisk || policy.isHighRisk?.({ run, attempt, proposal, check }) === true)) trigger = 'high_risk';
+  else if (proposal != null) {
+    const failures = hasPair ? store.countBridgeFailures(run.task, caseRef, from, to) : 0;
+    if (failures >= policy.historyFailureThreshold) trigger = 'history_failure';
+    else if (!hasPair || !Array.isArray(proposal.existing_bridges)
+        || !proposal.existing_bridges.some(b => b?.from === from && b?.to === to)) trigger = 'first_bridge';
+  }
+  const checked = trigger !== 'skipped';
+  const decision = checked ? evaluate(proposal, policy) : null;
+  const trace = { checked, result: decision?.result ?? 'skipped',
+    causal_type: ['structural_duality', 'cyclic', 'nested', 'unidirectional'].includes(proposal?.causal_type) ? proposal.causal_type : 'unknown',
+    ...(decision?.missing_intermediate ? { missing_intermediate: decision.missing_intermediate } : {}),
+    causal_type_misjudged: decision?.causal_type_misjudged === true, policy_version: policy.policyVersion, trigger_reason: trigger };
+  const needsReview = trace.result === 'blocked' || trace.result === 'construct_first' || trace.causal_type_misjudged;
+  return { ...check, ...(hasPair ? { from_axis: from, to_axis: to } : {}), bridge_check: trace,
+    bridge_check_result: decision, action: needsReview ? 'human_review' : check.route };
+}
+
 // The freeze event is the identity of the incident even if later events change the run reason.
 export function detectFrozenException(freeze, attempt, knownErrorCodes, progress) {
   if (!freeze || !attempt || attempt.status !== 'settled') return null;

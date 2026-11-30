@@ -83,6 +83,13 @@ test('exports 里每个成员装载点都有映射且目标文件存在', () => 
   assert.ok(existsSync(join(pkgRoot, 'memory', 'client.js')), 'client 目标文件必须真实存在');
 });
 
+test('each declared member loads through its public export and exposes a Cordis entry', async () => {
+  for (const name of MEMBERS) {
+    const member = await import(name);
+    assert.equal(typeof (member.apply ?? member.default?.apply), 'function', name);
+  }
+});
+
 test('装载顺序满足"服务提供者先于消费者"', () => {
   const names = patchNames();
   const idx = (n) => names.indexOf(n);

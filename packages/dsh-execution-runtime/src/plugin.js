@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import { RuntimeStore, validateAuthoritySnapshot } from './store.js';
 import { HostExecutor } from './executor.js';
 import { RuntimeScheduler } from './scheduler.js';
-import { AnalysisCoordinator, analyzeWithReassessment } from './exceptions.js';
+import { AnalysisCoordinator, analyzeWithReassessment, summarizeAnalysis } from './exceptions.js';
 import { isDeepStrictEqual } from 'node:util';
 import { readAcceptancePredicate } from './acceptance-predicate-reader.js';
 
@@ -21,7 +21,7 @@ const describe = (error) => (error instanceof Error ? error.message : String(err
  */
 export function createExecutionRuntimePlugin({ store, recipes, tasks, validateArguments, probes = [], owner,
   decisionClient = null, decisionPolicy = null, resolvePattern = null, analyzer = null,
-  analysisMaxBytes = 16_384, getRegistrationSnapshot = null, getOperationalStatus = null }) {
+  analysisMaxBytes = 16_384, bridgePolicy, recordBridgeCheck, getRegistrationSnapshot = null, getOperationalStatus = null }) {
   if (!store || !Array.isArray(recipes) || !tasks || typeof tasks !== 'object'
     || typeof validateArguments !== 'function') {
     fail('invalid_runtime_plugin', 'A store, registered recipes, native tasks and argument validation are required.');
@@ -63,7 +63,7 @@ export function createExecutionRuntimePlugin({ store, recipes, tasks, validateAr
   const coordinatorFor = (agent, extraResolvePattern = null) => {
     if (analyzer === null) return null;
     const resolver = extraResolvePattern ?? resolvePattern;
-    return new AnalysisCoordinator({ store, analyzer, agent, maxBytes: analysisMaxBytes,
+    return new AnalysisCoordinator({ store, analyzer, agent, maxBytes: analysisMaxBytes, bridgePolicy, recordBridgeCheck,
       ...(resolver === null ? {} : { resolvePattern: resolver }) });
   };
 
@@ -150,8 +150,7 @@ export function createExecutionRuntimePlugin({ store, recipes, tasks, validateAr
     if (current.status !== 'waiting_analysis') return null;
     try {
       const result = await analyzeWithReassessment(coordinator, taskId, { authority, signal });
-      return { status: result.status, analysisId: result.analysisId ?? null,
-        route: coordinator.lastRoute?.route ?? null };
+      return summarizeAnalysis(result, coordinator.lastRoute?.route ?? null);
     } catch (error) {
       return { status: 'analysis_unavailable', error: error?.code ?? describe(error), detail: describe(error) };
     }
@@ -180,7 +179,8 @@ export function createExecutionRuntimePlugin({ store, recipes, tasks, validateAr
     name: 'runtime_run',
     description: 'Run one already-registered task template. The caller supplies only a task reference: the goal, '
       + 'workspace, tools and verifier come from native registration, so this cannot widen its own authority. '
-      + 'Returns the persisted run state; unknown side effects stay frozen for reconciliation. '
+      + 'Returns the persisted run state. A bridge exploration request is returned in analysis.bridgeExploration. '
+      + 'Unknown side effects stay frozen for reconciliation. '
       + 'For host-configured acceptance contracts, acceptance separately reports a predicate on current file bytes; '
       + 'it does not prove the goal or principle attribution, and bound recovery is unavailable.',
     parameters: {

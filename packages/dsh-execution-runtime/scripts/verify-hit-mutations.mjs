@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { collectModuleClosure } from './build/module-closure.mjs';
+import { stageModuleClosure } from './build/module-closure.mjs';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'runtime-hit-mutations-')));
@@ -20,11 +20,8 @@ try {
   writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
   // Stage the real import graph: a hand-written list silently misses new dependencies.
   const testsInOrder = ['test/pattern-runtime.test.js', 'test/pattern-integration.test.js'];
-  for (const file of collectModuleClosure(source, testsInOrder)) {
-    mkdirSync(dirname(join(root, file)), { recursive: true });
-    writeFileSync(join(root, file), readFileSync(join(source, file)));
-  }
-  const tests = testsInOrder.map((file) => join(root, file));
+  const staged = stageModuleClosure(source, root, testsInOrder);
+  const tests = testsInOrder.map((file) => join(staged, file));
   const baseline = run(['--test', ...tests], 'baseline');
   assert.equal(baseline.status, 0, baseline.output);
   const mutants = [
@@ -63,7 +60,7 @@ try {
   ];
   const observed = [];
   for (const mutant of mutants) {
-    const filename = join(root, mutant.file);
+    const filename = join(staged, mutant.file);
     const original = readFileSync(filename, 'utf8');
     assert.equal(original.split(mutant.old).length, 2, `Mutation must match once: ${mutant.name}`);
     writeFileSync(filename, original.replace(mutant.old, mutant.replacement));

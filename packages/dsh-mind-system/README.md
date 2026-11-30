@@ -40,6 +40,10 @@ dsh plugin --profile web add dsh-mind-system
 
 - 合成包默认启用 execution-runtime，原生模板清单为空。动态任务可通过 `runtime_execute` 提交，原生模板的自动重试另有授权条件。正文检索使用 `memory_sag`；`runtime_knowledge` 的内置 SAG 适配器不能提供有域和版本保证的读写。
 
+### 蒸馏治理试点
+
+传入 `memory_write.distillVersion` 可让该功能域进入试点。记忆绑定素材与草稿版本，CLIS 比较中间维度假设，运行时核验任务结果，阀门据此许可进入正式索引。提交同一产物的失败验收后，阀门可暂停该版本的索引召回和自动 SAG 注入。任务和反例由调用方提交，实际采用与长期收益仍需实测。 [完整操作流程](memory/README.md#蒸馏治理试点)
+
 ## 依赖与配置
 
 宿主提供工具、系统提示与相应事件；meta 可选读取 CLIS 分类器，memory 可选读取 valves 服务。缺少可选能力时的降级方式以对应成员实际实现为准。插件配置属于各成员：例如 memory 的 `memoryRoot` 可指定记忆根，valves 的 `thresholds` 和 `patrol` 配置阈值与巡检输入；完整字段见成员文档。
@@ -67,6 +71,8 @@ dsh plugin --profile web add dsh-mind-system
 ## 验证与开发
 
 在源码仓库根目录执行 `npm run build`、`npm run verify-combined` 和 `npm test`。部分集成测试需要设置 `DSH_INSTALL_DIR` 指向真实宿主安装。独立运行时套件使用 `npm --prefix packages/dsh-execution-runtime test`。其他测试与部署说明见[仓库 README](https://github.com/Chandlersn/dsh-mind-system#readme)。
+
+蒸馏治理的端到端测试覆盖发布、召回、暂停、阀门重启及新版本恢复。 [测试源码](test/distillation-governance.test.js)
 
 如果 profile 中的安装目录是指向仓库产物的 junction，构建会直接修改运行实例的磁盘文件。仓库的 `install-profile.mjs` 使用拷贝并替换目标目录，不会创建 junction；执行前应核对目标及备份。
 

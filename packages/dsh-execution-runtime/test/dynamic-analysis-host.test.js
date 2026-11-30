@@ -7,6 +7,8 @@ import { proposeScriptedRetry } from './helpers/phase1-analysis.js';
 import { createHost } from './helpers/host.js';
 import * as entry from '../src/host-plugin.js';
 import { RuntimeStore } from '../src/store.js';
+import { createRuntime as createValves } from '../../dsh-valves/index.js';
+import { ledgerPath } from '../../dsh-valves/src/store.js';
 import { createExecuteTool } from '../src/dynamic-tools.js';
 
 const request = (taskId) => ({ taskId, goal: 'Write a mismatching result.',
@@ -34,7 +36,7 @@ test('reconciling runs do not invoke analysis or repair', async () => {
   assert.equal(Object.hasOwn(result, 'analysis'), false);
 });
 
-for (const mode of ['proposed', 'human', 'failure', 'missing', 'disabled', 'cancelled', 'oversized']) {
+for (const mode of ['blocked_bridge', 'proposed', 'human', 'failure', 'missing', 'disabled', 'cancelled', 'oversized']) {
   test(`dynamic host analysis: ${mode}`, async (t) => {
     const host = await createHost(t);
     writeFileSync(join(host.storage, 'input.txt'), 'input\n');
@@ -70,6 +72,11 @@ for (const mode of ['proposed', 'human', 'failure', 'missing', 'disabled', 'canc
       workspaceRoot: host.storage, scopeRef: 'scope' };
     config.analysis = mode === 'missing' ? { allowDynamic: true }
       : { endpoint: 'https://test.invalid', model: 'test', apiKey: 'secret-token', ...(mode === 'disabled' ? {} : { allowDynamic: true }) };
+    const storageDir = join(host.root, 'valves');
+    if (mode === 'blocked_bridge') {
+      host.ctx.provide('valves', createValves({ storageDir }));
+      config.analysis.bridgePolicy = { policyVersion: 'test/bridge-policy' };
+    }
     const fiber = await host.ctx.plugin(entry.plugin, config);
     await fiber.await();
     try {
@@ -77,6 +84,7 @@ for (const mode of ['proposed', 'human', 'failure', 'missing', 'disabled', 'canc
       const taskId = randomUUID();
       const args = request(taskId);
       if (mode === 'disabled') args.allowDynamic = true;
+      if (mode === 'blocked_bridge') args.inputs.bridge = { from_axis: 'A', to_axis: 'B', causal_type: 'unknown' };
       const result = await host.execute('runtime_execute', { agent, signal: controller.signal, arguments: args });
       if (mode === 'cancelled') {
         assert.equal(result.isError, true);
@@ -100,6 +108,27 @@ for (const mode of ['proposed', 'human', 'failure', 'missing', 'disabled', 'canc
       }
       assert.equal(result.isError, false, JSON.stringify(result.content));
       const inspect = new RuntimeStore(join(config.stateDir, 'runtime.sqlite'));
+      if (mode === 'blocked_bridge') {
+        try {
+          assert.equal(result.value.status, 'waiting_human');
+          assert.equal(result.value.analysis.status, 'human_review');
+          assert.equal(calls, 0);
+          const meta = inspect.getMetaCase(taskId, inspect.getMetaFreeze(taskId).eventId);
+          const [check] = meta.checks;
+          assert.equal(check.route, 'pass');
+          assert.equal(check.action, 'human_review');
+          assert.equal(check.bridge_check_result.result, 'blocked');
+          assert.equal(check.bridge_check.policy_version, 'test/bridge-policy');
+          const rows = readFileSync(ledgerPath(storageDir), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+          const receipts = rows.filter(row => row.source === 'causal_chain_integrity');
+          assert.equal(receipts.length, 1);
+          const [receipt] = receipts;
+          assert.deepEqual(receipt.bridge_check, check.bridge_check);
+          assert.deepEqual([receipt.taskId, receipt.caseRef, receipt.checkId, receipt.from_axis, receipt.to_axis],
+            [taskId, meta.caseRef, check.checkId, 'A', 'B']);
+        } finally { inspect.close(); }
+        return;
+      }
       const analysisRecord = result.value.analysis.analysisId ? inspect.getAnalysis(taskId, result.value.analysis.analysisId) : null;
       const attempt = inspect.getLatestAttempt(taskId);
       inspect.close();

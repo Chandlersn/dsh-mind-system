@@ -3,8 +3,8 @@
  * behind a new import. Manual file lists were the recurring failure: adding one dependency broke the
  * baseline and looked like a functional regression.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const IMPORT = /(?:^|[\s;{(])(?:import|export)\s[^'"]*?from\s*['"](\.[^'"]+)['"]|import\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g;
 
@@ -46,5 +46,19 @@ export function collectModuleClosure(sourceRoot, entries) {
     }
   }
   // Sorting keeps generated logs and diffs stable.
-  return [...seen].map((absolute) => absolute.slice(resolve(sourceRoot).length + 1).replaceAll('\\', '/')).sort();
+  return [...seen].map((absolute) => relative(sourceRoot, absolute).replaceAll('\\', '/')).sort();
+}
+
+/** Preserve sibling package imports inside the private mutation workspace. */
+export function stageModuleClosure(sourceRoot, tempRoot, entries) {
+  const packages = dirname(resolve(sourceRoot));
+  for (const file of collectModuleClosure(sourceRoot, entries)) {
+    const absolute = resolve(sourceRoot, file);
+    const path = relative(packages, absolute);
+    if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) throw new Error(`Import leaves package tree: ${file}`);
+    const target = join(tempRoot, path);
+    mkdirSync(dirname(target), { recursive: true });
+    copyFileSync(absolute, target);
+  }
+  return join(tempRoot, basename(resolve(sourceRoot)));
 }

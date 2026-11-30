@@ -64,7 +64,7 @@ function ordinaryPath(file) {
   return file;
 }
 
-async function collect(plan, root, search, signal, timeoutMs, budget) {
+async function collect(plan, root, search, signal, timeoutMs, budget, allowHit) {
   const base = ordinaryPath(await realpath(root));
   const dirs = (await Promise.all(plan.zones.map(async zone => {
     const dir = path.join(base, zone);
@@ -87,6 +87,7 @@ async function collect(plan, root, search, signal, timeoutMs, budget) {
       if (!(await lstat(file)).isFile() || path.relative(file, ordinaryPath(await realpath(file)))) continue;
     } catch { continue; }
     const href = path.relative(base, file).split(path.sep).join('/');
+    if (allowHit && !await allowHit(href, hit.content)) continue;
     if (seen.has(href) || privateText.test(leaf) || scanSecrets(leaf).length || privateText.test(hit.content) || scanSecrets(hit.content).length) continue;
     const excerpt = hit.content.slice(0, 650).replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
     if (!excerpt || !plan.terms.some(term => (href + ' ' + excerpt).toLowerCase().includes(term))) continue;
@@ -106,7 +107,7 @@ async function collect(plan, root, search, signal, timeoutMs, budget) {
   return block;
 }
 
-export async function recallSagPassages(plan, { root, search, signal, deadline, budget, onSearchStart }) {
+export async function recallSagPassages(plan, { root, search, signal, deadline, budget, onSearchStart, allowHit }) {
   const timeoutMs = Math.min(120, Math.floor(deadline - performance.now()) - 5);
   if (!plan || timeoutMs < 20 || budget < 160 || signal?.aborted) return '';
   const controller = new AbortController();
@@ -124,7 +125,7 @@ export async function recallSagPassages(plan, { root, search, signal, deadline, 
   const timer = setTimeout(cancel, timeoutMs);
   const expires = performance.now() + timeoutMs;
   try {
-    const text = await Promise.race([stopped, collect(plan, root, dispatch, controller.signal, timeoutMs, Math.min(2048, budget))]);
+    const text = await Promise.race([stopped, collect(plan, root, dispatch, controller.signal, timeoutMs, Math.min(2048, budget), allowHit)]);
     return performance.now() < expires && !controller.signal.aborted ? text : '';
   } catch { searchState = 'failed'; return ''; }
   finally {

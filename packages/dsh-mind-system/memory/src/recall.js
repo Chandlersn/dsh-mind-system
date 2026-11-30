@@ -301,6 +301,7 @@ export function eligibleIndexRows(indexText, options = {}) {
 		let name = rawName;
 		try { name = decodeURIComponent(rawName); } catch { /* keep an invalid escape visible */ }
 		const row = { name, summary: cells[1], href, zone };
+		if (options.allowRow && !options.allowRow(row)) continue;
 		Object.defineProperty(row, 'bodyText', { value: cells.slice(1).join(' '), enumerable: false });
 		candidates.push(row);
 	}

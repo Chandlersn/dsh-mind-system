@@ -42,7 +42,7 @@ export const TRACE_FIELDS = Object.freeze(['layer_path', 'rule_versions', 'budge
  */
 export function normalizeLayerPath(value) {
 	if (!Array.isArray(value)) return null;
-	const out = value.map((v) => String(v ?? '').trim()).filter(Boolean);
+	const out = value.filter((layer) => typeof layer === 'string').map((layer) => layer.trim()).filter(Boolean);
 	return out.length ? out : null;
 }
 
@@ -92,9 +92,9 @@ export function normalizeGateDecisions(value) {
 	if (!Array.isArray(value)) return null;
 	const out = [];
 	for (const g of value) {
-		if (!g || typeof g !== 'object') continue;
-		const gate = String(g.gate ?? '').trim();
-		const result = String(g.result ?? '').trim();
+		if (typeof g?.gate !== 'string' || typeof g.result !== 'string') continue;
+		const gate = g.gate.trim();
+		const result = g.result.trim();
 		if (!gate || !GATE_RESULTS.includes(result)) continue;
 		const row = { gate, result };
 		const reason = typeof g.reason === 'string' ? g.reason.trim() : '';
@@ -104,14 +104,47 @@ export function normalizeGateDecisions(value) {
 	return out.length ? out : null;
 }
 
+const bridgeResults = ['direct_bridge', 'transfer', 'construct_first', 'blocked', 'skipped'];
+const bridgeTriggers = ['first_bridge', 'high_risk', 'history_failure', 'manual', 'skipped'];
+const requiredBridgeFields = ['checked', 'result', 'causal_type', 'causal_type_misjudged', 'policy_version', 'trigger_reason'];
+const nonblank = value => typeof value === 'string' && value.trim().length > 0;
+
+/** Return a plain snapshot of the declared check, or null for an invalid field. */
+export function normalizeBridgeCheck(value) {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+	const fields = Object.keys(value);
+	if (!requiredBridgeFields.every(key => fields.includes(key)) ||
+		!fields.every(key => requiredBridgeFields.includes(key) || key === 'missing_intermediate')) return null;
+	const check = Object.fromEntries(fields.map(key => [key, value[key]]));
+	if (typeof check.checked !== 'boolean' || typeof check.causal_type_misjudged !== 'boolean' ||
+		!bridgeResults.includes(check.result) || !bridgeTriggers.includes(check.trigger_reason) ||
+		!nonblank(check.causal_type) || !nonblank(check.policy_version) ||
+		(Object.hasOwn(check, 'missing_intermediate') && !nonblank(check.missing_intermediate))) return null;
+	const skipped = check.result === 'skipped';
+	if (check.checked === skipped || (check.trigger_reason === 'skipped') !== skipped) return null;
+	if (skipped && (check.causal_type_misjudged || Object.hasOwn(check, 'missing_intermediate'))) return null;
+	return check;
+}
+
+function validBridgeEndpoints(trace) {
+	const { from_axis, to_axis } = trace;
+	if (from_axis === undefined && to_axis === undefined) return true;
+	return nonblank(from_axis) && nonblank(to_axis) && from_axis !== to_axis;
+}
+
 /**
  * Build a trace payload from a raw attempt. Every field is normalized to
  * null-when-unknown; the caller decides whether a null field is acceptable for
  * the path it is on (a single-layer check legitimately has a one-element path,
  * but a claimed full-chain pass with a null path is a lie and the acceptance
- * check in verifyTraceFields will reject it).
+ * check in verifyTraceFields will reject it). A malformed optional bridge check
+ * or incomplete directed pair rejects the entire payload with null.
  */
 export function buildTrace({ layerPath, ruleVersions, budgetUsage, gateDecisions, ...rest } = {}) {
+	if (Object.hasOwn(rest, 'bridge_check')) {
+		rest.bridge_check = normalizeBridgeCheck(rest.bridge_check);
+		if (!rest.bridge_check || !validBridgeEndpoints(rest)) return null;
+	}
 	return {
 		...rest,
 		layer_path: normalizeLayerPath(layerPath),
@@ -128,6 +161,7 @@ export function buildTrace({ layerPath, ruleVersions, budgetUsage, gateDecisions
  */
 export async function appendTrace(storageDir, payload) {
 	const trace = buildTrace(payload ?? {});
+	if (!trace) return false;
 	return appendDecision(storageDir, { kind: 'trace', ...trace });
 }
 
@@ -148,6 +182,9 @@ export function verifyTraceFields(trace) {
 	if (!normalizeRuleVersions(trace.rule_versions)) missing.push('rule_versions');
 	if (!normalizeBudgetUsage(trace.budget_usage)) missing.push('budget_usage');
 	if (!normalizeGateDecisions(trace.gate_decisions)) missing.push('gate_decisions');
+	if (Object.hasOwn(trace, 'bridge_check') && (!normalizeBridgeCheck(trace.bridge_check) || !validBridgeEndpoints(trace))) {
+		missing.push('bridge_check');
+	}
 	for (const g of normalizeGateDecisions(trace.gate_decisions) ?? []) {
 		if (g.result === 'skipped') skipped.push(g.gate);
 	}

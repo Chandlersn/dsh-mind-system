@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { collectModuleClosure } from './build/module-closure.mjs';
+import { stageModuleClosure } from './build/module-closure.mjs';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'runtime-analysis-mutations-')));
@@ -21,17 +21,17 @@ try {
   // Stage the real import graph: a hand-written list silently misses new dependencies.
   const testsInOrder = ['test/analyzer.test.js', 'test/exceptions.test.js', 'test/store-analysis.test.js',
     'test/meta-evaluation.integration.test.js'];
-  for (const file of collectModuleClosure(source, testsInOrder)) {
-    mkdirSync(dirname(join(root, file)), { recursive: true });
-    writeFileSync(join(root, file), readFileSync(join(source, file)));
-  }
-  const tests = testsInOrder.map((file) => join(root, file));
+  const staged = stageModuleClosure(source, root, testsInOrder);
+  const tests = testsInOrder.map((file) => join(staged, file));
   const baseline = run(['--test', ...tests], 'baseline');
   assert.equal(baseline.status, 0, baseline.output);
   const mutants = [
     { name: 'missing_evidence_reaches_pattern_lookup', file: 'src/exceptions.js',
-      old: "if (check.route !== 'pass') return", replacement: 'if (false) return',
+      old: "if (action !== 'pass') return", replacement: 'if (false) return',
       test: /not ok \d+ - execution_error with missing stops before pattern resolution and transport/ },
+    { name: 'misjudged_bridge_bypasses_human_review', file: 'src/meta-evaluation.js',
+      old: "trace.result === 'blocked' || trace.causal_type_misjudged", replacement: "trace.result === 'blocked'",
+      test: /not ok \d+ - manual and high risk trigger existing pairs; a misjudged direct bridge stops analysis/ },
     { name: 'array_kind_coercion_allowed', file: 'src/analyzer.js',
       old: "typeof value.kind !== 'string' || ", replacement: '',
       test: /not ok \d+ - array discriminators cannot coerce/ },
@@ -52,7 +52,7 @@ try {
   ];
   const observed = [];
   for (const mutant of mutants) {
-    const filename = join(root, mutant.file);
+    const filename = join(staged, mutant.file);
     const original = readFileSync(filename, 'utf8');
     assert.equal(original.split(mutant.old).length, 2, `Mutation must match once: ${mutant.name}`);
     writeFileSync(filename, original.replace(mutant.old, mutant.replacement));

@@ -2,6 +2,10 @@ import { performance } from 'node:perf_hooks';
 import { phase1DecisionSchemas } from './phase1-contract.js';
 
 export const SYSTEMONE_PROTOCOL_VERSION = 'systemone-noul-v1';
+// Single-question decision budget. Shared with step-decisions and the host
+// plugin so the transport timeout, the caller deadline and the provider abort
+// use one value instead of three drifting literals.
+export const SINGLE_DECISION_BUDGET_MS = 400;
 
 export class DecisionError extends Error {
   constructor(code, message) {
@@ -251,6 +255,23 @@ function decisionValue(questionId, scores) {
   return { status: 'ok', reason: 'selected', value };
 }
 
+function validBearer(token) {
+  return text(token) && !/[\r\n]/.test(token);
+}
+
+async function requestToken(resolveToken, signal) {
+  let abort;
+  const cancelled = new Promise((_, reject) => {
+    abort = () => reject(new Error('Credential lookup aborted.'));
+    signal.addEventListener('abort', abort, { once: true });
+  });
+  try {
+    return await Promise.race([cancelled, resolveToken(signal)]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
 export class DecisionClient {
   #config;
   constructor({ provider, endpoint, model, auth, timeoutMs, maxResponseBytes = 1_048_576 }) {
@@ -261,7 +282,8 @@ export class DecisionClient {
       || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000
       || !Number.isInteger(maxResponseBytes) || maxResponseBytes < 1 || maxResponseBytes > 16_777_216
       || !record(auth) || !['none', 'bearer'].includes(auth.type)
-      || (auth.type === 'bearer' && (!text(auth.token) || /[\r\n]/.test(auth.token)))) {
+      || (auth.type === 'bearer' && !(auth.resolveToken === undefined ? validBearer(auth.token)
+         : typeof auth.resolveToken === 'function' && auth.token === undefined))) {
       throw new DecisionError('decision_config_error', 'Explicit provider, endpoint, model, authentication and bounded timeout are required.');
     }
     this.#config = { provider, endpoint: url.href, model, auth: { ...auth }, timeoutMs, maxResponseBytes };
@@ -283,7 +305,17 @@ export class DecisionClient {
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, Math.ceil(timeoutMs));
     try {
       const headers = { 'content-type': 'application/json', accept: 'application/json' };
-      if (config.auth.type === 'bearer') headers.authorization = `Bearer ${config.auth.token}`;
+      if (config.auth.type === 'bearer') {
+        let token = config.auth.token;
+        if (config.auth.resolveToken) {
+          try { token = await requestToken(config.auth.resolveToken, controller.signal); }
+          catch { throw new DecisionError('decision_transport_error', 'Decision credential unavailable.'); }
+          if (performance.now() - start >= timeoutMs) throw new DecisionError('decision_timeout', 'Decision request exceeded its timeout.');
+          controller.signal.throwIfAborted();
+          if (!validBearer(token)) throw new DecisionError('decision_transport_error', 'Decision credential unavailable.');
+        }
+        headers.authorization = `Bearer ${token}`;
+      }
       const response = await fetch(config.endpoint, {
         method: 'POST', headers, body: JSON.stringify(payload), signal: controller.signal, redirect: 'error',
       });
@@ -320,7 +352,7 @@ export class DecisionClient {
     }
   }
 
-  async decide(input, { signal, deadlineMs = 300 } = {}) {
+  async decide(input, { signal, deadlineMs = SINGLE_DECISION_BUDGET_MS } = {}) {
     const start = performance.now();
     if (record(input) && !Object.hasOwn(input, 'questionId') && ['policy', 'state', 'candidates'].some(key => Object.hasOwn(input, key))) {
       const { policy, ...request } = input;
@@ -329,7 +361,7 @@ export class DecisionClient {
     }
     const request = snapshotDecisionInput(input);
     if (!Number.isFinite(deadlineMs)) throw new DecisionError('decision_config_error', 'deadlineMs must be a finite remaining duration.');
-    const until = start + Math.min(deadlineMs, 300, this.#config.timeoutMs);
+    const until = start + Math.min(deadlineMs, SINGLE_DECISION_BUDGET_MS, this.#config.timeoutMs);
     const finish = (decision) => {
       const end = performance.now();
       if (signal?.aborted) decision = { status: 'cancelled', reason: 'cancelled', value: null };

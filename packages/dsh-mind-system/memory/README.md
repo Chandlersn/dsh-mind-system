@@ -15,7 +15,7 @@
 - 带机械体检（R0–R28 + 温度分析，规则号会增长故不写死条数），坏了能被检查出来，而不是靠记性
 - **能力台账**：用过的外部 CLI / MCP / 本地工具（不含 harness 自带能力与本项目自己的脚本/API）登记在 `capabilities/`，下次同类任务先查台账，不重复摸索
 - **技能结晶**：使用记录提名，`crystallize` 写入宿主技能目录包 `<dshHome>/skills/<kebab-name>/SKILL.md`。`agent_created: true` 标明自有包，可设 global/project 作用域。已有 active 技能可召回并通过可选桥发布；本版因缺少与技能版本和任务绑定的独立执行证据而暂停转正。
-- **粒度有闸门**：迭代块只写蒸馏结论，块 >900 字或索引行摘要 >110 字会在写入时告警并由体检 R14 点名
+- 普通迭代写入对超过 900 字的正文或超过 110 字的概括发出告警。受治理草稿需通过结构和长度检查，体检 R14 复查已存内容。
 - **凭据处理**：共用 Markdown 写入通道在落盘前替换可识别的凭据形态。直接编辑每日记录有不同的来源与脱敏边界；R21 可检查磁盘内容。
 - **思想文件头**：按正向和纠正声明计算信任级，写入思想时刷新；R22 提示复核动摇的条目。这些计数不能验证原则成立。
 - **时间检索（借鉴 Hindsight 的 temporal recall）**：`memory_search` 的 `after`/`before` 按日期区间过滤，每条命中带归属日期（迭代块标签→文件头→文件名→mtime 逐级解析）——"上个月怎么解决的"直接可查
@@ -77,8 +77,7 @@ memory/
 - **规模上限有出口**：功能表超过 ~40 行时按 `### 索引·<域>` 拆分子分区（如「基础设施」「业务功能」），
   `memory_index` 传 `group` 参数把行写进对应子表——分组即迁移，原来的扁平行会被自动移走，
   不会留下重复；`memory_check` 在表大而未分组时提示拆分。
-- **两层闸门**：块正文 >900 字或概括 >110 字时写入告警，`memory_check` 同时报 **R14**。
-  系统会收缩，而不只是增长。
+- 普通写入在块正文或概括超长时告警。`memory_check` 的 **R14** 可检查存量内容。
 - **收缩**：功能文件超 30KB 用 `memory_fold` 折叠最旧块（每块留一行：日期标签 + 标题 + 非"完成"的结果）；
   折叠后的标签仍参与同日编号（`补N` 不会撞名），早期结论留在「早期演化」段里可追溯。
 
@@ -133,7 +132,7 @@ memory/
 
 | 工具 | 作用 |
 |---|---|
-| `memory_distill_review` | `list` 列候选、素材版本、原文位置；读原文后可对精确版本提交 1–4000 字结论，`receipt` 查历史回执。扫描不完整时不能提交，仅同版本抑制提醒。 |
+| `memory_distill_review` | `list` 列候选、素材版本和原文位置。读完后用 `review` 提交当前完整版本的 1–4000 字结论。`receipt` 查历史回执，`challenge` 提交待核对的同版验收失败。 |
 | `memory_cycle` | `begin` 以宿主原生调用 ID 建立任务记录，`report` 列出已提交的召回、动作及复核事件，`checkpoint` 回读产物并绑定复核问题。详见下文。 |
 | `memory_retention_inventory` | 只读盘点配置的记忆根与默认 `DSH_HOME/storages` 中固定的后台文件类别、数量和字节；返回缺失、未知、失败及自动整理停用标记。默认存储目录可能并非活动 valves 自定义目录；不统计运行时 SQLite/WAL 或系统缓存，不返回用户内容，不代表全系统盘点或清理资格。结果是非原子快照，未知类别的计数是下界。 |
 | `memory_read` | 读索引、功能、思想、道、能力、技能或每日记录。`live_flow` 是当次观测，`graph_evidence` 是历史架构检查。`operation` 按精确请求 ID 读有界操作账本；`object_trace` 和分页 `adoption_evidence` 按对象键查已记录的链路及声明。 |
@@ -158,6 +157,16 @@ memory/
 `src/closure-evidence.js` 的 `classifyClosure` 是首次成长闭环的只读判据：它把召回、动作、结果、复核四跳按调用方提供的身份与来源分类，要求四跳身份一致且链接连贯才算 `correlated`，自产复核、身份漂移、actor 缺失或损坏、actor 与身份同名均不能算独立复核。它永不输出 `closureClaim=true`，因为闭环是否成立是人的判断；独立复核的布尔值也只是调用方声明，不是认证。判据与反例见 `tests/closure-evidence.test.js`。
 
 [`closure-stream.js`](src/closure-stream.js) 保留 legacy `live_flow` 作为活动诊断；没有任务绑定的全局活动不能在查询时补上 `taskId` 或 `review` 变为关联证据。显式事件须在进入时绑定任务与前序事件引用；已完成动作可以保留，工具 finished 不等于持久结果。冲突或容量截断标记不完整；`independentReview` 始终为 `false`，`declaredIndependentReview` 仅表示调用方声明的参与者不同，不认证真人身份。
+
+### 蒸馏治理试点
+
+1. 用 `memory_distill_review(action=list)` 定位 `area:<功能域>` 的原文和素材版本。读完原文后用 `review` 提交当前版本的结论。
+2. 调用 `memory_write`，把该版本传给 `distillVersion`，并在 `sources` 中提交该候选的全部素材日。返回的 `distillation` 包含 `candidate`、`materialVersion` 和 `artifactSha256`。
+3. 在实际验收任务（如 `runtime_execute`）的 `inputs.distillationUse` 中传入完整的 `distillation`。验收任务须完成，且执行运行时的验证器须通过验收并留下可回读的文件证据。
+4. 用 `memory_index(zone=functions)` 提交与草稿一致的 `summary`。在 `distillEvidence` 中传入 `distillation` 的三个字段、验收的 `validationTaskId`，以及符合 `clis_bridge_explore` 约定的 `hypotheses` 和 `cases`。CLIS 的发现样本要包含同一上游状态下的结果差异，验证样本要能区分入选假设和其他假设。
+5. 后续任务若对同一份产物的验收失败，并留下可回读的文件证据，可通过 `memory_distill_review(action=challenge, candidate, materialVersion, taskId)` 提交。阀门保存裁决历史，暂停该版本的索引召回和自动 SAG 注入。同一素材版本保持暂停，新素材版本可重新审阅。
+
+首次传入 `distillVersion` 时该功能域进入试点，绑定存放在记忆根的 `.distillation/`。素材或产物字节变化，或独立核验服务不可用时，该产物暂停自动复用。归档素材按整份月文件核对。历史索引和原文仍可直接查阅。CLIS 案例及任务使用该产物的关系由调用方声明，运行时独立核对验收结果及其文件字节，真实任务收益待验证。
 
 ### memory_cycle：任务记录与复核
 

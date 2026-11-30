@@ -55,6 +55,25 @@ test('a proven pattern is resolved from evidence without the caller naming it', 
   assert.equal(found.decision.hit, true);
 });
 
+// The real store's listPatternEvidence returns grouped rows (taskId nested in
+// repairs[]), not the flat shape the summarizer expects. The resolver must
+// bridge that shape or the persisted reuse path can never hit.
+const groupedSamples = (patternId, runs, succeeded = true) => [{
+  patternId, samples: runs, independentTasks: runs,
+  repairs: Array.from({ length: runs }, (_, index) => ({
+    repairId: `${patternId}-r${index}`, taskId: `task-${index}`, status: 'settled', succeeded })),
+}];
+
+test('a pattern is resolved from the real grouped store evidence shape', () => {
+  const body = patternBody();
+  const resolve = createPatternResolver({ store: stubStore(groupedSamples('p1', 4)),
+    ...approved(body), now: () => 1000 });
+  const found = resolve('t1', run());
+  assert.ok(found, 'Grouped store evidence must be flattened and reused, not rejected.');
+  assert.equal(found.patternId, 'p1');
+  assert.equal(found.decision.hit, true);
+});
+
 test('no approval means no reuse, however strong the evidence', () => {
   const resolve = createPatternResolver({ store: stubStore(samples('p1', 9)), approvals: [], now: () => 1000 });
   assert.equal(resolve('t1', run()), null, 'Evidence alone must never authorize reuse.');

@@ -39,8 +39,8 @@ function checkOutput(tool, args, result) {
   const schema = tool.output.schema;
   assert.equal(schema.additionalProperties, false);
   assert.deepEqual(Object.keys(result).filter((k) => !(k in schema.properties)), [], 'no undeclared output keys');
+  for (const key of schema.required ?? []) assert.ok(Object.hasOwn(result, key), `required output ${key}`);
   for (const [k, p] of Object.entries(schema.properties)) {
-    if (p.required) assert.ok(Object.hasOwn(result, k), `required output ${k}`);
     if (!Object.hasOwn(result, k)) continue;
     const value = result[k];
     if (p.type === 'array') assert.ok(Array.isArray(value), `${k} must be an array`);

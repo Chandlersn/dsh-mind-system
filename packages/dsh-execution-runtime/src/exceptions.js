@@ -5,7 +5,7 @@ import { failureCode, jsonSnapshot, requireString, RuntimeContractError, validat
 import { OBSERVATION_FACT } from './exception-projection.js';
 import { validateRepairAction } from './analyzer.js';
 import { classifyFailureRoute } from './diagnosis.js';
-import { checkInterpretation, detectFrozenException } from './meta-evaluation.js';
+import { applyBridgeCheck, bridgePolicy, checkInterpretation, detectFrozenException } from './meta-evaluation.js';
 
 const fail = (code, message) => { throw new RuntimeContractError(code, message); };
 const bytes = (value) => Buffer.byteLength(JSON.stringify(value), 'utf8');
@@ -86,9 +86,14 @@ export class AnalysisCoordinator {
   #lastRoute = null;
   #metaObserver;
   #knownErrorCodes;
+  #bridgePolicy;
+  #recordBridgeCheck;
 
   constructor({ store, analyzer, agent, maxBytes = 16_384, now = Date.now,
-    monotonicNow = () => performance.now(), patterns = null, resolvePattern = null, metaObserver = null, knownErrorCodes = [] }) {
+    monotonicNow = () => performance.now(), patterns = null, resolvePattern = null, metaObserver = null, knownErrorCodes = [],
+    bridgePolicy: settings, recordBridgeCheck = null }) {
+    this.#bridgePolicy = bridgePolicy(settings);
+    this.#recordBridgeCheck = recordBridgeCheck;
     if ((metaObserver !== null && typeof metaObserver !== 'function') || !Array.isArray(knownErrorCodes)
       || knownErrorCodes.some(code => typeof code !== 'string' || !code)) fail('invalid_analysis_coordinator', 'Invalid meta-evaluation configuration.');
     this.#metaObserver = metaObserver;
@@ -150,7 +155,7 @@ export class AnalysisCoordinator {
     }
     if (meta?.pattern) return { status: 'pattern_applied', decision: meta.pattern, meta, run };
     const previousCheck = meta?.checks.at(-1) ?? null;
-    if (run.status !== 'waiting_analysis') return { status: previousCheck?.route ?? 'not_required', run, meta };
+    if (run.status !== 'waiting_analysis') return { status: previousCheck?.action ?? previousCheck?.route ?? 'not_required', run, meta };
     const attempt = this.#store.getLatestAttempt(taskId);
     const trigger = meta?.trigger ?? detectFrozenException(freeze, attempt, this.#knownErrorCodes,
       freeze?.payload.reason === 'no_progress' ? this.#store.recentAttemptProgress(taskId) : []);
@@ -160,11 +165,20 @@ export class AnalysisCoordinator {
       const reservation = previousCheck && this.#store.reserveMetaReassessment(taskId, meta, { expectedVersion: run.version });
       const check = checkInterpretation({ store: this.#store, run, attempt, freeze, trigger, previousCheck, caseRef, signal }, this.#metaObserver);
       meta = this.#store.recordMetaCheck(taskId, { caseRef, freeze, trigger, attempt, check, reservation,
+        finalizeCheck: original => applyBridgeCheck(original, { run, attempt, store: this.#store, caseRef, policy: this.#bridgePolicy }),
         expectedVersion: reservation?.version ?? run.version });
+      const saved = meta.checks.at(-1);
+      if (this.#recordBridgeCheck) {
+        const context = { taskId, caseRef, checkId: saved.checkId,
+          ...(saved.from_axis ? { from_axis: saved.from_axis, to_axis: saved.to_axis } : {}) };
+        // The SQLite check and the human-review state are already committed together.
+        try { await this.#recordBridgeCheck(saved.bridge_check, context); } catch { /* The optional receiver is unavailable. */ }
+      }
       run = this.#store.getRun(taskId);
     }
     const check = meta.checks.at(-1);
-    if (check.route !== 'pass') return { status: check.route, meta, run };
+    const action = check.action ?? check.route;
+    if (action !== 'pass') return { status: action, meta, run };
     const resolvedByHost = pattern === null;
     // A caller may hand in an approved pattern, and a registered resolver may find one from persisted
     // evidence. The resolver is what closes the self-iterating loop: without it a proven pattern could
@@ -268,6 +282,13 @@ export async function analyzeWithReassessment(coordinator, taskId, options) {
     return coordinator.analyze(taskId, { ...options, reassess: true });
   }
   return first;
+}
+
+export function summarizeAnalysis(result, route = null) {
+  const check = result.meta?.checks?.at(-1);
+  const exploration = check?.bridge_check_result?.exploration;
+  return { status: result.status, analysisId: result.analysisId ?? null, route,
+    ...(exploration ? { bridgeExploration: { ...exploration, caseRef: result.meta.caseRef, checkId: check.checkId } } : {}) };
 }
 
 export async function runWithAnalysis({ scheduler, coordinator, task, options }) {

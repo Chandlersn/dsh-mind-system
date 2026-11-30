@@ -1,0 +1,231 @@
+export const POLICY_VERSION = 'causal-chain-integrity/1.0.0';
+const EXPLORATION_VERSION = 'bridge-exploration/1';
+
+const axis = value => typeof value === 'string' && value.trim().length > 0;
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
+
+const explorationQuestions = {
+  structural_duality: [
+    '两端是否依赖同一条定义或约束？写出移除一端后另一端仍成立的预测。',
+    '两端是否各自成立，只是在共同条件下同时变化？写出该条件改变时的预测。',
+  ],
+  cyclic: [
+    '中间节点是否控制反馈增益或延迟？固定上游状态，比较其中一个条件改变后的结果。',
+    '结果差异能否由时间窗口或共同输入解释？写出与杠杆点假设不同的预测。',
+  ],
+  unidirectional: [
+    '中间步骤的完成状态是否决定下游结果？用已记录的完成与未完成场景形成预测。',
+    '结果是否由更上游的条件决定？对同样的中间步骤写出上游条件改变后的预测。',
+  ],
+  nested: [
+    '跨模块缺少的是状态或身份对应吗？检查上游输出与下游输入能否绑定到同一对象和版本。',
+    '跨模块缺少的是时序或验收条件吗？预测同一上游输出在不同下游条件下的结果。',
+  ],
+};
+
+function explorationPlan(causalType, from, to, intermediate) {
+  return {
+    version: EXPLORATION_VERSION,
+    status: 'evidence_required',
+    causal_type: causalType,
+    from_axis: from,
+    to_axis: to,
+    missing_intermediate: intermediate,
+    questions: [...explorationQuestions[causalType]],
+    review_tool: 'clis_bridge_explore',
+    instructions: [
+      '给出 2–4 个可观测的中间维度假设，为同一上游状态下结果不同的案例逐一写出预测。',
+      '在另一组尚未用于选择假设的案例上记录预测与观测，优先使用已有记录或隔离样本。',
+    ],
+  };
+}
+
+const boundedText = (value, limit) => axis(value) && value.length <= limit && value === value.trim();
+
+/** Compare caller-declared predictions with discovery and held-out observations. */
+export function reviewBridgeHypotheses({ hypotheses, cases } = {}) {
+  if (!Array.isArray(hypotheses) || hypotheses.length < 2 || hypotheses.length > 4
+      || !hypotheses.every(h => record(h) && boundedText(h.id, 64) && boundedText(h.axis, 256))
+      || new Set(hypotheses.map(h => h.id)).size !== hypotheses.length
+      || !Array.isArray(cases) || cases.length > 24) throw new TypeError('Invalid bridge hypotheses or cases.');
+
+  const ids = new Set(hypotheses.map(h => h.id));
+  const caseIds = new Set();
+  const refs = new Set();
+  const discovery = [];
+  const validation = [];
+  for (const item of cases) {
+    if (!record(item) || !boundedText(item.id, 64) || caseIds.has(item.id)
+        || !boundedText(item.evidence_ref, 512) || refs.has(item.evidence_ref)
+        || !['discovery', 'validation'].includes(item.phase)
+        || !boundedText(item.source_state, 256) || !boundedText(item.observed_outcome, 256)
+        || !record(item.predictions) || Object.keys(item.predictions).length !== ids.size
+        || !Object.entries(item.predictions).every(([id, value]) => ids.has(id) && boundedText(value, 256))) {
+      throw new TypeError('Each bridge case needs a unique ID, evidence reference and prediction for every hypothesis.');
+    }
+    caseIds.add(item.id);
+    refs.add(item.evidence_ref);
+    (item.phase === 'discovery' ? discovery : validation).push(item);
+  }
+
+  const report = (status, reason, extra = {}) => ({
+    version: EXPLORATION_VERSION, status, reason, basis: 'caller_declared',
+    discovery_cases: discovery.length, validation_cases: validation.length, ...extra,
+  });
+  const outcomesBySource = new Map();
+  let contrast = false;
+  for (const item of discovery) {
+    const previous = outcomesBySource.get(item.source_state);
+    if (previous !== undefined && previous !== item.observed_outcome) contrast = true;
+    outcomesBySource.set(item.source_state, item.observed_outcome);
+  }
+  if (!contrast) return report('needs_evidence', 'missing_source_contrast');
+
+  const matches = (item, hypothesis) => item.predictions[hypothesis.id] === item.observed_outcome;
+  const fitted = hypotheses.filter(h => discovery.every(item => matches(item, h)));
+  if (fitted.length !== 1) return report('inconclusive', fitted.length ? 'multiple_discovery_matches' : 'no_discovery_match');
+  const [candidate] = fitted;
+  const selected = { candidate_id: candidate.id, candidate_axis: candidate.axis };
+  if (!validation.length) return report('needs_evidence', 'missing_validation', selected);
+  if (!validation.every(item => matches(item, candidate))) return report('inconclusive', 'validation_mismatch', selected);
+  const alternatives = hypotheses.filter(h => h !== candidate);
+  if (alternatives.some(h => validation.every(item => matches(item, h)))) {
+    return report('needs_evidence', 'validation_does_not_distinguish', selected);
+  }
+  return report('candidate_supported', 'discovery_and_validation_agree', selected);
+}
+
+/**
+ * bridge_evidence describes the proposed from-to segment, supplied by its caller.
+ * path is the complete ordered segment including its endpoints. known_axes is unordered.
+ * irreversible is { status: 'none' | 'unresolved' | 'identified', axis?: string }.
+ * from_independent_without_to is the observed result of removing the target axis.
+ * modules is an array of { name, axes, causal_type, bridge_evidence?, clis_hints? }.
+ * A nested module supplies its own evidence and hints for the same two endpoints.
+ * pathPosition may implement a different deterministic path policy. Its return values
+ * are 'inside', 'endpoint', 'outside', or 'unknown'. Use a new policyVersion for overrides.
+ */
+export function checkCausalChainIntegrity(input, options = {}) {
+  const { policyVersion = POLICY_VERSION, maxDepth = 8, maxPathNodes = 256,
+    dualityBridgeType = 'structural_duality', pathPosition } = options;
+  if (!axis(policyVersion) || !axis(dualityBridgeType) || !positiveInteger(maxDepth)
+      || !positiveInteger(maxPathNodes) || (pathPosition !== undefined && typeof pathPosition !== 'function')) {
+    throw new TypeError('Invalid bridge policy configuration.');
+  }
+
+  const evidence = [];
+  function verdict(result, reason, extra = {}) {
+    return { result, reason, evidence: [...evidence], policy_version: policyVersion, ...extra };
+  }
+  const blocked = reason => verdict('blocked', reason);
+  const { from_axis: from, to_axis: to, known_axes: axes, existing_bridges: bridges } = input ?? {};
+  const construct = (missing_intermediate, reason, causalType) => verdict('construct_first', reason, {
+    missing_intermediate, exploration: explorationPlan(causalType, from, to, missing_intermediate),
+  });
+  function evaluate(type, facts, hints, depth) {
+    evidence.push(`causal_type=${type}`);
+    if (type === 'unknown') return verdict('blocked', '因果类型未知，禁止桥接', { causal_type_misjudged: true });
+    if (!axis(from) || !axis(to) || from === to || !axis(input?.proposed_bridge)
+        || !Array.isArray(axes) || !axes.every(axis) || !axes.includes(from) || !axes.includes(to)
+        || !Array.isArray(bridges) || !bridges.every(b => record(b) && axis(b.from) && axis(b.to) && axis(b.type))
+        || !record(facts) || !record(hints)) return blocked('桥接输入或端点证据不完整');
+
+    function position(node) {
+      if (node === from || node === to) return 'endpoint';
+      if (pathPosition) {
+        const result = pathPosition({ node, from, to, facts, known_axes: axes, maxPathNodes });
+        return ['inside', 'outside', 'unknown'].includes(result) ? result : 'unknown';
+      }
+      const path = facts.path;
+      if (!Array.isArray(path) || path.length < 2 || path.length > maxPathNodes || path[0] !== from
+          || path.at(-1) !== to || !path.every(n => axis(n) && axes.includes(n))
+          || path.slice(1, -1).some(n => n === from || n === to)) return 'unknown';
+      return path.includes(node) ? 'inside' : 'outside';
+    }
+
+    function oneWay() {
+      const upstream = hints.upstream_cause;
+      let misjudged = false;
+      if (upstream !== undefined) {
+        if (!axis(upstream)) return blocked('上游原因标识无效');
+        const located = position(upstream);
+        evidence.push(`upstream=${upstream}:${located}`);
+        if (located === 'unknown') return blocked('上游原因与桥接路径的关系未验证');
+        misjudged = located === 'outside';
+      }
+      const step = facts.irreversible;
+      evidence.push(`irreversible=${step?.status ?? 'unknown'}`);
+      let result;
+      if (step?.status === 'none') result = verdict('direct_bridge', '已确认路径上无不可逆中间环节');
+      else if (step?.status === 'identified' && axis(step.axis) && position(step.axis) === 'inside') {
+        evidence.push(`intermediate=${step.axis}`);
+        result = construct(step.axis, '先展开已识别的不可逆中间环节', 'unidirectional');
+      } else if (step?.status === 'unresolved' || step?.status === 'identified') {
+        result = blocked('中间环节不可逆但未展开');
+      } else result = blocked('路径的不可逆性未验证');
+      return misjudged ? { ...result, causal_type_misjudged: true } : result;
+    }
+
+    switch (type) {
+      case 'structural_duality': {
+        evidence.push(`duality_check=${hints.duality_check ?? 'unknown'}`,
+          `from_independent_without_to=${facts.from_independent_without_to ?? 'unknown'}`);
+        if (hints.duality_check === false) return construct('对偶关系未验证', '对偶复核未通过', type);
+        if (facts.from_independent_without_to === true) {
+          return { ...oneWay(), causal_type_misjudged: true };
+        }
+        if (facts.from_independent_without_to !== false && hints.duality_check !== true) {
+          return construct('对偶关系未验证', '缺少相互定义的证据', type);
+        }
+        const prior = bridges.find(b => b.type === dualityBridgeType);
+        if (!prior) return verdict('direct_bridge', '对偶成立，未发现同类型既有桥接');
+        evidence.push(`prior=${prior.from}->${prior.to}:${prior.type}`);
+        return verdict('transfer', '可迁移已有的同类型对偶桥接');
+      }
+      case 'cyclic': {
+        const node = hints.leverage_point;
+        if (!axis(node)) return blocked('杠杆点未识别，无法判断桥接是否绕过关键节点');
+        const located = position(node);
+        evidence.push(`leverage_point=${node}:${located}`);
+        if (node === to) return verdict('transfer', '目标维度即杠杆点');
+        if (located === 'inside') return construct(node, '先展开路径中的杠杆点', type);
+        if (located === 'unknown') return blocked('杠杆点与桥接路径的关系未验证');
+        return verdict('direct_bridge', '桥接未绕过路径中的杠杆点');
+      }
+      case 'unidirectional': return oneWay();
+      case 'nested': {
+        const modules = facts.modules;
+        if (!Array.isArray(modules) || !modules.every(m => record(m) && axis(m.name)
+            && Array.isArray(m.axes) && m.axes.every(axis)) || new Set(modules.map(m => m.name)).size !== modules.length) {
+          return blocked('子模块证据缺失或标识不唯一');
+        }
+        const left = modules.filter(m => m.axes.includes(from));
+        const right = modules.filter(m => m.axes.includes(to));
+        if (left.length !== 1 || right.length !== 1) return blocked('端点的子模块归属未确定');
+        const [a] = left, [b] = right;
+        evidence.push(`modules=${a.name}:${a.causal_type}->${b.name}:${b.causal_type}`);
+        if (a !== b) {
+          const known = ['cyclic', 'unidirectional', 'structural_duality', 'nested'];
+          if (known.includes(a.causal_type) && known.includes(b.causal_type) && a.causal_type !== b.causal_type) {
+            return construct('跨类型接口层', '端点分属不同因果类型的子模块', type);
+          }
+          return blocked('跨模块桥接缺少接口证据');
+        }
+        if (depth >= maxDepth) return blocked('子模块复核达到策略深度上限');
+        return evaluate(a.causal_type, a.bridge_evidence ?? {}, a.clis_hints ?? {}, depth + 1);
+      }
+      default: return blocked('无效的因果类型');
+    }
+  }
+  const context = input?.bridge_context;
+  const hints = input?.clis_hints ?? {};
+  const effectiveHints = record(hints) && hints.leverage_point === undefined && axis(context?.leverage_point_hint)
+    ? { ...hints, leverage_point: context.leverage_point_hint } : hints;
+  const decision = evaluate(input?.causal_type, input?.bridge_evidence ?? {}, effectiveHints, 0);
+  if (context?.has_unresolved_intermediate === true && ['direct_bridge', 'transfer'].includes(decision.result)) {
+    evidence.push('bridge_context.has_unresolved_intermediate=true');
+    return { ...decision, result: 'blocked', reason: '分类上下文仍有未展开的中间环节', evidence: [...evidence] };
+  }
+  return decision;
+}

@@ -219,6 +219,27 @@ function basis(ruleId, fired, effect) {
   if (fired) entry.effect = effect;
   return entry;
 }
+const BRIDGE_POLICIES = {
+  structural_duality: "verify_mutual_definition",
+  cyclic: "locate_leverage_point",
+  unidirectional: "inspect_irreversible_step",
+  nested: "resolve_module_boundary",
+  unknown: "explore_causal_type"
+};
+function bridgeContext(problem, causalType) {
+  const step = problem.bridge_evidence?.irreversible;
+  const identifiedWithoutAxis = step?.status === "identified" &&
+    (typeof step.axis !== "string" || !step.axis.trim());
+  const context = {
+    has_unresolved_intermediate: step?.status === "unresolved" || identifiedWithoutAxis,
+    suggested_policy: BRIDGE_POLICIES[causalType]
+  };
+  const leverage = problem.clis_hints?.leverage_point;
+  if (causalType === "cyclic" && typeof leverage === "string" && leverage.trim()) {
+    context.leverage_point_hint = leverage;
+  }
+  return context;
+}
 function classifyValidated(problem, maxDepth, depth) {
   const evaluated = evaluate(problem.answers);
   const decision = decide(evaluated);
@@ -324,6 +345,7 @@ function classifyValidated(problem, maxDepth, depth) {
   ];
   const draft = {
     causal_type: causalType,
+    bridge_context: bridgeContext(problem, causalType),
     confidence,
     evidence,
     judgment_basis: judgmentBasis,

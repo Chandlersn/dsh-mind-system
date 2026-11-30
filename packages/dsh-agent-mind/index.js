@@ -111,7 +111,7 @@ export function apply(ctx) {
 
   // 只读工具：看调度覆盖了哪些词、谁贡献的、上次判定命中了什么。
   // 没有它，"生态为空"与"生态已长出来"在观察上完全同形。
-  registerSignalsTool(ctx, situations);
+  registerSignalsTool(ctx, situations, diagnose);
 
   // —— 处境采集：在**工具面定稿之前**判出处境 ——
   //
@@ -222,9 +222,8 @@ export function apply(ctx) {
     ctx.on?.('mind/register-signal', (payload) => {
       try {
         if (payload === null || typeof payload !== 'object') return;
-        const { name, situation, words, weight, counterWords, owner } = payload;
-        if (typeof name !== 'string' || !Array.isArray(words)) return;
-        registerSignal({ name, situation, words, weight, counterWords, owner });
+        if (typeof payload.name !== 'string' || !Array.isArray(payload.words)) return;
+        registerSignal(payload);
       } catch {
         /* 外部信号不合法 → 忽略它自己的事，不影响调度 */
       }
@@ -304,7 +303,7 @@ export function apply(ctx) {
    * @param agent agent 身份。
    * @returns 诊断对象。
    */
-  const diagnose = (agent) => {
+  function diagnose(agent) {
     const decision = situations.lastDecisionOf(agent);
     const guidance = situations.guidanceOf(agent);
     const outcome = situations.outcomeOf(agent);
@@ -340,7 +339,7 @@ export function apply(ctx) {
       observed: { tool_calls: outcome.calls, followed },
       current_situation: situations.currentSituationOf(agent),
     };
-  };
+  }
   diagnostics = diagnose;
 
   // 注册成功也要记账 —— 探针唯一的事实来源就是这一行。
@@ -612,7 +611,7 @@ export function lastDispatchDecision() {
  * @param ctx 插件上下文。
  * @returns 注销函数；未注册时返回 undefined。
  */
-export function registerSignalsTool(ctx, situations) {
+export function registerSignalsTool(ctx, situations, diagnose) {
   let tool;
   try {
     tool = getDefineTool()({
@@ -650,7 +649,7 @@ export function registerSignalsTool(ctx, situations) {
           //   2. 工具面真的按 diagnose 重排了（提供）
           //   3. 模型用了 clis_* / meta_* 里的工具（照做）
           // 只报第 1 条就把"判了没引导"读成"引导无效"。
-          diagnosis: typeof diagnostics === 'function' ? diagnostics(exec?.agent) : null,
+          diagnosis: diagnose?.(exec?.agent) ?? null,
           // 判定路径的分布：判不出要分"输入没内容"与"词表没覆盖"，
           // 否则会拿不该扩词表的样本来扩词表。
           decision_paths: Object.values(DECISION_REASONS),

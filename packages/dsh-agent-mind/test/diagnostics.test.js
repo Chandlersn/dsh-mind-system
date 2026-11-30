@@ -94,6 +94,39 @@ async function setup() {
 	};
 }
 
+test('each registered tool reports decisions and observations from its own instance', async () => {
+	const first = await setup();
+	const second = await setup();
+	const agent = { id: 'shared-agent' };
+	try {
+		first.ctx.emit('agent/inbox/claimed', { agent, turn: 1, message: userMsg('请审查这个问题') });
+		first.ctx.emit('tools/result', { agent, name: 'read' }, {});
+		second.ctx.emit('agent/inbox/claimed', { agent, turn: 1, message: userMsg('搜一下最新资料') });
+		for (const [instance, expected, calls] of [[first, 'diagnose', ['read']], [second, 'retrieve', []]]) {
+			const result = await instance.tool().execute({}, { agent });
+			assert.equal(result.current_situation, expected);
+			assert.equal(result.diagnosis.decision.situation, expected);
+			assert.deepEqual(result.diagnosis.observed.tool_calls, calls);
+		}
+	} finally {
+		await first.ctx.fiber.dispose();
+		await second.ctx.fiber.dispose();
+	}
+});
+
+test('the signal registration event preserves the declared source in the registry', async () => {
+	const { ctx } = await setup();
+	const signal = { name: 'editor-preview', owner: 'editor', situation: 'execute', words: ['preview'], source: 'Editor preview command' };
+	try {
+		ctx.emit('mind/register-signal', signal);
+		const registered = mindMod.situationSignals().find((entry) => entry.name === signal.name);
+		assert.equal(registered?.source, signal.source);
+	} finally {
+		mindMod.registerSituationSignal(signal)();
+		await ctx.fiber.dispose();
+	}
+});
+
 function userMsg(text) {
 	return { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] };
 }

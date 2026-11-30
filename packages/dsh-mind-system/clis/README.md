@@ -22,13 +22,14 @@ DSH 插件。`clis_classify` 用四问判断因果结构，`clis_plan` 列出候
 | `clis-strategy` | `clis.causalStrategy` | 分类器 |
 | `clis-feedback` | `clis.causalFeedback` | 无 |
 | `clis-orchestrator` | `clis.causalOrchestrator` | 分类器、策略、反馈 |
-| `clis-tools` | 下列六个 agent 工具 | `tools`、`systemPrompt`、分类器、策略、编排器 |
+| `clis-tools` | 下列 agent 工具及宿主服务 `clisDistillationReview` | `tools`、`systemPrompt`、分类器、策略、编排器 |
 
 ## 工具与四问
 
 | 工具 | 输入与结果 |
 |---|---|
 | `clis_classify` | 必填 `description` 和 `q1`–`q4`，返回类型、置信度、触发的判断依据及探索信息。 |
+| `clis_bridge_explore` | 比较中间维度假设在发现组和验证组的预测与观测。返回候选支持、需要证据或结果未定。 |
 | `clis_plan` | 相同必填项。可用 `forbidden_actions`（动作名字符串数组）约束候选路径，返回 `paths` 中的排序、评分、步骤和可执行状态。 |
 | `clis_run` | 相同必填项。另接受 `forbidden_actions`、`allow_writes`（均为动作名数组）、`last_outcome` 和 `last_detail`。返回规划结果、动作回执、历史摘要和事件状态。 |
 | `clis_event_feedback` | 必填同一次 `clis_run` 的 `event.producerId` 和 `event.eventId`，按这对标识查询技术消费分类。 |
@@ -44,6 +45,16 @@ DSH 插件。`clis_classify` 用四问判断因果结构，`clis_plan` 列出候
 Q4 为 `yes` 或前三问有多个 `yes` 时为 `nested`。其余情况下，前三问唯一的 `yes` 分别对应 `structural_duality`、`cyclic`、`unidirectional`。全无肯定作答为 `unknown`。置信度上限为 0.9。
 
 置信度低于 0.7 会标记 `needs_exploration`。策略匹配器按结构选策略族：对偶侧重对称关系和定义，循环考虑增益、延迟和阻尼，单向追溯上游和必要条件，嵌套拆子模块，未知结构先探测。`forbidden_actions` 命中的步骤会被剔除，受影响路径标为不可执行。编排器默认最多回退三次，达到上限且仍收到未解决信号时转人工；同一类型两次连续误判回退会触发一轮锁定。
+
+### 桥接复核与中间维度探索
+
+`clis_classify` 与 `classifyProblem` 每次返回 `bridge_context`，其中 `suggested_policy` 按因果类型选择桥接复核策略。可传 `bridge_evidence.irreversible` 描述中间环节。`status` 为 `unresolved` 或为 `identified` 但缺少有效 `axis` 时，`has_unresolved_intermediate` 为 `true`；默认的 `false` 仅表示调用方未报告待展开环节。对于 `cyclic`，可传 `clis_hints.leverage_point` 指定观测到的杠杆点，分类结果会以 `leverage_point_hint` 返回。`checkCausalChainIntegrity` 可从 `dsh-clis/strategies/causal-chain-integrity` 导入。
+
+桥接判为 `construct_first` 时，`exploration` 给出待展开的环节和由因果类型决定的对照问题。为 `clis_bridge_explore` 提供 2–4 个 `hypotheses`（各含 `id`、`axis`），以及最多 24 个 `cases`。每个案例提供唯一的 `id` 和 `evidence_ref`、阶段 `phase`（`discovery` 或 `validation`）、`source_state`、`observed_outcome`，以及按假设 ID 键入的 `predictions`。
+
+发现组需要包含同一上游状态下观测结果不同的案例，并选出唯一与发现组一致的候选。另用验证组检验该候选，验证组须能区分它与每个备选假设。`candidate_supported` 表示调用方提交的预测与观测满足这些对照，供桥接复核使用。生产操作和规则提请仍走各自的审批流程。
+
+蒸馏治理复用同一套对照判据。调用方将同样的 `hypotheses` 与 `cases` 放入 `memory_index.distillEvidence`，由阀门调用 `clisDistillationReview` 重新计算。CLIS 结果标记为 `basis: caller_declared`。正式索引还需要绑定到该蒸馏产物的运行时验收。 [蒸馏治理工作流](https://github.com/Chandlersn/dsh-mind-system/tree/main/packages/dsh-memory-manager#蒸馏治理试点)
 
 ### 怎样读 `clis_run`
 

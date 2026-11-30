@@ -21,8 +21,8 @@
 ### 后续执行顺序
 
 1. **先验 F11 的真实拒写。** 验收条件：在隔离记忆根分别调用显式 `active`、省略状态的 `memory_dao` 和面板确认路由，记录响应与正式文件版本；缺票、过期、错版本、自报批准和缺可信签发端时正式文件须保持原版本或继续缺席；签发来源验证、候选正文绑定与跨请求一次性消费补齐后再验正式生效。**本轮完成度**：五类拒写已在入口层逐项验收（8 项通过、门禁变异 2/2 判红、可信票据写一次后重放被拒、默认不启用 gate 时旧写入不变）。**仍未做**：签发来源验证（可信签发端目前只是配置项，不验证签名真实性）、候选正文绑定（票据绑定的是 name/proposition/extractedFrom 摘要，不绑定完整 body）、跨请求/跨进程一次性消费账本（当前消费集合仅在本插件进程内有效）、gate 从 opt-in 改为全系统默认强制。这四项未补齐前，F11 的"正式生效"分支不宣告完成。
-2. **验证正常三步与异常分支。** 验收条件：对原生只读模板记录正常三步分析调用为零；异常时按元评估分支计数，覆盖模式命中、重启重放和未知副作用；活动宿主具备新接口和 Jev 配置后核验设置读写、四问结果、拒答与超时，记录样本数及扣除工具执行时间的 P95。**本轮状态**：隔离侧逐项已验——正常任务零分析调用、异常一次（`exceptions.test.js`）、元评估各分支阻断/降级/重归因/模式命中的调用数与重启配额（`meta-evaluation.integration.test.js`）、未知副作用 reconciling 不触发分析（`exceptions.test.js`、`dynamic-analysis-host.test.js`）。**仍未做**：活动宿主 3080 未重启、Jev 提供方与 P95 未配置，设置读写、四问实时结果和时延对照无法验收；这些不是隔离证据可以替代的。
-3. **验证跨任务修复复用。** 对齐分组和解析器的任务身份，以五个独立已结算任务形成候选；批准后观察第六次同签名任务的命中版本、分析调用数与独立验收结果。用异签名、拒绝批准和版本漂移作对照。后续再验证逐步规则版本回查、原生与动态恢复、按任务灰度和回滚。
+2. **验证正常三步与异常分支。** 验收条件：对原生只读模板记录正常三步分析调用为零；异常时按元评估分支计数，覆盖模式命中、重启重放和未知副作用；活动宿主具备新接口和 Jev 配置后核验设置读写、四问结果、拒答与超时，记录样本数及扣除工具执行时间的 P95。**本轮状态**：隔离侧逐项已验——正常任务零分析调用、异常一次（`exceptions.test.js`）、元评估各分支阻断/降级/重归因/模式命中的调用数与重启配额（`meta-evaluation.integration.test.js`）、未知副作用 reconciling 不触发分析（`exceptions.test.js`、`dynamic-analysis-host.test.js`）。**配置事实（2026-11-29 复查更正）**：Jev 已配置好——profile patch 的 `decision` 段为 `enabled:true`、`endpoint=https://api.zleap.com/v1/systemone`、`model=Zev-1`、`credentialId` 已绑定（密钥存在 endpoint 绑定的凭据记录，不打印）。此前"Jev 三项未配置"是沿用 11-18 旧记录且只查了未设的 `DSH_JEV_*` 环境变量，没重查 profile patch，结论错误，已更正。**真实任务实测（2026-11-30，配对两臂）**：`scripts/verify-jev-in-task.mjs` 在隔离 Cordis 宿主用真实 DecisionClient + endpoint-bound 凭据跑同一排序任务两臂。结果：**Jev 在真实任务中会自动调用**——启用臂 `decisionRequests=1`，禁用臂 `=0`；但启用臂以 `decision_deadline` 冻结、无产物，禁用臂 `tool_failed`，两臂都未完成任务。因果已定位：`decision-client.js` 的 `decide()` 把单问预算硬限制在 `Math.min(deadlineMs,300,timeoutMs)`，而 `host-plugin.js` 构造 client 时 `timeoutMs:300`，真实 Jev 单批往返实测 376–617ms，**必然超过 300ms 上限**，触发超时冻结。独立探针用 `query()`（不受 300ms 上限）能成功返回，证明通道与响应格式没问题，缺的是预算与真实延迟匹配。这是契约参数校准问题，不是配置缺失。**2026-11-30 按用户指示改为 400ms**：把三处硬编码 300 收拢为 `SINGLE_DECISION_BUDGET_MS=400`（decision-client 导出，step-decisions 与 host-plugin 共用），同步更新契约测试（46/46 通过）。重跑配对两臂：超时消失（`decision_deadline` → `decision_score_below_threshold`），证明 400ms 让真实 Jev 在预算内返回有效评分；但 Jev 对唯一只读候选打分低于 noul 阈值 0.70 而拒选，任务仍冻结（`waiting_analysis`）。**结论**：400ms 解决了延迟超时，暴露了 Jev 选择质量/阈值问题。**拒选语义澄清（用户纠正"拒选走宿主自动推理决策"）**：abstain 不是单一行为——`next_action` 拒选 → `frozen()` → `waiting_analysis`，这是宿主推理分析器（`analyzeRun` → coordinator → 宿主 LLM）的入口；`task_risk_level`/`needs_human_review` 拒选 + 非只读动作 → `waiting_human`（step-decisions:79/87），按契约第 49 行"风险或审批未知且可能写入转人工"直接转人工、不调宿主 LLM。`verify-jev-abstain-to-analysis.mjs` 用 stub 宿主 LLM + 事件 dump 实测到这两种落点。这是冻结契约的保守设计，非 bug，未按用户 intuition 擅自改；stub 只证明接线、不证明推理质量。禁用臂 `tool_failed` 是隔离夹具工具管线问题，非 Jev 归因。**仍未做**：是否为"写动作 + 审批/风险 abstain"开宿主推理通道（需改已冻结契约，待用户定）；noul 阈值 0.70 与真实分布校准；完整 ToolRuntime 夹具复验禁用臂成功形成干净对照；设置读写路由与 P95 需用户用新 URL 刷新、会话工具面恢复后核验。
+3. **验证跨任务修复复用。** 验收条件：对齐分组和解析器的任务身份，以五个独立已结算任务形成候选；批准后观察第六次同签名任务的命中版本、分析调用数与独立验收结果；用异签名、拒绝批准和版本漂移作对照。**本轮进展**：定位并修复了身份约定缺口——真实 `RuntimeStore.listPatternEvidence` 返回按签名分组、`taskId` 嵌在 `repairs[]` 的结构，而解析器消费端要求扁平逐条证据，导致持久复用路径一调用就抛错（README 原记"拒绝非空分组"）。新增 `flattenPatternEvidence` 桥接，分组形状测试由红转绿、变异 1/1 判红，resolver 26/26 通过。端到端已跑通：[pattern-cross-task-e2e.test.js](../packages/dsh-execution-runtime/test/pattern-cross-task-e2e.test.js) 用真实 `RuntimeStore` 写入五个独立任务的已结算修复（startRepair→新 attempt→settle），经展平与显式人工批准，第六个同签名任务命中且分析调用为 0；异签名、无批准两个对照在真实 store 路径通过。去掉桥接后端到端测试变红，证明它确实走展平路径。"同任务重复不刷样本"在 summarizer 层由 `repair-patterns.test.js` 的 one_run_manufactures_samples 覆盖（单次 store run 只能 settle 一次，强行同 task 写五条是伪造状态）。版本漂移与撤销批准两个对照已在真实 store 路径复验：[pattern-cross-task-e2e.test.js](../packages/dsh-execution-runtime/test/pattern-cross-task-e2e.test.js) 现 4 项通过（命中/异签名与无批准/撤销批准/改 recipeVersion 弃权），去掉展平桥接仍 1/1 判红。**仍未做**：逐步规则版本回查、原生与动态恢复、按任务灰度和回滚——这些对应 DR-08-c/DR-11/DR-18，其中 DR-18 的性能收益对照虽有已配置的 Jev（`decision.enabled:true`、Zev-1），但仍缺真实四问请求样本与生产任务分布，隔离侧不能据此宣布收益；灰度与回退演练属 DL-5.3，尚未开始。
 
 ## 已有宿主与持久化证据
 
@@ -366,7 +366,7 @@ SQLite与外部工具没有分布式事务，因此不承诺 exactly-once。崩�
 | 节点 | 动作 | 判断标准与完成标志 | 状态 |
 | :--- | :--- | :--- | :--- |
 | DL-0.1 | 固定源码与宿主版本，建立隔离工作树和临时profile，核对旧计划矛盾 | 独立Git工作树、临时Context装配与DSH_HOME已验，活动junction未变；旧F/N不动；见阶段0证据 | 隔离已验 |
-| DL-0.2 | 验证真实 Jev 提供方 | 四问协议和模拟 HTTP 已验，真实连通性、错误响应与 P95 待测 | 部分已验 |
+| DL-0.2 | 验证真实 Jev 提供方 | 四问协议和模拟 HTTP 已验；Jev 已配置（decision.enabled:true / Zev-1 / endpoint 绑定凭据），但真实连通性、错误响应与 P95 尚未观测 | 部分已验 |
 | DL-0.3 | 真实ToolRuntime管线接缝实验 | 真实安装包allow/deny/审批缺失/guard/取消/scope/composite/PTC正反控已验；未验完整会话持久化 | 隔离已验 |
 | DL-0.4 | 定义首个模板、目标验收与SQLite适配 | JSON模板独立目标验证、SQLite事务/CAS/崩溃未知冻结、核心变异已验；完整恢复租约/补偿待DL-3 | 隔离已验 |
 
@@ -420,8 +420,8 @@ DR-14 至 DR-16 已有候选、撤销、域身份和 outbox 的隔离证据。�
 
 | 节点 | 动作 | 判断标准与完成标志 | 状态 |
 | :--- | :--- | :--- | :--- |
-| DL-5.1 | 三组对照 | 已有 24 份合成输入的本地与安装宿主管线对照及真实模型循环结果；尚缺 Jev 组和生产任务分布 | 部分已验 |
-| DL-5.2 | 标签、变异与延迟 | DR-17 已有 26 例独立标签和消融对照；DR-18 缺真实 Jev 性能与生产样本 | 部分已验 |
+| DL-5.1 | 三组对照 | 已有 24 份合成输入的本地与安装宿主管线对照及真实模型循环结果；Jev 已配置但缺真实四问请求样本与生产任务分布 | 部分已验 |
+| DL-5.2 | 标签、变异与延迟 | DR-17 已有 26 例独立标签和消融对照；DR-18 需在已配置 Jev 上实测性能与生产样本 | 部分已验 |
 | DL-5.3 | 完成文档、隔离部署和回退演练 | 一份结果报告明确收益与局限；开关可关、任务可恢复；npm发布和默认启用另按用户指令 | 未做 |
 
 阶段门：正确性不低于对照且无越权/重复副作用，再讨论速度和成本收益。若纯规则已足够，报告Jev无增益，不为保留组件强行增加调用。
@@ -474,7 +474,7 @@ DR-14 至 DR-16 已有候选、撤销、域身份和 outbox 的隔离证据。�
 
 ## 12. 本轮交付边界
 
-调度、异常前置元评估、四问接线和票据库已有源码与隔离证据。F11 的阶段门仍开放，关闭条件是实际写入口在缺少可信授权时拒绝，并能从正式版本的前后对照观察到结果。随后验收双循环分支与真实 Jev，再核验持久模式的第六次复用。阶段结果分别归入对应的 F/N 或 DR 条目。
+调度、异常前置元评估、四问接线和票据库已有源码与隔离证据。F11 的阶段门仍开放，关闭条件是实际写入口在缺少可信授权时拒绝，并能从正式版本的前后对照观察到结果。随后在已配置的 Jev 上验收双循环分支与四问实测，再核验持久模式的第六次复用。阶段结果分别归入对应的 F/N 或 DR 条目。
 
 ### 源码证据索引
 

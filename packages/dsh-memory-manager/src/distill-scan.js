@@ -48,6 +48,7 @@ function* sections(raw, firstLine) {
 export async function detectDistillationBacklog(root, opts = {}, options = {}) {
   const limit = Object.fromEntries(Object.entries(LIMITS).map(([key, max]) => [key, Number.isSafeInteger(options[key]) ? Math.max(1, Math.min(max, options[key])) : max]));
   const reasons = new Set(), issues = [], areas = [], groups = new Map();
+  const sourceHashes = options.includeSourceHashes ? new Map() : null;
   let readUnknown = 0, entries = 0, files = 0, bytesRead = 0, references = 0;
   function unknown(file, reason) {
     readUnknown++;
@@ -86,7 +87,10 @@ export async function detectDistillationBacklog(root, opts = {}, options = {}) {
       }
       bytesRead += offset;
       if (offset !== stat.size || (await handle.stat()).mtimeMs !== stat.mtimeMs) throw Error('changed_file');
-      return new TextDecoder('utf-8', {fatal:true,ignoreBOM:true}).decode(buf.subarray(0,offset));
+      const bytes = buf.subarray(0,offset);
+      const text = new TextDecoder('utf-8', {fatal:true,ignoreBOM:true}).decode(bytes);
+      if (sourceHashes) sourceHashes.set(file, createHash('sha256').update(bytes).digest('hex'));
+      return text;
     } catch (err) { unknown(file, err.code ?? err.message); } finally { await handle?.close(); }
   }
   const material = new Map();
@@ -146,6 +150,8 @@ export async function detectDistillationBacklog(root, opts = {}, options = {}) {
   for (const g of groups.values()) {
     if (g.days.size < (options.minDays ?? 3) || g.bytes < (options.minBytes ?? 400)) continue;
     const fields = {days:[...g.days],bytes:g.bytes,sections:g.sections,materialVersion:g.hash.digest('hex')};
+    if (sourceHashes) fields.sources = [...new Set(g.sections.map(ref => ref.path))]
+      .map(path => ({ path, sha256: sourceHashes.get(path) }));
     if (g.area) due.push({area:g.area.name,newestBlock:g.area.newestBlock,...fields});
     else orphan.push({topic:'未归属素材',...fields});
   }

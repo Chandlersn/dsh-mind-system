@@ -61,6 +61,8 @@ import { createWriteGuard } from './src/write-guard.js';
 import { withMemoryRootTransaction } from './src/root-transaction.js';
 import { reviewState } from './src/distill-reviews.js';
 import { distillReviewTool } from './src/distill-review-tool.js';
+import { bindDistillationArtifact, canReuseDistillation, distillationDecision, distillationIndexFilter,
+	hasRecordedDistillation, matchesDistillationSummary, prepareDistillationBinding, readDistillationBinding } from './src/distillation-governance.js';
 import { currentOperationId, withOperationContext } from './src/operation-context.js';
 import { readOperationRows } from './src/operation-reader.js';
 import { traceObject } from './src/object-trace.js';
@@ -3756,6 +3758,7 @@ function memoryWriteTool(opts) {
 				description: '调用方声明的每日记录日期列表（YYYY-MM-DD，去重）。顶层每日文件非空，或顶层缺失时严格解析归档日节正文非空，才可接受；空、缺失或状态不确定及重复日期均拒绝。至少 3 个可回查日期；有分类及具体事由的豁免仍须 1 个。只核对记录可读且非空，主题相关性及来源由调用方说明。',
 			},
 			sourceReason: { type: 'string', description: '调用方说明为何挑选这些素材日。也可在 reason 或 verification 中说明；豁免时可在具体事由中说明。' },
+			distillVersion: { type: 'string', description: '受治理蒸馏试点。使用同一功能域已审阅候选的完整素材版本，并提交该候选的全部素材日。' },
 			cadenceException: {
 				type: 'string',
 				description: '1–2 个素材日须填写。格式为“用户显式要求：具体事由”“当日踩坑因果：具体事由”或“安全约束：具体事由”。分类和理由属于调用方声明。',
@@ -3785,6 +3788,10 @@ function memoryWriteTool(opts) {
 					sourceDays: { type: 'array', required: true, items: { type: 'string' } },
 					sourceDaysUndeclared: { type: 'boolean', required: true },
 					cadenceException: { type: 'string' },
+					distillation: { type: 'object', additionalProperties: false, properties: {
+						candidate: { type: 'string', required: true }, materialVersion: { type: 'string', required: true },
+						artifactSha256: { type: 'string', required: true },
+					} },
 					selfCheck: SELF_CHECK_SCHEMA,
 					warnings: { type: 'array', required: true, items: { type: 'string' } },
 				},
@@ -3836,6 +3843,8 @@ function memoryWriteTool(opts) {
 					declaredSources.push(value);
 				}
 			}
+			const hasMaterialBody = text => typeof text === 'string'
+				&& text.split(/\r?\n/).some(line => line.trim() && !/^ {0,3}#{1,6}(?:\s|$)/.test(line));
 			const verifiedSources = [];
 			const rejectedSources = [];
 			for (const day of declaredSources) {
@@ -3843,17 +3852,17 @@ function memoryWriteTool(opts) {
 				try { text = await readIfExists(path.join(root, `${day}.md`)); }
 				catch { rejectedSources.push(`${day}: unavailable`); continue; }
 				if (text !== undefined) {
-					if (typeof text === 'string' && text.trim()) verifiedSources.push(day);
+					if (hasMaterialBody(text)) verifiedSources.push(day);
 					else rejectedSources.push(`${day}: empty`);
 					continue;
 				}
 				let archived;
 				try { archived = await readArchivedDayStrict(root, day); }
 				catch { rejectedSources.push(`${day}: unavailable`); continue; }
-				if (archived?.status === 'found') verifiedSources.push(day);
+				if (archived?.status === 'found' && hasMaterialBody(archived.text)) verifiedSources.push(day);
 				else {
 					const allowed = new Set(['missing', 'empty', 'ambiguous', 'unavailable', 'invalid']);
-					rejectedSources.push(`${day}: ${allowed.has(archived?.status) ? archived.status : 'unknown'}`);
+					rejectedSources.push(`${day}: ${archived?.status === 'found' ? 'empty' : allowed.has(archived?.status) ? archived.status : 'unknown'}`);
 				}
 			}
 			if (rejectedSources.length) {
@@ -3872,6 +3881,7 @@ function memoryWriteTool(opts) {
 			}
 			const sourceReason = [args.sourceReason, args.reason, args.verification, exceptionText].find(text => typeof text === 'string' && text.trim());
 			if (!sourceReason) throw new Error('sourceReason: 请说明挑选这些素材日的理由，可在 reason 或 verification 中提供');
+			const distillation = await prepareDistillationBinding(opts.ctx, root, feature, args.distillVersion, verifiedSources);
 
 			const indexPath = path.join(root, 'MEMORY.md');
 			const indexNow = await readIfExists(indexPath);
@@ -3930,6 +3940,7 @@ function memoryWriteTool(opts) {
 				? `${verifiedSources.join('、')}（仅检查调用方声明的顶层每日文件或归档日节非空，未核验相关性、真实性或是否读过${verifiedSources.length < 3 ? '；声明少于 3 天' : ''}）`
 				: '未声明（素材天数未知）';
 			bullets.push(`- **素材**：${sourceLabel}${exceptionText ? `（豁免：${exceptionText}；调用方声明，未经核验）` : ''}`);
+			if (distillation) bullets.push(`- **素材版本**：${distillation.materialVersion}`);
 			if (args.sourceReason?.trim()) bullets.push(`- **选日理由（调用方声明）**：${oneLine(args.sourceReason)}`);
 			if (args.change !== undefined && oneLine(args.change)) bullets.push(`- **改动**：${oneLine(args.change)}`);
 			if (args.reason !== undefined && oneLine(args.reason)) bullets.push(`- **原因**：${oneLine(args.reason)}`);
@@ -3951,8 +3962,7 @@ function memoryWriteTool(opts) {
 				}
 				bullets.push(`- 相关：${rendered.length ? rendered.join('、') : '（无）'}`);
 			}
-			// Distillation gate: warn at write time instead of letting a process log
-			// land silently (the same limits are re-checked by R14 in memory_check).
+			// Report the same limits as the on-disk check. Governed drafts must pass it before binding.
 			const blockBody = bullets.join('\n');
 			const blockChars = charLen(blockBody);
 			if (blockChars > MAX_BLOCK_CHARS) {
@@ -3986,6 +3996,15 @@ function memoryWriteTool(opts) {
 				}
 			}
 			fnText = appendBlock(fnText, `\n${heading}\n\n${blockBody}\n`);
+			let distillationReceipt;
+			if (distillation) {
+				const draft = checkArtifact({ layer: '术', content: fnText, relPath: `functions/${feature}.md` });
+				if (!draft.ok || redactSecrets(fnText).hits.length) throw new Error('distillation_artifact_not_admissible');
+				const binding = await bindDistillationArtifact(root, distillation, fnText, summary);
+				distillationReceipt = { candidate: binding.candidate, materialVersion: binding.materialVersion,
+					artifactSha256: binding.artifact.sha256 };
+				warnings.push(`蒸馏产物待独立核验，候选 ${binding.candidate}，素材版本 ${binding.materialVersion}，产物 SHA-256 ${binding.artifact.sha256}`);
+			}
 			const wrote = await writeText(fnPath, fnText, { memoryRoot: root });
 			if (wrote?.hits?.length) {
 				warnings.push(`写入内容含凭据材料（${wrote.hits.join('、')}），落盘前已 redact 为 [REDACTED:kind]——密钥不该进记忆，请改用凭据服务`);
@@ -4023,6 +4042,7 @@ function memoryWriteTool(opts) {
 				sourceDays: verifiedSources,
 				sourceDaysUndeclared: verifiedSources.length === 0,
 				...(exceptionText ? { cadenceException: exceptionText } : {}),
+				...(distillationReceipt ? { distillation: distillationReceipt } : {}),
 				selfCheck,
 				warnings,
 			};
@@ -5644,6 +5664,7 @@ function memoryIndexTool(opts) {
 			summary: { type: 'string', required: true, description: '索引行摘要：一句话（≤60 字）说清"这是什么/解决什么"，供检索时判断相关性；从各迭代块的概括中提炼，不复制细节。' },
 			group: { type: 'string', description: '可选：功能表已按 `### 索引·<域>` 分组时，指定这一行落到哪个子分区（如「基础设施」「业务功能」）；缺省写入无标题的总表。' },
 			sources: { type: 'array', description: 'zone=insights 必填：来源功能域 slug 列表（渲染进"相关（来源功能）"列）。', items: { type: 'string' } },
+			distillEvidence: { type: 'json', description: '受治理功能首次发布时提交 memory_write 返回的 candidate、materialVersion、artifactSha256，同时提交运行时的 validationTaskId，以及 clis_bridge_explore 格式的 hypotheses 和 cases。摘要须与草稿一致。' },
 		},
 		output: {
 			schema: {
@@ -5684,6 +5705,15 @@ function memoryIndexTool(opts) {
 			// write must never be computed-over. `created` reports what THIS write
 			// observed when it held the lock — which is the honest answer.
 			const { created, indexBytes } = await withPathLock(indexPath, async () => {
+				const binding = zone === 'functions' ? await readDistillationBinding(root, name) : null;
+				if (zone === 'functions' && !binding && hasRecordedDistillation(opts.ctx, root, name)) {
+					throw new Error('distillation_binding_unavailable');
+				}
+				if (binding) {
+					if (!matchesDistillationSummary(binding, summary)) throw new Error('distillation_summary_mismatch');
+					const decision = await distillationDecision(opts.ctx, root, binding, 'publish', args.distillEvidence);
+					if (decision.status !== 'approved') throw new Error(`distillation_publication_${decision.status}${decision.reason ? `: ${decision.reason}` : ''}`);
+				}
 				const indexText = (await readIfExists(indexPath)) ?? memoryIndexTemplate();
 				// Row presence check is shape-agnostic: the name cell may be plain
 				// text (legacy 4-column rows) or a link (current rows).
@@ -5759,7 +5789,7 @@ const DISCIPLINE_TEXT = [
 	'- **层级定义（道/法/术/器，按普适程度分）**：**器**=指向内容的指针与检索面（MEMORY.md 双表+面板）；**术**=一个功能域"怎么做"的完整迭代史（functions/，判据"我会不会再跑一次这个操作"）；**法**=从具体操作提炼的可套原则（insights/，判据"换个项目/领域还成立吗"）；**道**=**dao/** 里最抽象的指导思想（判据"换个领域是否依然成立"）——由 `memory_dao` 从 **≥5 条法**萃取，硬闸门把关，`memory_check` 的 R24 守其完整性；违反即出事故的**约束**另在 **MEMORY.md 共识区**（R19 把关）。**放错层的三个信号**：① 在功能域里翻到普适断言 → 该升到 insights；② 同一句话想写进两个功能域 → 该升到 insights；③ 一条"原则"每次都要附带操作步骤才能用 → 该降回 functions。**反例**：索引行里写推导过程；迭代块里写"以后所有项目都应该……"；原则写成"1. 先运行 X；2. 再执行 Y"；把某次技术选型记成共识；把只在一个域验证过的经验当"道"萃取（那只是专项，够 5 条才谈得上道）。',
 	'- **先查后写**：涉及"项目里怎么做 / 为什么这么做 / 环境常量"时，先 `memory_read kind=index`（行内摘要判断相关性，再打开对应文件）；只记得片段、说不清在哪个域或哪天时用 `memory_search`（全库排序检索，返回命中的分区/文件/行号/小节/片段）。**动手前先查 `memory_capability`**：外部 CLI / MCP / 已装软件都在 `capabilities/` 台账里，能省下一整轮摸索。不要凭空重推已有结论。',
 	'- **用到的外部工具要登记**：只有**项目外部**的工具才进台账——第三方 CLI / MCP / 已装软件，且调用它需要摸索（确切命令、前提、踩过的坑）。不登记：harness 自带工具（shell/文件/网络等，模型本来就会）、本项目自己的脚本与 API（那是 functions/ 迭代块）。台账按工具一文件、就地更新——**不是流水账，是索引**。下次同类任务先 `action=list`，不要重新摸索同一个工具。',
-	'- **蒸馏不搬过程**：迭代块只写结论；逐条实现清单、调试经过属于每日原始层与会话/代码。块 >900 字或概括 >110 字写入告警，体检 R14 复查。',
+	'- **蒸馏不搬过程**：迭代块只写结论。逐条实现清单、调试经过属于每日原始层与会话/代码。块正文超过 900 字或概括超过 110 字时告警，体检 R14 复查。',
 	'- **蒸馏后必须自检（2026-11-02 用户要求）**：`memory_write` / `memory_insight` / `memory_dao` / `memory_capability` / `memory_skill` 的回执里都带 `selfCheck`——它是**从磁盘回读产物、按该层自己的定义**核出来的结果（术=块只装结论、法=来源≥2 且原则非步骤、道=命题+≥5 条来源法、器=调用方式在场、技能=frontmatter/name/status 合规）。**`selfCheck.ok` 为假时不得当成已完成**：按它点名的那一项修正后重写，再向用户汇报。绿灯只证"写过了"，不证"写出的东西符合它那一层"。',
 	'- **层级判据是硬闸门，不是建议（2026-11-02）**：写入前就拒绝，不会先落盘再提醒。**道**：命题须有哲学形态（对立/张力 或 生成性/演化 至少其一；静态断言如「所有系统都会腐烂」被拒），正文须含描述节（说世界是什么，禁规范动词）、推演节（论证几条法如何**共同**逼出命题，不是逐条复述）、边界节（说出何时不成立）。**法**：须有边界节且含**反面**（只有「适用于哪些场景」会被判 boundary-one-sided）。**术**：块 ≤900 字、概括 ≤110 字。判据实现见 `src/layer-gate.js` / `layer-selfcheck.js` / `dao-shape.js`；回执里的 `selfCheck` 是磁盘回读结果。',
 	'- **经验三分**：会**重跑**的操作进 functions/；会**重套**的原则用 memory_insight 进 insights/；**反复重跑且被验证**的操作程序用 memory_skill 结晶为宿主技能目录包（`<dshHome>/skills/<kebab>/`，`agent_created: true` 是归属标记）；跨功能共识与环境常量只在 MEMORY.md。',
@@ -6374,7 +6404,9 @@ function memoryPanelApi(opts, connection, inbox) {
 				const usageItems = summarizeUsage(await readUsage(root, 30));
 				const usage = new Map(usageItems.map((it) => [it.href, it]));
 				const tokens = tokensOf(q);
-				const rows = matchIndexRows(indexText, tokens, 3, usage, { memoryRoot: root, queryText: q })
+				const rowOptions = { memoryRoot: root, queryText: q };
+				rowOptions.allowRow = await distillationIndexFilter(opts.ctx, root, () => eligibleIndexRows(indexText, rowOptions));
+				const rows = matchIndexRows(indexText, tokens, 3, usage, rowOptions)
 					.filter((l) => !q.includes(l.href))
 					.map((r) => {
 						const u = usage.get(r.href);
@@ -7514,7 +7546,7 @@ export function apply(ctx, config, dependencies = {}) {
 		distillPromptAt = 0;
 		distillPromptRevision++;
 		distillPromptCache = { due: [], orphan: [], pending: true };
-	})));
+	}, ctx)));
 	const scheduleDistillScan = () => {
 		const now = (dependencies.now ?? Date.now)();
 		if (distillPromptDisposed || distillPromptFlight || (distillPromptAt && now - distillPromptAt <= DISTILL_PROMPT_INTERVAL_MS)) return;
@@ -7729,9 +7761,13 @@ export function apply(ctx, config, dependencies = {}) {
 					const qTokens = tokensOf(userText);
 					// 档案块：共识/道条目整份带入（独立通道，不与索引行 IDF 争名额）。
 					const archives = archiveBlocks(indexText, qTokens);
-					const matchedRows = matchIndexRows(indexText, qTokens, 3, usage, {
+					const rowOptions = {
 						memoryRoot: resolveRoot(opts), queryText: userText, observeUsageMatched: opts.observeUsageMatched,
-					});
+					};
+					if (!notificationOnly) rowOptions.allowRow = await distillationIndexFilter(opts.ctx, rowOptions.memoryRoot,
+						() => eligibleIndexRows(indexText, rowOptions));
+					if (!optionalCurrent()) { recallNullReason = 'budget_expired'; return null; }
+					const matchedRows = matchIndexRows(indexText, qTokens, 3, usage, rowOptions);
 					// 三档 + 双侧账本挂在返回数组上，filter 会丢掉自定义属性，先取下来。
 					const recallStats = matchedRows.stats ?? null;
 					const recallHeld = matchedRows.heldRows ?? [];
@@ -7743,7 +7779,7 @@ export function apply(ctx, config, dependencies = {}) {
 					const direct = batch.find(m => m?.role === 'user' && m.source?.kind === 'user' && m.content?.some?.(b => b?.type === 'text' && b.text?.trim()));
 					if (direct && !prior.foreground && classified.known === 1) {
 						const plan = planSagRecall(userText, matchedRows);
-						if (plan) sagCandidate = { plan, deadline, signature, sourceTrace, direct };
+						if (plan) sagCandidate = { plan, deadline, signature, sourceTrace, direct, indexText };
 					}
 					const rows = [...base];
 					// Decision-repair (④): an area corrected repeatedly is where a
@@ -7755,7 +7791,7 @@ export function apply(ctx, config, dependencies = {}) {
 							(r) => !rows.some((l) => l.href === r.href) && !userText.includes(r.href),
 						);
 						if (repairs.length) {
-							const indexRows = indexRowsOf(indexText, { memoryRoot: resolveRoot(opts) });
+							const indexRows = indexRowsOf(indexText, rowOptions);
 							for (const r of repairs) {
 								const row = indexRows.find((x) => x.href === r.href);
 								if (!row) continue;
@@ -7882,7 +7918,7 @@ export function apply(ctx, config, dependencies = {}) {
 			}
 			let decision = await next();
 			if (decision?.kind === 'enter' && sagCandidate && decision.messages?.includes(sagCandidate.direct) && !payload.signal?.aborted && !sagLifetime.signal.aborted) {
-				const { plan, deadline, signature, sourceTrace } = sagCandidate;
+				const { plan, deadline, signature, sourceTrace, indexText } = sagCandidate;
 				const agentId = payload.agent.id;
 				const remaining = opts.recallOptionalBudgetBytes - (recall?.optionalBytes ?? 0);
 				const separator = recall ? '\n\n' : '';
@@ -7893,6 +7929,11 @@ export function apply(ctx, config, dependencies = {}) {
 					const text = await recallSagPassages(plan, {
 						root: resolveRoot(opts), search: dependencies.sagSearch ?? sagSearch,
 						signal, deadline, budget: remaining - separator.length, onSearchStart: opts.observeSagSearch,
+						allowHit: (href, excerpt) => {
+							const zone = href.slice(0, href.indexOf('/'));
+							return (process.platform === 'win32' ? zone.toLowerCase() : zone) !== 'functions' ||
+								canReuseDistillation(opts.ctx, resolveRoot(opts), href.slice('functions/'.length, -3), { excerpt, indexText });
+						},
 					});
 					if (text && !signal.aborted && sagAttempts.get(agentId) === signature) {
 						const prefix = recall?.message.content[0]?.text ?? '';

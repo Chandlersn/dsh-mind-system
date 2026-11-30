@@ -6,6 +6,34 @@ import { matchPattern } from './pattern-runtime.js';
 const fail = (code, message) => { throw new RuntimeContractError(code, message); };
 
 /**
+ * Bridge the store's grouped evidence shape to the summarizer's flat shape.
+ * RuntimeStore.listPatternEvidence groups repairs by signature and nests the
+ * per-task rows under `repairs[]`; classifyRepairEvidence needs one flat row
+ * per repair with its own taskId. Without this bridge the persisted reuse path
+ * throws on the missing top-level taskId and never reaches a sixth-task hit.
+ * Only meaning-bearing fields are copied; no success is inferred here.
+ */
+export function flattenPatternEvidence(entries) {
+  if (!Array.isArray(entries)) fail('invalid_pattern_evidence', 'Pattern evidence must be an array.');
+  const flat = [];
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    // Already flat (e.g. an explicit caller-supplied row): pass through untouched.
+    if (typeof entry.taskId === 'string' && typeof entry.repairId === 'string') {
+      flat.push(entry);
+      continue;
+    }
+    if (!Array.isArray(entry.repairs)) continue;
+    for (const repair of entry.repairs) {
+      if (!repair || typeof repair !== 'object') continue;
+      flat.push({ patternId: entry.patternId, repairId: repair.repairId, taskId: repair.taskId,
+        status: repair.status, succeeded: repair.succeeded });
+    }
+  }
+  return flat;
+}
+
+/**
  * Build the default pattern resolver for the analysis coordinator.
  *
  * Why this exists: `matchPattern` could already decide whether an approved pattern replaces a model call,
@@ -65,7 +93,7 @@ export function createPatternResolver({ store, approvals = [], patterns = [], au
     // A pattern can only be considered when every constraint it names is knowable; otherwise abstain
     // instead of matching on a missing key.
     if (Object.values(context).some((value) => value === null)) return null;
-    const summarized = summarizePatternEvidence(entries, { minRuns, minSuccessRate });
+    const summarized = summarizePatternEvidence(flattenPatternEvidence(entries), { minRuns, minSuccessRate });
     for (const candidate of summarized) {
       if (!candidate.eligible) continue;
       // The approval is a credential, not a body: confirming it does not copy the pattern text. The body
@@ -118,7 +146,7 @@ export function evidenceFromRepairs({ taskId, repairs, identity }) {
 
 /** Report what the resolver would consider, without activating anything. */
 export function describePatternEvidence(entries, options = {}) {
-  return Object.freeze(summarizePatternEvidence(entries, options).map((item) => Object.freeze({
+  return Object.freeze(summarizePatternEvidence(flattenPatternEvidence(entries), options).map((item) => Object.freeze({
     patternId: item.patternId, samples: item.samples, independentRuns: item.independentRuns,
     successRate: item.successRate, eligible: item.eligible, status: item.status,
     // Kept explicit so no caller can mistake the report for permission.
