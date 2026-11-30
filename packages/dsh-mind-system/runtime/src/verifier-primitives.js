@@ -304,8 +304,11 @@ export function buildVerifier({ primitive, parameters = {} } = {}) {
     if (key !== entry.field && key !== 'targetFile') fail('invalid_verifier_primitive', `Unknown ${primitive} parameter: ${key}.`);
   }
   const factory = entry.build(parameters);
+  // One spelling for both branches: the scheduler compares this id literally, so an
+  // underscore here would make every failed verification look like a different verifier.
+  const verifierId = `builtin:${primitive.replaceAll('_', '-')}`;
   return Object.freeze({
-    id: `builtin:${primitive.replaceAll('_', '-')}`, version: '1',
+    id: verifierId, version: '1',
     validateInputs({ task, state }) {
       // Check the same shape as verification without reading artifacts that may not exist yet.
       resolvePaths(task, state, parameters?.targetFile ?? null);
@@ -323,7 +326,7 @@ export function buildVerifier({ primitive, parameters = {} } = {}) {
       try { return factory({ ...paths, readBytes, io }); }
       catch (error) {
         if (['budget_exceeded', 'runtime_cancelled', 'io_reservation_exceeded'].includes(failureCode(error))) throw error;
-        return unknown(`builtin:${primitive}`, failureCode(error, 'verification_unavailable'));
+        return unknown(verifierId, failureCode(error, 'verification_unavailable'));
       }
     },
   });

@@ -1307,6 +1307,10 @@
       "source": "dsh-execution-runtime/scripts/dr17-cases.mjs",
       "sha256": "7f229c0b6067c0ab9d6fa5de661407254da6e2df3be2cd1f71109938a6433d87"
     },
+    "runtime/scripts/drill-analyzer-reach.mjs": {
+      "source": "dsh-execution-runtime/scripts/drill-analyzer-reach.mjs",
+      "sha256": "e8c48938b031d16725c6adb128181ff46862f11ea4a5fa92ab56f0de1e2413aa"
+    },
     "runtime/scripts/jev-live-check.mjs": {
       "source": "dsh-execution-runtime/scripts/jev-live-check.mjs",
       "sha256": "125ffb1b5f525ff3d042e0a7d0fa6940286951c67f2e193111b5fed205889e2c"
@@ -1573,7 +1577,7 @@
     },
     "runtime/src/verifier-primitives.js": {
       "source": "dsh-execution-runtime/src/verifier-primitives.js",
-      "sha256": "5928eb27b259fc200b852891db8e5b0bbf7df1a333149bc1ac1b7ba151cadbbe"
+      "sha256": "d80c100de824fd06a9b973a9e0152b8d24832a7f171a2603fa3ea8496835e03e"
     },
     "runtime/src/write-tools.js": {
       "source": "dsh-execution-runtime/src/write-tools.js",
@@ -1602,6 +1606,10 @@
     "runtime/test/analysis-wiring.test.js": {
       "source": "dsh-execution-runtime/test/analysis-wiring.test.js",
       "sha256": "8b20c826a0c54555d26c1eb91ffc4b188ca0c0ee52762492dcec0f377515971f"
+    },
+    "runtime/test/analyzer-reachability.test.js": {
+      "source": "dsh-execution-runtime/test/analyzer-reachability.test.js",
+      "sha256": "49c832f29340840a68cb8d2c0a737ad8c13d2545bee4f2a34642147476d7df26"
     },
     "runtime/test/analyzer.test.js": {
       "source": "dsh-execution-runtime/test/analyzer.test.js",
@@ -1942,6 +1950,10 @@
     "runtime/test/valve-bridge.test.js": {
       "source": "dsh-execution-runtime/test/valve-bridge.test.js",
       "sha256": "110e051b58885e6e0ca15f5bcb9bb0eac99be88acbeb6b2ae19aab8750fe228c"
+    },
+    "runtime/test/verifier-identity.test.js": {
+      "source": "dsh-execution-runtime/test/verifier-identity.test.js",
+      "sha256": "2dca775d885435e7909554dd7997b95345b7a828a04a3a01bf8c91f9f8824542"
     },
     "runtime/test/verifier-primitives.test.js": {
       "source": "dsh-execution-runtime/test/verifier-primitives.test.js",
