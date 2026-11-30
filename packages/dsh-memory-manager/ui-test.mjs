@@ -1338,8 +1338,13 @@ ok(T.relTime(new Date(Date.now() - 3600_000).toISOString()) === '1 小时前', '
 	// card: the memory ladder ends at a host bundle, and leaving it out made the
 	// picture look like distillation stops at 道 (2026-11-30 review).
 	ok(html.includes('结晶技能'), 'the crystallization node is drawn');
-	ok(html.includes('static-edge-e16'), 'the functions → skill edge is drawn');
-	ok(/static-edge-e16[\s\S]{0,600}?dmo-edge muted dashed/.test(html), 'the skill edge is static, never a live claim');
+	// These are LIVE edges: crystallization/activation are this plugin's own tool
+	// writes, so they must render as flow edges (and degrade to unknown without an
+	// observation) rather than a permanently static dashed line.
+	for (const key of ['e16', 'e17']) {
+		ok(html.includes(`flow-edge-${key}`), `${key} is a live flow edge, not a static decoration`);
+	}
+	ok(/flow-unknown[^>]*flow-edge-e16|flow-edge-e16[^>]*flow-unknown/.test(html), 'the crystallization edge is unknown until a real write is observed');
 	// index has a page too (the MEMORY.md registry at zone '').
 	ok(/role="button"/.test(nodeTags.index), 'the index node links to the MEMORY.md registry');
 	ok(/role="button"/.test(nodeTags.inbox), 'the issue inbox opens its real panel');

@@ -1656,7 +1656,7 @@ window.__ModuleLoader__.load({
 			'issue-posted': '体检发现写入收件箱', 'issue-read': '按指纹读取工单',
 			'issue-disposition': '工单处置状态写入', 'issue-recheck-input': 'R3 工单进入复检', 'issue-rechecked': 'R3 回读复核后写回结果',
 		};
-		const FLOW_LABELS = { e2: '每日线索 → 功能域', e3: '功能域 → 思想', e4: '思想 → 道', e6: '功能域 → 索引', e7: '思想 → 索引', e9: '能力台账 → 索引', e10: '索引匹配已进入步骤的召回候选', e11: '索引读取工具调用', e12: '召回消息插入已进入的步骤（未证明模型使用）', e13: '使用数据 → 召回匹配', e14: '会话 → 使用信号记录', e15: 'SAG 搜索调用', ...MAINTENANCE_LABELS };
+		const FLOW_LABELS = { e2: '每日线索 → 功能域', e3: '功能域 → 思想', e4: '思想 → 道', e6: '功能域 → 索引', e7: '思想 → 索引', e9: '能力台账 → 索引', e10: '索引匹配已进入步骤的召回候选', e11: '索引读取工具调用', e12: '召回消息插入已进入的步骤（未证明模型使用）', e13: '使用数据 → 召回匹配', e14: '会话 → 使用信号记录', e15: 'SAG 搜索调用', e16: '功能域结晶为宿主技能包', e17: '候选技能通过质量闸门转正', e18: '技能退役或删除', ...MAINTENANCE_LABELS };
 		function flowState(flow, key, now = Date.now()) {
 			const edge = Object.hasOwn(FLOW_LABELS, key) && flow?.edges && Object.hasOwn(flow.edges, key) ? flow.edges[key] : null;
 			const validTime = (value) => Number.isFinite(value) && Number.isFinite(new Date(value).getTime());
@@ -1826,7 +1826,7 @@ window.__ModuleLoader__.load({
 			const pushStatus = m.liveMode ? '推送连接正常' : '推送连接不可用 · 轮询（30s）';
 			const refreshStatus = m.refreshError ? '数据刷新失败' : m.refreshLoading ? '数据刷新中' : !m.refreshKnown ? '数据刷新状态未知' : '';
 			const capture = captureEdge(m.capture);
-			const W = 1120;
+			const W = 1160;
 			const H = 812;
 			const flowProps = (key) => {
 				const { phase, at, expired } = flowState(m.liveFlow, key);
@@ -1964,16 +1964,25 @@ window.__ModuleLoader__.load({
 							h('path', { key: 'e9', d: 'M840 200 L800 200 L800 294', ...flowProps('e9') }),
 							label('l6', 430, 268, '功能域 / 思想索引调用'),
 							label('l9', 820, 192, '指针'),
-							// Skill ladder (2026-11-30): a re-runnable function area is
-							// distilled into a bundle, which the HOST loads on a later task.
-							// Static (dashed) on purpose: this diagram can count bundles and
-							// verifies the promotion rule, but it cannot observe that a host
-							// actually loaded one into a prompt — claiming otherwise would be
-							// the same "green light from the loop itself" trap.
-							h('path', { key: 'e16', 'data-dmo': 'static-edge-e16', d: 'M330 228 L330 252 L1048 252 L1048 228', className: 'dmo-edge muted dashed', markerEnd: 'url(#dmo-ah-m)' }, h('title', null, '可重复执行的功能域经验经质量闸门结晶为宿主技能包；此线是静态关系，不表示宿主已加载过它。')),
-							label('l16', 690, 246, '结晶 · 质量闸门通过后生成技能包'),
-							h('path', { key: 'e17', 'data-dmo': 'static-edge-e17', d: 'M984 189 L960 189 L960 430 L1048 430 L1048 504', className: 'dmo-edge muted dashed', markerEnd: 'url(#dmo-ah-m)' }, h('title', null, '技能包由宿主技能工具按需加载到后续会话；本图不掌握加载记录。')),
-							label('l17', 1004, 388, '宿主按需加载'),
+							// Skill ladder (2026-11-30): LIVE where the plugin can observe its
+							// own writes. e16 lights when a function area is crystallized into
+							// a bundle; e17 when a candidate passes the quality gate and goes
+							// live; e18 when one is retired or deleted. Those are tool
+							// executions this plugin performs, so the arrow means "this
+							// happened", not "it would be nice if it did".
+							// Skill ladder (2026-11-30, rerouted per review): no line crosses a
+							// node, and the two no longer share a lane.
+							//   e16 crystallization: SHORT arrow from the 功能域 top edge up
+							//       into the skills box's left side, through the band-2 gap.
+							//   e17 promotion: out of the skills box's RIGHT edge, down the
+							//       far-right margin (x=1132, right of every box which ends at
+							//       1112), then back into the session row.
+							//   e18 retirement: stays on the right margin below e17.
+							h('path', { key: 'e16', d: 'M330 150 L330 132 L1000 132 L1000 150', ...flowProps('e16') }),
+							label('l16', 690, 126, '结晶 · 功能域 → 技能包'),
+							h('path', { key: 'e17', d: 'M1112 189 L1132 189 L1132 467 L1080 467', ...flowProps('e17') }),
+							label('l17', 1136, 330, '转正'),
+							label('l18', 1136, 404, '退役'),
 							// 索引 → 召回准入 / 会话
 							h('path', { d: 'M520 366 L520 430', ...flowProps('e10') }),
 							h('path', { key: 'e11', d: 'M170 366 L170 430', ...flowProps('e11') }),
@@ -2010,8 +2019,7 @@ window.__ModuleLoader__.load({
 							// count = capability-ledger entries; skills are a separate host
 							// bundle count. Showing both as one number on this node misleads.
 							node('capabilities', { x: 840, y: 150, w: 128, h: 78, name: '能力台账', count: nOf('capabilities'), unit: '条台账', role: '外部工具台账', tier: 'L2c' }),
-							node('skills', { x: 984, y: 150, w: 128, h: 78, name: '结晶技能', count: m.skillCount, unit: '个', role: '宿主技能包', tier: 'L4s' }),
-							node('index', { x: 40, y: 294, w: 800, h: 72, name: 'MEMORY.md 索引', count: m.indexRows, unit: '行', role: '索引行与档案供召回读取', accent: true }),
+							node('skills', { x: 984, y: 150, w: 128, h: 78, name: '结晶技能', count: m.skillCount, unit: '个', role: '宿主技能包', tier: 'L4s' }),							node('index', { x: 40, y: 294, w: 800, h: 72, name: 'MEMORY.md 索引', count: m.indexRows, unit: '行', role: '索引行与档案供召回读取', accent: true }),
 							node('ctx', { x: 40, y: 430, w: 272, h: 74, name: '下一轮会话上下文', role: '注入点：决定未来知道什么' }),
 							node('gate', { x: 390, y: 430, w: 262, h: 74, name: '召回准入', role: '预算 / 分层 / 阀门规则' }),
 							node('sig', { x: 730, y: 430, w: 350, h: 74, name: '使用信号', count: m.recallEvents, unit: '条召回曝光（未去重）', role: `总事件 ${displayCount(m.signals)} · 正向/纠正 ${displayCount(m.verdicts)}` }),

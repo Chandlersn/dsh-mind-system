@@ -22,6 +22,13 @@ function edgeFor(exec) {
   if (exec.name === 'memory_index') return args.zone === 'functions' ? 'e6' : args.zone === 'insights' ? 'e7' : null;
   if (exec.name === 'memory_usage' && args.action === 'record') return 'e14';
   if (exec.name === 'memory_sag' && (args.action === undefined || args.action === 'search')) return 'e15';
+  // Skill ladder: crystallization and lifecycle changes are the plugin's OWN
+  // writes, so these edges are observable facts, not guesses. `candidates` is a
+  // read-only scan and deliberately lights nothing — a scan is not an event.
+  if (exec.name === 'memory_skill') {
+    if (args.action === 'crystallize') return 'e16';
+    if (args.action === 'activate') return 'e17';
+    if (args.action === 'retire' || args.action === 'delete') return 'e18';  }
   return null;
 }
 

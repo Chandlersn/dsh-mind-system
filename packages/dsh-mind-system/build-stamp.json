@@ -149,7 +149,7 @@
     },
     "memory/client.js": {
       "source": "dsh-memory-manager/client.js",
-      "sha256": "253b0bfb125b62528d84124df162123eb3673658860bb6d1ed4bf7db2e6abf8e"
+      "sha256": "97e1667a179bd01d3ea8db2b6220852288bd6dd8fcb2c3824f8ae9fecb1cb63b"
     },
     "memory/harness-test.mjs": {
       "source": "dsh-memory-manager/harness-test.mjs",
@@ -305,7 +305,7 @@
     },
     "memory/src/live-flow.js": {
       "source": "dsh-memory-manager/src/live-flow.js",
-      "sha256": "897574c4374cbf6dd8f9ca2ff613d9f58b86a6dab04c989d907582df94668869"
+      "sha256": "e43798502498c2839aa153f3061a48b992baa3e28c39899929fde31ef52660a1"
     },
     "memory/src/markdown.js": {
       "source": "dsh-memory-manager/src/markdown.js",
@@ -1101,7 +1101,7 @@
     },
     "memory/ui-test.mjs": {
       "source": "dsh-memory-manager/ui-test.mjs",
-      "sha256": "6f29a6d90416699fdfd7eba4af477143867e392534a8fc331af46630581c2c66"
+      "sha256": "e6888f0a73581c7356499501dcd04bba69abc2b46a27f3650d494fad6ee34081"
     },
     "meta/README.md": {
       "source": "dsh-meta-framework/README.md",
