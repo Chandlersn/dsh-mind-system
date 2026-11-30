@@ -179,10 +179,6 @@
       "source": "dsh-memory-manager/server.js",
       "sha256": "611d67b83be3f0b288cf74cad6891d50a92bb006b2059fabbb0810c3bdff0c62"
     },
-    "memory/server.js.bak_block": {
-      "source": "dsh-memory-manager/server.js.bak_block",
-      "sha256": "fbe403f70b6ef9acb7a554627ef9a14e117500b42d01be733e078fd93d623198"
-    },
     "memory/src/activity-health-check.js": {
       "source": "dsh-memory-manager/src/activity-health-check.js",
       "sha256": "7b2e9d567ec7d84589deb3cf3b4a4ecd9f43f4e72badb48cad87317bdc64ff1a"
