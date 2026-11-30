@@ -185,6 +185,16 @@ this.ctx.logger.info("reload plugin at %C", path);  // L1120  ← 成功的直�
 原因：HMR 不往 `D:\dsh\logs\web-3080.log` 写记录（该日志启动后只有 5 行），
 而 PID 不变只能说明"没整进程重启"，不能反推"模块级重载成功"。
 
+**2026-11-30 实测更正（比上面更硬的事实）**：宿主启动命令原本缺 `--expose-internals`，
+而 HMR 服务构造时要求 `ctx.loader.internal`，缺参数直接抛
+`"--expose-internals is required for HMR service"`——**监听器根本没起来**。
+`start-dsh.ps1` / `start-dsh.cmd` 已补该参数（备份 `*.bak-before-expose-internals`），重启后进程命令行确认带上。
+
+补参数后仍做了一次探针：改 `runtime/src/plugin.js` 中 `runtime_status` 的描述、
+经 `build-combined` 同步到被监听的聚合目录，等 6 秒后读取运行进程的工具表，**描述仍是旧的**。
+所以「补了参数就能热重载」尚未被观测证实，本轮**不宣称热重载可用**。
+操作上仍按下面保守执行：改 runtime 一律重启，不依赖热重载。
+
 上面的机制链条（`loadCache` 键 = realpath = root 监视路径）是从源码推出来的，
 **逻辑上闭合**，但没有一条"我看见了它重载"的观测。
 
