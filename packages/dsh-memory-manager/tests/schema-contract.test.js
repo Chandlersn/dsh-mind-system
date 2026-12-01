@@ -81,7 +81,7 @@ const SAMPLES = {
 	},
 	memory_skill: {
 		candidates: { action: 'candidates', candidates: [{ href: 'functions/x.md', uses: 6, positives: 1, badRate: 0, flips: 0 }], items: [], warnings: [] },
-		list: { action: 'list', items: [{ name: 'x', status: 'active', summary: 's', updated: '2026-01-01', scope: 'global', owned: true, published: true }], warnings: [] },
+		list: { action: 'list', items: [{ name: 'x', status: 'active', summary: 's', updated: '2026-01-01', scope: 'global', owned: true, published: true, tier: 'general', why: '通用：跨 3 个项目使用', loadable: true, uses: 12 }], warnings: [] },
 		read: { action: 'read', file: 'p', items: [], content: 'text', warnings: [] },
 		crystallize: { action: 'crystallize', file: 'p', created: true, status: 'candidate', items: [{ name: 'x', status: 'candidate', summary: 's', updated: '2026-01-01' }], selfCheck: { ...completeSelfCheck, layer: '技能', relPath: 'skills/x/SKILL.md' }, warnings: [] },
 		activate: { action: 'activate', file: 'p', status: 'active', items: [{ name: 'x', status: 'active', summary: 's', updated: '2026-01-01' }], warnings: [] },

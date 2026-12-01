@@ -3670,8 +3670,16 @@ function memorySkillTool(opts, hooks = {}) {
 								// 5.11.3 lesson, applied BEFORE shipping, not after a
 								// silent-write + rejected-receipt surprise.
 								scope: { type: 'string' },
-						owned: { type: 'boolean' },
-						published: { type: 'boolean' },
+								owned: { type: 'boolean' },
+								published: { type: 'boolean' },
+								// Pyramid tier attached by list(): the schema must declare
+								// every field the tool RETURNS or the Host rejects the whole
+								// receipt — that is exactly how list() broke once (the tier
+								// was added to the payload, not to the contract).
+								tier: { type: 'string' },
+								why: { type: 'string' },
+								loadable: { type: 'boolean' },
+								uses: { type: 'integer' },
 							},
 						},
 					},
