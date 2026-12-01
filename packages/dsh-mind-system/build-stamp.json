@@ -149,7 +149,7 @@
     },
     "memory/client.js": {
       "source": "dsh-memory-manager/client.js",
-      "sha256": "524943b10787d6cecd4de3c2af27530b639b9d588d8245f79f2abfe70881646c"
+      "sha256": "1f2c5cff7ea6c97f7e4507da6dbdca6488ded28f8bb6416408d787a711636a0a"
     },
     "memory/harness-test.mjs": {
       "source": "dsh-memory-manager/harness-test.mjs",
@@ -485,7 +485,7 @@
     },
     "memory/tests/client-runtime-snapshot.test.js": {
       "source": "dsh-memory-manager/tests/client-runtime-snapshot.test.js",
-      "sha256": "e46003be570f43630f13025b2f31ead076819135290655510db0867234001947"
+      "sha256": "b8c6f348ffe250507cb82fbbd486096fc062e4afe0ff1c16866f44b0a2a02947"
     },
     "memory/tests/client-skill-activation.test.js": {
       "source": "dsh-memory-manager/tests/client-skill-activation.test.js",

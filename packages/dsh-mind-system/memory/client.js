@@ -1560,10 +1560,6 @@ window.__ModuleLoader__.load({
 			const watch = snapshot?.mainlineSourceWatch;
 			const last = watch?.lastRun;
 			const detail = last?.taskId && snapshot?.lastSourceBuildDetail?.taskId === last.taskId ? snapshot.lastSourceBuildDetail : null;
-			const learning = snapshot?.mainlineBuildLearning;
-			const evidence = learning?.evidence;
-			const threshold = learning?.threshold;
-			const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : '未知';
 			const reason = { already_current: '检查通过，无需修复', repair_verified: '修复后验证通过', repair_failed: '修复失败', repository_busy: '仓库忙' };
 			const status = { completed: '已完成', failed: '失败', reconciling: '待核对' };
 			const phases = { initial_check: '初始检查', repair: '修复', verification: '复验' };
@@ -1577,10 +1573,11 @@ window.__ModuleLoader__.load({
 							detail.selection?.source && h('p', null, `修复策略来源 · ${detail.selection.source}`),
 							h('ul', null, (detail.steps ?? []).map((step, i) => h('li', { key: i }, `${phases[step.phase] ?? step.phase} · 退出码 ${step.exitCode ?? '未知'}`)))) : h('p', null, '任务详情不可用。')))
 					: h('p', null, watch?.lastRun === null ? '尚无自动构建记录。' : '自动构建记录不可用。'),
-				h('h3', null, '当前实现的构建证据'),
-				h('p', null, '实现 SHA-256 · ', h('code', null, learning?.implementationSha256 ?? '未知')),
-				h('p', null, `验证通过的不同目标快照 · ${count(evidence?.successes)}　纳入统计的不同目标快照 · ${count(evidence?.distinctInputs)}`),
-				h('p', null, `候选门槛 · 至少 ${count(threshold?.minRuns)} 个不同目标快照，成功率 ≥ ${Number.isFinite(threshold?.minSuccessRate) ? `${Number((threshold.minSuccessRate * 100).toFixed(2))}%` : '未知'}　${evidence?.thresholdMet === true ? '已达到' : evidence?.thresholdMet === false ? '未达到' : '达标情况未知'}`)));
+				// The learning/evidence block was removed (2026-12-01, user): a build
+				// SHA and a snapshot count say nothing a user can act on. The card now
+				// answers the only question it is opened for — did the last automatic
+				// build succeed, and what did it do.
+				h('p', null, '自动构建只回答一个问题：上次检查是否通过。样本统计属于维护者的校准数据，不放在这里。')));
 		}
 
 		function buildArchitecture({ counts, usage, capture, env, health, sag, cycleCoverage, runtimeSnapshot, patrolDelivery, edgeStatus, liveFlow, inbox }) {
