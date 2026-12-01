@@ -3152,6 +3152,64 @@ export function buildSkillPyramid(entries, now = Date.now(), policy = SKILL_PYRA
 }
 
 /**
+ * Turn accumulated skill feedback into a DIRECTED revision hint.
+ *
+ * The shape of the loop we were missing: a skill can be rewritten, but without
+ * a record of WHERE it failed, every revision is a guess. Three signals from
+ * skill-creator's iteration step are recorded — coverage gap (missing),
+ * ambiguous wording (ambiguous), and output that broke the rule (drift) — and
+ * this function answers "so what should I change, specifically?".
+ *
+ * Rules that keep the hint honest:
+ *   · one complaint is noise, three of a kind is a pattern (minRepeats);
+ *   · a step number, when supplied, names the step instead of the whole skill;
+ *   · silence is reported as "no feedback", never as "fine".
+ */
+export function skillRevisionHints(feedbackRows, { minRepeats = 3, windowDays = 60, now = Date.now() } = {}) {
+	const cutoff = now - windowDays * 86_400_000;
+	const rows = (Array.isArray(feedbackRows) ? feedbackRows : []).filter((r) => {
+		const ms = Number(r?.ms ?? Date.parse(String(r?.t ?? '')));
+		return r?.kind === 'feedback' && Number.isFinite(ms) && ms >= cutoff;
+	});
+	if (!rows.length) return { hints: [], reason: 'no-feedback' };
+	const bySkill = new Map();
+	for (const row of rows) {
+		const href = String(row.href ?? '');
+		if (!bySkill.has(href)) bySkill.set(href, []);
+		bySkill.get(href).push(row);
+	}
+	const KIND_LABEL = { missing: '覆盖不足', ambiguous: '表述含糊', drift: '执行走样' };
+	const hints = [];
+	for (const [href, items] of bySkill) {
+		// Group by (kind, step): the same complaint about step 2 twice is one
+		// pattern; the same complaint about different steps is not.
+		const groups = new Map();
+		for (const item of items) {
+			const key = `${item.feedbackKind ?? 'unknown'}#${item.step ?? 'whole'}`;
+			if (!groups.has(key)) groups.set(key, { kind: item.feedbackKind, step: item.step, count: 0, samples: [] });
+			const g = groups.get(key);
+			g.count += 1;
+			if (g.samples.length < 3 && typeof item.detail === 'string') g.samples.push(item.detail);
+		}
+		for (const g of groups.values()) {
+			if (g.count < minRepeats) continue;
+			hints.push({
+				href,
+				kind: g.kind,
+				step: g.step ?? null,
+				count: g.count,
+				action: g.step
+					? `重结晶时重点改写第 ${g.step} 步（${KIND_LABEL[g.kind] ?? g.kind}，${g.count} 次）`
+					: `重结晶时检查整体流程（${KIND_LABEL[g.kind] ?? g.kind}，${g.count} 次）`,
+				samples: g.samples,
+			});
+		}
+	}
+	hints.sort((a, b) => b.count - a.count);
+	return { hints, reason: hints.length ? 'repeated-feedback' : 'below-threshold' };
+}
+
+/**
  * Decide the lifecycle of ONE active bundle from its last real activity.
  *
  * Pure on purpose: the decision is the contract, and it must be testable
@@ -3617,8 +3675,11 @@ function memorySkillTool(opts, hooks = {}) {
 		description:
 			'Crystallize a repeated operation into a callable procedure using caller-declared signals as unverified leads (the missing “use” step of the data flow: record → distill → promote → display → USE). A skill IS a host bundle under <dshHome>/skills/<kebab-name>/SKILL.md — the same directory the host `skill` tool loads and the panel shows; there is no memory-root copy. actions: candidates = which areas the usage signals nominate (pure aggregation: >=6 uses, >=1 caller-declared positive signal, correction rate <20%, not already crystallized; this does not authenticate a user or prove task success) — call it periodically and decide; crystallize = write that bundle from an area\'s proven steps (status=candidate); activate/retire = lifecycle transitions (automatic activation is unavailable until independently verified execution is bound to the skill version and task; retire when the environment changed, the file stays as history); delete = remove the bundle and its index row (git is the only archive); list/read = what skills exist / full text. A skill answers “do it exactly like THIS” — distinct from capabilities/ (“what tool exists”) and insights/ (“what principle holds”). Scope (global/project) is the only metadata beyond the bundle name; the name itself is the kebab host name. WRITING the procedure MUST follow the skill-creator skill (load it via the `skill` tool: ~/.dsh/skills/skill-creator/): Step1 concrete examples → Step2 plan reusable contents → Step3 init_skill.py → Step4 imperative-style editing → Step5 quick_validate.py + package_skill.py → Step6 real-task iteration, with its Quality Bar applied (description <=80 words with a when-to-use trigger, use/do-not-use triggers, imperative style, machine-checkable rules, no dangling links, size budgets).',
 		parameters: {
-			action: { type: 'string', required: true, enum: ['candidates', 'crystallize', 'activate', 'retire', 'sweep', 'list', 'read', 'delete'], description: 'candidates=看提名；crystallize=结晶一份技能；activate/retire=生命周期；sweep=陈旧扫描（active 长期未用转 stale，更久未用移入 skills/.archive/，从不删除；dryRun 只报告）；delete=删除技能文件与索引行（该动作因并发无损删除不可用而暂停，有效请求在写入前以 safe_delete_unavailable 失败）；list/read=查。' },
+			action: { type: 'string', required: true, enum: ['candidates', 'crystallize', 'activate', 'retire', 'sweep', 'feedback', 'list', 'read', 'delete'], description: 'candidates=看提名；crystallize=结晶一份技能；activate/retire=生命周期；sweep=陈旧扫描（active 长期未用转 stale，更久未用移入 skills/.archive/，从不删除；dryRun 只报告）；feedback=记录一次使用中的受挫（哪一步、哪种问题），累积后给出定向改写建议；delete=删除技能文件与索引行（该动作因并发无损删除不可用而暂停，有效请求在写入前以 safe_delete_unavailable 失败）；list/read=查。' },
 			dryRun: { type: 'boolean', description: 'sweep 时只报告将发生的变更，不写盘、不移动目录。' },
+			feedbackKind: { type: 'string', enum: ['missing', 'ambiguous', 'drift'], description: 'feedback 用：missing=技能没覆盖到这种情况；ambiguous=照做时读不懂该怎么执行；drift=照做了但产出违反约束。' },
+			step: { type: 'integer', description: 'feedback 用：出问题的是第几步（对应「## 调用步骤」的序号）。给了就能给出"重点改第 N 步"的具体建议。' },
+			detail: { type: 'string', description: 'feedback 用：当时具体卡在哪（一句现象即可）。' },
 			project: { type: 'string', description: 'list 可选：按项目 key 过滤（skill_scope --route 语义）——global 技能全保留，project 技能只留 scope_project 匹配的，无 scope 的不计入确定适用。' },
 			name: { type: 'string', description: 'crystallize/activate/retire/read 必填：技能名（文件名 slug）。' },
 			summary: { type: 'string', description: 'crystallize 必填：一句话用途（索引行与命中提示用）。' },
@@ -3652,6 +3713,26 @@ function memorySkillTool(opts, hooks = {}) {
 								positives: { type: 'integer', required: true },
 								badRate: { type: 'number', required: true },
 								flips: { type: 'integer', required: true },
+							},
+						},
+					},
+					// Repeated in-use failures, exposed FLAT: this schema DSL rejects
+					// nested objects (the first attempt failed with
+					// "revision is not supported by the value schema DSL"), so the hint
+					// rows are a top-level array instead of a wrapper object.
+					revisionHints: {
+						type: 'array',
+						// Items may NOT carry `required` — this DSL compiles array items with
+						// allowRequired:false, so any required inside an item is rejected
+						// ("not supported by the value schema DSL"). Keep item fields plain.
+						items: {
+							type: 'object',
+							additionalProperties: false,
+							properties: {
+								href: { type: 'string' },
+								kind: { type: 'string' },
+								count: { type: 'integer' },
+								action: { type: 'string' },
 							},
 						},
 					},
@@ -3690,11 +3771,27 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 			},
 			render: (args, v) => {
 				if (v.action === 'read') return [{ type: 'text', text: v.content || '（空）' }];
+				if (v.action === 'feedback') return [{ type: 'text', text: '已记录这次受挫。同类问题累计 3 次后，candidates 会给出"重点改哪一步"的建议。' }];
 				if (v.action === 'candidates') {
-					if (!v.candidates?.length) return [{ type: 'text', text: `暂无提名（门槛：≥${SKILL_NOMINATE.minUses} 次使用 + ≥${SKILL_NOMINATE.minPositives} 次确认 + 纠正率 <${SKILL_NOMINATE.maxBadRate * 100}%）。使用信号继续累积，隔段时间再查。` }];
-					const lines = [`技能提名（机械信号，是否结晶由你判断）：`];
-					for (const c of v.candidates) lines.push(`- ${c.href} · 用 ${c.uses} 次 · 确认 ${c.positives} · 纠正率 ${c.badRate}${c.flips ? ` · 翻转 ${c.flips}` : ''}`);
-					lines.push('ℹ 反复重跑且被确认的操作 → memory_skill(crystallize) 写成可调用程序；不确定就再等等。');
+					const lines = [];
+					if (v.candidates?.length) {
+						lines.push('技能提名（机械信号，是否结晶由你判断）：');
+						for (const c of v.candidates) lines.push(`- ${c.href} · 用 ${c.uses} 次 · 确认 ${c.positives} · 纠正率 ${c.badRate}${c.flips ? ` · 翻转 ${c.flips}` : ''}`);
+						lines.push('ℹ 反复重跑且被确认的操作 → memory_skill(crystallize) 写成可调用程序；不确定就再等等。');
+					} else {
+						lines.push(`暂无提名（门槛：≥${SKILL_NOMINATE.minUses} 次使用 + ≥${SKILL_NOMINATE.minPositives} 次确认 + 纠正率 <${SKILL_NOMINATE.maxBadRate * 100}%）。使用信号继续累积，隔段时间再查。`);
+					}
+					// Revision hints answer a DIFFERENT question from nominations:
+					// "this skill exists and keeps failing in the same place", not
+					// "this area is used enough to become a skill".
+					if (v.revisionHints?.length) {
+						lines.push('', '需要定向改进的技能（同类受挫已累计）：');
+						for (const h of v.revisionHints) {
+							lines.push(`- ${h.href} · ${h.action}`);
+							for (const sample of (h.samples ?? []).slice(0, 2)) lines.push(`    · 例：${sample}`);
+						}
+						lines.push('ℹ 改写用 memory_skill(crystallize) 整体重结晶；旧版自动存进 .history/。');
+					}
 					return [{ type: 'text', text: lines.join('\n') }];
 				}
 				if (v.action === 'list') {
@@ -3809,7 +3906,11 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 					for (const h0 of srcsOfExisting(text)) skillSources.push(h0);
 				}
 				const candidates = nominateSkillCandidates(items, skillSources);
-				return { action: 'candidates', candidates, items: [], warnings };
+				// Repeated in-use failures are a SECOND reason to act, distinct from
+				// "this area is used often enough to crystallize": here the skill
+				// already exists and keeps letting the caller down in the same place.
+				const revision = skillRevisionHints(await readUsage(root, 90));
+				return { action: 'candidates', candidates, revisionHints: revision.hints, items: [], warnings };
 			}
 			if (args.action === 'sweep') {
 				// Staleness pass: label, then archive — never delete. The decision is
@@ -3894,6 +3995,32 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				const text = await readIfExists(p);
 				if (text === undefined) throw new Error(`技能库里没有 ${name}（先 memory_skill(crystallize)，或 candidates 看提名）`);
 				return { action: 'read', file: p, items: [], content: text, warnings };
+			}
+			if (args.action === 'feedback') {
+				// The missing "use → improve" link (2026-12-01). Re-crystallizing a
+				// skill was already possible, but nothing accumulated WHAT went wrong,
+				// so revisions were guesses. Feedback names the step and the kind of
+				// failure; the summary below turns repeated pain into a directed hint.
+				const text = await readIfExists(p);
+				if (text === undefined) throw new Error(`技能库里没有 ${name}（先 memory_skill(crystallize)）`);
+				const kinds = ['missing', 'ambiguous', 'drift'];
+				const kind = oneLine(args.feedbackKind ?? '');
+				if (!kinds.includes(kind)) {
+					throw new Error(`feedbackKind 必须是 missing（覆盖不足）/ ambiguous（表述含糊）/ drift（执行走样），收到：${kind || '空'}`);
+				}
+				const detail = oneLine(args.detail ?? '');
+				if (!detail) throw new Error('detail is required: 具体哪里卡住（复述当时的请求或现象）');
+				// A step number is optional but valuable: it is what makes a hint
+				// "revise step 3" instead of "this skill has problems".
+				const step = Number.isSafeInteger(args.step) && args.step > 0 ? args.step : null;
+				await appendUsage(root, {
+					href: `skills/${name}/SKILL.md`,
+					kind: 'feedback',
+					feedbackKind: kind,
+					step,
+					detail,
+				});
+				return { action: 'feedback', items: [], warnings };
 			}
 			if (args.action === 'crystallize') {
 				const summary = oneLine(args.summary);

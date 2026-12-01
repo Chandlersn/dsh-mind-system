@@ -233,6 +233,31 @@ test('external URLs and anchors are not treated as dangling', async (t) => {
 	assert.equal(result.status, 'active', 'only relative memory links are checked');
 });
 
+test('feedback accumulates and turns into a revision hint through the real tool', async (t) => {
+	const f = await fixture(t);
+	// No hints before anything goes wrong.
+	const before = await f.tool.execute({ action: 'candidates' }, {});
+	assert.deepEqual(before.revisionHints, []);
+	// Record the SAME complaint about the SAME step three times.
+	for (let i = 0; i < 3; i++) {
+		await f.tool.execute({ action: 'feedback', name: 'example', feedbackKind: 'ambiguous', step: 2, detail: '不知道要不要带项目参数' }, {});
+	}
+	const after = await f.tool.execute({ action: 'candidates' }, {});
+	assert.equal(after.revisionHints.length, 1);
+	assert.match(after.revisionHints[0].action, /第 2 步/);
+});
+
+test('feedback rejects an unknown kind or empty detail', async (t) => {
+	const f = await fixture(t);
+	await assert.rejects(f.tool.execute({ action: 'feedback', name: 'example', feedbackKind: 'vibes', detail: 'x' }, {}), /feedbackKind/);
+	await assert.rejects(f.tool.execute({ action: 'feedback', name: 'example', feedbackKind: 'drift', detail: '' }, {}), /detail/);
+});
+
+test('feedback on a skill that does not exist is refused, not silently stored', async (t) => {
+	const f = await fixture(t);
+	await assert.rejects(f.tool.execute({ action: 'feedback', name: 'nope', feedbackKind: 'drift', detail: 'x' }, {}), /技能库里没有/);
+});
+
 test('already active and externally owned skills retain their existing boundaries', async (t) => {
 	const active = await fixture(t, { status: 'active' });
 	const beforeActive = await snapshot(active);

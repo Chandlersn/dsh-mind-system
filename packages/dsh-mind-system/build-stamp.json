@@ -177,7 +177,7 @@
     },
     "memory/server.js": {
       "source": "dsh-memory-manager/server.js",
-      "sha256": "a9c4ba142c0f1c622baa55db094ee188737b1e65c4451ea54230e58ad901900f"
+      "sha256": "21704316d41b5411166dc58b5e9e86344f35e3375d5f3c60c92e342fbd40834c"
     },
     "memory/src/activity-health-check.js": {
       "source": "dsh-memory-manager/src/activity-health-check.js",
@@ -977,7 +977,7 @@
     },
     "memory/tests/skill-activation-quality-gate.test.js": {
       "source": "dsh-memory-manager/tests/skill-activation-quality-gate.test.js",
-      "sha256": "3db245c08697c2e103dfd8e41745e5ede74a696d69e4cae516002678a4554911"
+      "sha256": "f5ac466d274b2d8152f0fae811b1ef2b79c5c037ce5d24df3d2158d16058c5c7"
     },
     "memory/tests/skill-activation-route.test.js": {
       "source": "dsh-memory-manager/tests/skill-activation-route.test.js",
@@ -998,6 +998,10 @@
     "memory/tests/skill-pyramid.test.js": {
       "source": "dsh-memory-manager/tests/skill-pyramid.test.js",
       "sha256": "96f162a430811589923d6c54266b8cc19f1e5835adc7add6588fbfb1694ef306"
+    },
+    "memory/tests/skill-revision-hints.test.js": {
+      "source": "dsh-memory-manager/tests/skill-revision-hints.test.js",
+      "sha256": "d6ca4d2ad63b5d0c3971ca96fc298e5b0700fa534521a743d00154fa62997995"
     },
     "memory/tests/skill-sweep.test.js": {
       "source": "dsh-memory-manager/tests/skill-sweep.test.js",
