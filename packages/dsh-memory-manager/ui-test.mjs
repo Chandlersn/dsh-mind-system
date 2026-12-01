@@ -318,14 +318,18 @@ function panelWithState(initialView, fixtureMap, overrides = {}) {
 const textOf = (node) => serialize(node?.props?.children);
 const clickByText = (nodes, text) => nodes.find((node) => node.type === 'button' && textOf(node) === text);
 {
+	// The "execution runtime" page is gone (2026-12-01): it existed to hold one
+	// switch, so model settings are a button on the same row as hot reload.
 	const overview = panelWithState({ kind: 'arch' }, fixtures);
-	overview.nodes.find(node => node.type === 'button' && textOf(node).includes('执行运行时'))?.props.onClick();
-	const runtimeView = overview.changes.find(change => change.value?.kind === 'runtime')?.value;
-	ok(Boolean(runtimeView), 'runtime tab navigates to the runtime page');
-	const runtime = panelWithState(runtimeView, fixtures);
-	clickByText(runtime.nodes, 'Jev 设置')?.props.onClick();
-	const settingsView = runtime.changes.find(change => change.value?.kind === 'jev-settings')?.value;
-	ok(Boolean(settingsView), 'runtime settings button navigates to Jev settings');
+	ok(!overview.nodes.some(node => node.type === 'button' && textOf(node).includes('执行运行时')), 'the runtime page is no longer a destination');
+	const settingsBtn = overview.nodes.find(node => node.type === 'button' && node.props?.['data-dmo'] === 'jev-settings-button');
+	ok(Boolean(settingsBtn), 'model settings is a direct button, not a whole page');
+	ok(textOf(settingsBtn) === '模型设置', `the button names what it configures (${textOf(settingsBtn)})`);
+	// A page refreshes itself, so the manual refresh button was removed.
+	ok(!overview.nodes.some(node => node.type === 'button' && textOf(node) === '刷新'), 'no manual refresh button: the page refreshes on its own');
+	settingsBtn.props.onClick();
+	const settingsView = overview.changes.find(change => change.value?.kind === 'jev-settings')?.value;
+	ok(Boolean(settingsView), 'the model settings button navigates to the settings form');
 	const page = panelWithState(settingsView, { ...fixtures, '/api/execution-runtime/jev-settings?v=0': { data: { revision: 'one', enabled: false, endpoint: '', model: '', hasKey: true } } });
 	for (const state of [{ loading: true }, { error: 'HTTP 404' }, { error: 'HTTP 403' }]) {
 		const pending = panelWithState(settingsView, { ...fixtures, '/api/execution-runtime/jev-settings?v=0': state });
@@ -506,7 +510,10 @@ const overview = render({ kind: 'overview' });
 // 「道」是 5.29.6 加的（能写不能看等于半个功能）；「架构」是 2026-11-16 加的
 // （用户要求：真实架构 + 数据流 + 闭环，不是插图）。
 // 断言写成"每一项都在"而不是只数个数：数量变了要能说清多了哪一项。
-const NAV_KEYS = ['arch', 'runtime', 'index', 'functions', 'insights', 'dao', 'capabilities', 'skills', 'daily', 'inbox', 'insights-agent'];
+// 执行运行时 was removed (2026-12-01): model settings became a toolbar button,
+// so the rail has ten destinations and the list below is the guard that it does
+// not quietly come back.
+const NAV_KEYS = ['arch', 'index', 'functions', 'insights', 'dao', 'capabilities', 'skills', 'daily', 'inbox', 'insights-agent'];
 ok(count(overview, 'data-dmo="nav-item"') === NAV_KEYS.length, `rail has ${NAV_KEYS.length} destinations (${count(overview, 'data-dmo="nav-item"')})`);
 ok(overview.includes('功能') && overview.includes('思想') && overview.includes('每日') && overview.includes('索引') && overview.includes('能力') && overview.includes('技能') && overview.includes('道') && overview.includes('架构'), 'rail labels for every zone (including 道 and 架构)');
 ok(overview.includes('data-dmo="arch-canvas"') && !overview.includes('data-dmo="growth-card"'), 'architecture replaces duplicate overview stock cards');

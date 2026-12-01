@@ -45,7 +45,6 @@ window.__ModuleLoader__.load({
 			// 架构图（2026-11-16 用户要求）：把五层结构、真实数据流和闭环画出来。
 			// 它的每个数字都来自 /overview 的真实 counts/usage，不画不可观测的东西。
 			{ key: 'arch', label: '架构', icon: '◈' },
-			{ key: 'runtime', label: '执行运行时', icon: '▷' },
 			{ key: 'index', label: '索引', icon: '☰' },
 			{ key: 'functions', label: '功能', icon: '⬡' },
 			{ key: 'insights', label: '思想', icon: '✦' },
@@ -3538,7 +3537,9 @@ window.__ModuleLoader__.load({
 			const kindOfZone = (z) => (z === '' ? 'index' : Object.prototype.hasOwnProperty.call(ZONE_DIR, z) ? z : 'daily');
 			const kind = !opened ? null : kindOfZone(opened.zone);
 
-			const activeKey = ['runtime', 'jev-settings'].includes(view.kind) ? 'runtime' : view.kind === 'arch' ? 'arch' : view.kind === 'inbox' ? 'inbox' : view.kind === 'insights' ? 'insights-agent' : view.kind === 'candidate' ? 'dao' : view.kind === 'zone' ? view.zone : view.kind === 'bundle' ? 'skills' : view.zone === '' ? 'index' : view.zone;
+			// Model settings belong to the architecture destination now: there is no
+			// separate runtime page, so the rail must not imply one.
+			const activeKey = view.kind === 'jev-settings' ? 'arch' : view.kind === 'arch' ? 'arch' : view.kind === 'inbox' ? 'inbox' : view.kind === 'insights' ? 'insights-agent' : view.kind === 'candidate' ? 'dao' : view.kind === 'zone' ? view.zone : view.kind === 'bundle' ? 'skills' : view.zone === '' ? 'index' : view.zone;
 
 			const onKeyDown = (e) => {
 				const tag = e.target?.tagName;
@@ -3568,10 +3569,7 @@ window.__ModuleLoader__.load({
 			// ── 5. render: pick the view, then the shell ───────────────────────
 			let main = null;
 			if (live.length >= 2) main = h(SearchPane, { res: search, q: live, zone: searchZone, setZone: setSearchZone, onOpen: (zone, name) => openFile(zone === 'index' ? '' : zone, name, { query: live, zone: searchZone, previous: view.searchOrigin?.previous ?? view }) });
-			else if (view.kind === 'runtime') main = h(Card, null, h('h2', null, '执行运行时'),
-				h('p', null, '运行状态 · ', ({ ready: '就绪', disabled: '已停用', unavailable: '不可用', error: '读取失败' })[ws?.runtimeSnapshot?.state] ?? '未知'),
-				h(Btn, { onClick: () => setView({ kind: 'jev-settings' }), 'data-dmo': 'jev-settings-button' }, 'Jev 设置'));
-			else if (view.kind === 'jev-settings') main = h(JevSettings, { fixtures, onBack: () => setView({ kind: 'runtime' }) });
+			else if (view.kind === 'jev-settings') main = h(JevSettings, { fixtures, onBack: () => setView({ kind: 'arch' }) });
 			else if (!ws && overview.loading) main = h('div', { className: 'dmo-empty' }, '读取记忆体检…');
 			else if (overview.error) main = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } }, h('div', { className: 'dmo-empty' }, '总览 API 不可用。'), h('div', { className: 'dmo-empty' }, `数据刷新失败。${sseFreshness(SSE_BOX).live ? '推送连接正常。' : '推送连接不可用。'}`));
 			else if (!ws) main = h('div', { className: 'dmo-empty' }, '没有已注册的 workspace。');
@@ -3693,7 +3691,6 @@ window.__ModuleLoader__.load({
 								}),
 								h('span', { className: 'dmo-kbd' }, '/'),
 							),
-							h(Btn, { tone: 'outline', onClick: () => setTick((n) => n + 1), title: '重新读取记忆' }, '刷新'),
 					// Hot reload (5.25.0, the mechanism borrowed from our-free-model):
 					// make the running SERVER half equal the code on disk without
 					// restarting the host process. The swap disposes this plugin's
@@ -3724,6 +3721,11 @@ window.__ModuleLoader__.load({
 						},
 						reloadMsg || '热重启',
 					),
+					// Model settings live HERE, beside the other host-level controls, instead
+					// of inside a whole "execution runtime" page that existed only to hold
+					// them (2026-12-01). One button, same row — a page for one switch was
+					// more navigation than the setting is worth.
+					h(Btn, { tone: 'outline', onClick: () => setView({ kind: 'jev-settings' }), 'data-dmo': 'jev-settings-button', title: '模型设置：选择与配置宿主使用的模型服务' }, '模型设置'),
 						),
 					),
 				),
@@ -3757,7 +3759,7 @@ window.__ModuleLoader__.load({
 								{
 									key: n.key, type: 'button', 'data-dmo': 'nav-item',
 									className: `dmo-nav${activeKey === n.key ? ' active' : ''}`,
-									onClick: () => { setFilter(''); setQuery(''); setLive(''); if (n.key === 'arch' || n.key === 'runtime') setView({ kind: n.key }); else if (n.key === 'inbox') setView({ kind: 'inbox' }); else if (n.key === 'insights-agent') setView({ kind: 'insights' }); else if (n.key === 'index') openFile('', null); else setView({ kind: 'zone', zone: n.key }); },
+									onClick: () => { setFilter(''); setQuery(''); setLive(''); if (n.key === 'arch') setView({ kind: n.key }); else if (n.key === 'inbox') setView({ kind: 'inbox' }); else if (n.key === 'insights-agent') setView({ kind: 'insights' }); else if (n.key === 'index') openFile('', null); else setView({ kind: 'zone', zone: n.key }); },
 								},
 								h('span', { className: 'ico' }, n.icon),
 								n.label,
@@ -3784,7 +3786,7 @@ window.__ModuleLoader__.load({
 			const [message, setMessage] = useState('');
 			const result = useApi(`${jevSettingsUrl}?v=${refresh}`, fixtures);
 			return h(Card, null,
-				h(Btn, { onClick: onBack }, '← 返回执行运行时'), h('h2', null, 'Jev 设置'),
+				h(Btn, { onClick: onBack }, '← 返回架构'), h('h2', null, 'Jev 设置'),
 				message && h('p', { role: 'status' }, message),
 				result.loading ? h('p', { role: 'status' }, '正在读取设置…') : result.error ? h('div', { role: 'alert' },
 					({ 'HTTP 401': '请登录后重新读取。', 'HTTP 403': '只有宿主所有者可以读取和保存 Jev 设置。', 'HTTP 404': '宿主尚未提供 Jev 设置接口。', 'HTTP 503': '宿主配置服务暂时不可用。' })[result.error] || '暂时无法读取当前配置。',
