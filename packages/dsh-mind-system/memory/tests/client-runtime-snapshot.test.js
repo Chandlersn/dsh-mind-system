@@ -169,40 +169,24 @@ test('a healthy push channel does not hide a missing activity feed', () => {
   assert.equal(badge({ live: false, lastEventAt: null, flowFeed: 'unavailable' }), undefined);
 });
 
-test('latest automatic build opens its own task and drops the sample statistics', () => {
-  const digest = 'a'.repeat(64);
-  const taskId = 'mainline-build:watched';
+test('the automatic build card is gone from the panel; the data stays in the backend', () => {
+  // Removed 2026-12-01 (user): the whole block was noise on the architecture
+  // page. The host still projects mainlineSourceWatch / lastSourceBuildDetail /
+  // mainlineBuildLearning? that is backend state, and this client simply stops
+  // rendering it. This test is the guard that it does not come back.
   const snapshot = {
     runs: [{ taskId: 'manual-task' }],
-    mainlineSourceWatch: { lastRun: { taskId, status: 'completed', reason: 'repair_verified' } },
-    lastSourceBuildDetail: { taskId, trigger: 'source_change', selection: { source: 'builtin_fallback' }, steps: [{ phase: 'verification', exitCode: 0 }] },
-    mainlineBuildLearning: { implementationSha256: digest, evidence: { distinctInputs: 5, successes: 4, thresholdMet: true }, threshold: { minRuns: 5, minSuccessRate: 0.8 } },
+    mainlineSourceWatch: { lastRun: { taskId: 'mainline-build:watched', status: 'completed', reason: 'repair_verified' } },
+    lastSourceBuildDetail: { taskId: 'mainline-build:watched', trigger: 'source_change', steps: [{ phase: 'verification', exitCode: 0 }] },
+    mainlineBuildLearning: { implementationSha256: 'a'.repeat(64), evidence: { distinctInputs: 5, successes: 4, thresholdMet: true }, threshold: { minRuns: 5, minSuccessRate: 0.8 } },
   };
   const card = nodeByDmo(baseFixture(snapshot, {}), 'mainline-build');
-  assert.match(textOf(card), /源码变更监视器.*修复后验证通过/);
-  const detail = expand(card.props.children).find((n) => n.type === 'details');
-  assert.equal(detail.props.children[0].type, 'summary');
-  assert.match(textOf(detail.props.children[0]), /mainline-build:watched/);
-  assert.match(textOf(detail), /source_change.*builtin_fallback.*复验 · 退出码 0/);
-  assert.doesNotMatch(textOf(detail), /manual-task|当前实现/);
-  assert.ok(!textOf(card).includes(digest), 'the build digest is maintainer data, not a user-facing fact');
-  // The sample statistics were removed (2026-12-01, user): a snapshot count is
-  // calibration data for maintainers, not something a user can act on. What the
-  // card must still answer is whether the last build passed and what it did.
-  assert.doesNotMatch(textOf(card), /不同目标快照|候选门槛|实现 SHA-256/);
-  assert.match(textOf(card), /修复后验证通过/);
-  assert.match(textOf(card), /初始检查|修复|复验|任务详情/);
-  snapshot.lastSourceBuildDetail.taskId = 'other-task';
-  assert.match(textOf(nodeByDmo(baseFixture(snapshot, {}), 'mainline-build')), /任务详情不可用/);
-  assert.doesNotMatch(textOf(nodeByDmo(baseFixture(snapshot, {}), 'mainline-build')), /builtin_fallback|other-task/);
+  assert.equal(card, undefined, 'no build card is rendered');
+  const html = textOf(render(baseFixture(snapshot, {})));
+  assert.doesNotMatch(html, /最近一次自动构建|不同目标快照|候选门槛/);
 });
 
-test('missing build evidence stays unknown while a measured zero is displayed', () => {
-  const renderBuild = (data) => textOf(nodeByDmo(baseFixture(data, {}), 'mainline-build'));
-  assert.match(renderBuild({}), /自动构建记录不可用/);
-  const zero = { mainlineSourceWatch: { lastRun: null }, mainlineBuildLearning: { evidence: { distinctInputs: 0, successes: 0, thresholdMet: false } } };
-  assert.match(renderBuild(zero), /尚无自动构建记录/);
-});
+
 
 test('interactive architecture nodes support keyboard activation', () => {
   const node = nodeByDmo(baseFixture({}, {}, {}), 'arch-node-functions');

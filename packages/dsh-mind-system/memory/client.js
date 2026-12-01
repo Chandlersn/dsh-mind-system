@@ -1556,30 +1556,6 @@ window.__ModuleLoader__.load({
 			return result('采集结果未知');
 		}
 
-		function MainlineBuildCard({ snapshot }) {
-			const watch = snapshot?.mainlineSourceWatch;
-			const last = watch?.lastRun;
-			const detail = last?.taskId && snapshot?.lastSourceBuildDetail?.taskId === last.taskId ? snapshot.lastSourceBuildDetail : null;
-			const reason = { already_current: '检查通过，无需修复', repair_verified: '修复后验证通过', repair_failed: '修复失败', repository_busy: '仓库忙' };
-			const status = { completed: '已完成', failed: '失败', reconciling: '待核对' };
-			const phases = { initial_check: '初始检查', repair: '修复', verification: '复验' };
-			return h(Card, null, h('section', { 'data-dmo': 'mainline-build', style: { overflowWrap: 'anywhere' } },
-				h('h3', null, '最近一次自动构建'),
-				last?.taskId ? h(React.Fragment, null,
-					h('p', null, `来源 · 源码变更监视器　处置 · ${status[last.status] ?? last.status ?? '未知'}（${reason[last.reason] ?? last.reason ?? '原因未知'}）`),
-					h('details', { key: last.taskId }, h('summary', null, `任务详情 · ${last.taskId}`),
-						detail ? h('div', null,
-							h('p', null, `触发事件 · ${detail.trigger ?? '未知'}`),
-							detail.selection?.source && h('p', null, `修复策略来源 · ${detail.selection.source}`),
-							h('ul', null, (detail.steps ?? []).map((step, i) => h('li', { key: i }, `${phases[step.phase] ?? step.phase} · 退出码 ${step.exitCode ?? '未知'}`)))) : h('p', null, '任务详情不可用。')))
-					: h('p', null, watch?.lastRun === null ? '尚无自动构建记录。' : '自动构建记录不可用。'),
-				// The learning/evidence block was removed (2026-12-01, user): a build
-				// SHA and a snapshot count say nothing a user can act on. The card now
-				// answers the only question it is opened for — did the last automatic
-				// build succeed, and what did it do.
-				h('p', null, '自动构建只回答一个问题：上次检查是否通过。样本统计属于维护者的校准数据，不放在这里。')));
-		}
-
 		function buildArchitecture({ counts, usage, capture, env, health, sag, cycleCoverage, runtimeSnapshot, patrolDelivery, edgeStatus, liveFlow, inbox }) {
 			const c = counts ?? {};
 			const n = knownCount;
@@ -3600,7 +3576,7 @@ window.__ModuleLoader__.load({
 					// The node passes its resolved TARGET (not a bare key), so a node
 					// without a destination can never navigate anywhere.
 					onZone: (target) => setView(target),
-				}), h(MainlineBuildCard, { snapshot: ws.runtimeSnapshot }), h(Diagnostics, { onInbox: () => { setInboxFilter('pending'); setView({ kind: 'inbox' }); }, health, timeline, onOpen: openFile, open: diagnosticsOpen, onToggle: setDiagnosticsOpen }));
+				}), h(Diagnostics, { onInbox: () => { setInboxFilter('pending'); setView({ kind: 'inbox' }); }, health, timeline, onOpen: openFile, open: diagnosticsOpen, onToggle: setDiagnosticsOpen }));
 			else if (view.kind === 'zone' && view.zone === 'skills')
 				main = h(SkillLibrary, {
 					data: skillLib.data, loading: skillLib.loading, error: skillLib.error,
