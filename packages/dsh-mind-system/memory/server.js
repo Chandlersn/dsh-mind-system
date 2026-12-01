@@ -122,9 +122,14 @@ const SKILL_ACTIVATION = Object.freeze({
  *
  * Returns { ok, failures[], warnings[] }. `failures` block activation.
  */
-export function checkSkillQuality(name, text) {
+export function checkSkillQuality(name, text, opts = {}) {
 	const failures = [];
 	const warnings = [];
+	// `exists(relPath)` is optional so the gate stays a pure function for tests.
+	// When provided (the real activation path), every cited source must RESOLVE:
+	// a source line that names a file nobody can open is the exact shape of
+	// "looks like evidence, is not evidence", and it is mechanical to catch.
+	const exists = typeof opts.exists === 'function' ? opts.exists : null;
 	const fm = String(text ?? '').match(/^---\n([\s\S]*?)\n---/u)?.[1] ?? '';
 	if (!fm) {
 		failures.push('no-frontmatter：没有 YAML frontmatter，宿主无法登记');
@@ -176,6 +181,39 @@ export function checkSkillQuality(name, text) {
 	if (!verify || !verify.trim()) failures.push('no-verification：缺「## 验证方式」，无法判断照做后是否成功');
 	const srcs = sectionOf('证据来源', '来源', 'Sources', 'sources');
 	if (!srcs || !/(\]\(|\S+\.md)/u.test(srcs)) failures.push('no-sources：缺可回查的证据来源链接');
+	else if (exists) {
+		// Extract every relative memory path the section cites, then require each
+		// to resolve. Absolute file:// links are checked too — the panel writes
+		// them, so a dangling one is a broken citation, not an exotic format.
+		const cited = new Set();
+		// Relative memory paths: `functions/x.md` etc., optionally inside a file:///
+		// link the panel writes. No backslashes needed in the pattern.
+		const pathRe = new RegExp('(?:functions|insights|dao|capabilities|skills)' + '\\/[a-zA-Z0-9_\\-\u4e00-\u9fff.]+\\.md', 'gu');
+		for (const m of srcs.match(pathRe)) cited.add(m);
+		if (!cited.size) {
+			// A section that mentions sources but names no memory file is still a
+			// citation problem: nothing downstream can be opened.
+			failures.push('sources-unresolvable：证据来源里没有可定位的文件路径（如 functions/xxx.md）');
+		} else {
+			const missing = [...cited].filter((rel) => !exists(rel));
+			if (missing.length) failures.push(`sources-missing：证据来源指向的文件不存在 —— ${missing.join('、')}`);
+		}
+	}
+	// Link integrity: every RELATIVE link in the body must resolve. A skill that
+	// tells the next session to open a file which does not exist is worse than one
+	// with no links at all — it sends the reader somewhere and strands them.
+	// Skipped when no probe was supplied (pure-function callers).
+	if (exists) {
+		const dangling = [];
+		for (const m of body.matchAll(/\]\(([^)\s]+)\)/gu)) {
+			const href = m[1];
+			if (/^(?:https?:|mailto:|#)/iu.test(href)) continue;
+			const rel = href.replace(/^file:\/\/\/[^)\s]*?\/(?=(?:functions|insights|dao|capabilities|skills)\b)/u, '').replace(/^\.\.?\//u, '');
+			if (!/(?:functions|insights|dao|capabilities|skills)\//u.test(rel)) continue;
+			if (!exists(rel.replace(/[#?].*$/u, ''))) dangling.push(rel);
+		}
+		if (dangling.length) failures.push(`links-dangling：正文链接指向不存在的文件 —— ${[...new Set(dangling)].join('、')}`);
+	}
 	return { ok: failures.length === 0, failures, warnings };
 }
 
@@ -4007,7 +4045,11 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				// be routed, followed or verified must not become live, because the
 				// host will hand it to a future session as instructions.
 				if (to === 'active') {
-					const quality = checkSkillQuality(name, text);
+					// Source citations must RESOLVE against the real memory root here — the
+					// pure gate cannot see the filesystem, so the caller supplies the probe.
+					const quality = checkSkillQuality(name, text, {
+						exists: (rel) => existsSync(path.join(root, rel)),
+					});
 					if (!quality.ok) {
 						const error = new Error(`${SKILL_ACTIVATION.reason}: ${name} 未通过质量闸门，不能转正 —— ${quality.failures.join('；')}。`);
 						error.code = SKILL_ACTIVATION.reason;

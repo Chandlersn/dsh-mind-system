@@ -613,7 +613,10 @@ try {
 	ok(act.status === 400 && JSON.parse(act.body).error.includes('skill_quality_gate'), 'panel activate refuses a body that fails the quality gate');
 	const afterAct = JSON.parse((await tcall('/api/memory-org/skills')).body).memory.find((s) => s.name === probe);
 	ok(afterAct.status === 'retired' && await readFile(path.join(probeDir, 'SKILL.md'), 'utf8') === beforeAct, 'rejected activation preserves the retired bundle');
-	// The positive path through the SAME route: a conforming body promotes.
+	// The positive path through the SAME route: a conforming body promotes. Its
+	// cited source must EXIST now (the gate resolves citations), so create it.
+	await mkdir(path.join(root, 'functions'), { recursive: true });
+	await writeFile(path.join(root, 'functions', '探针.md'), '# 探针证据\n', 'utf8');
 	await writeFile(
 		path.join(probeDir, 'SKILL.md'),
 		`---\nname: ${probe}\ndescription: "当面板写通道回归时使用本技能：临时探针"\nagent_created: true\nscope: global\nstatus: retired\n---\n\n# ${probe}\n\n## 何时使用\n\n- 当需要验证面板转正通道时使用本技能\n\n## 调用步骤\n\n1. 读取探针文件。\n2. 写出探针结果。\n\n## 验证方式\n\n- 回读结果确认两行都在。\n\n## 证据来源\n\n- [functions/探针.md](file:///memory/functions/探针.md)\n`,

@@ -52,6 +52,11 @@ async function fixture(t, { status = 'candidate', owned = true, body, descriptio
 	await mkdir(root, { recursive: true });
 	await writeFile(bundle, skillText({ status, owned, body, description }));
 	await writeFile(path.join(root, 'MEMORY.md'), '# index\n');
+	// The standard fixture cites functions/example.md; create it so "meets the
+	// standard" really means every citation resolves. Tests that want a DANGLING
+	// source remove it again (see the sources-missing case).
+	await mkdir(path.join(root, 'functions'), { recursive: true });
+	await writeFile(path.join(root, 'functions', 'example.md'), '# 证据\n', 'utf8');
 	const oldHome = process.env.DSH_HOME;
 	process.env.DSH_HOME = home;
 	const tools = new Map(),
@@ -173,6 +178,59 @@ test('caller signals and notes cannot substitute for quality', async (t) => {
 		(error) => error.code === 'skill_quality_gate',
 	);
 	assert.deepEqual(await snapshot(f), before);
+});
+
+test('a cited source that does not exist blocks promotion', async (t) => {
+	const f = await fixture(t);
+	// Remove the cited file: a citation nobody can open must block promotion.
+	await rm(path.join(f.root, 'functions', 'example.md'));
+	// The fixture cites functions/example.md, which was never created: that is
+	// exactly the "looks like evidence, is not evidence" shape.
+	await assert.rejects(f.tool.execute({ action: 'activate', name: 'example' }), (error) => {
+		assert.equal(error.code, 'skill_quality_gate');
+		assert.ok(error.failures.some((line) => line.startsWith('sources-missing')), error.failures.join('|'));
+		return true;
+	});
+	assert.match(await readFile(f.bundle, 'utf8'), /^status: candidate$/m, 'the refused bundle is untouched');
+});
+
+test('creating the cited source lets the same bundle promote', async (t) => {
+	const f = await fixture(t);
+	const result = await f.tool.execute({ action: 'activate', name: 'example' });
+	assert.equal(result.status, 'active', 'the gate is about resolvable evidence, not about refusing forever');
+});
+
+test('a source section naming no file is still refused', async (t) => {
+	const f = await fixture(t, { body: GOOD_BODY.replace('- [functions/example.md](file:///memory/functions/example.md)', '- 见上文') });
+	await assert.rejects(f.tool.execute({ action: 'activate', name: 'example' }), (error) => {
+		// Either check is a correct refusal: text with no `.md` fails the earlier
+		// presence check, text with a `.md` that matches nothing fails resolution.
+		// What must NOT happen is a pass.
+		assert.ok(
+			error.failures.some((line) => line.startsWith('sources-unresolvable') || line.startsWith('no-sources')),
+			error.failures.join('|'),
+		);
+		return true;
+	});
+});
+
+test('a dangling relative link in the body blocks promotion', async (t) => {
+	// The source section resolves, but the body points at a file that is not
+	// there — the reader gets sent somewhere and stranded.
+	const body = `${GOOD_BODY}\n参考 [不存在的笔记](functions/nowhere.md)。\n`;
+	const f = await fixture(t, { body });
+	await assert.rejects(f.tool.execute({ action: 'activate', name: 'example' }), (error) => {
+		assert.equal(error.code, 'skill_quality_gate');
+		assert.ok(error.failures.some((line) => line.startsWith('links-dangling')), error.failures.join('|'));
+		return true;
+	});
+});
+
+test('external URLs and anchors are not treated as dangling', async (t) => {
+	const body = `${GOOD_BODY}\n见 [上游文档](https://example.com/x) 与 [本节](#调用步骤)。\n`;
+	const f = await fixture(t, { body });
+	const result = await f.tool.execute({ action: 'activate', name: 'example' });
+	assert.equal(result.status, 'active', 'only relative memory links are checked');
 });
 
 test('already active and externally owned skills retain their existing boundaries', async (t) => {
