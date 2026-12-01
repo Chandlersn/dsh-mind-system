@@ -117,7 +117,7 @@
     },
     "clis/package.json": {
       "source": "dsh-clis/package.json",
-      "sha256": "be950a980a96e1ae0d1b5f9b4be78b7532561af1589b7e65d1fb95caebf8356e"
+      "sha256": "fef398b27b4a0d91c629de58e32226e4fff2b05498752d54ad2c03fe20895563"
     },
     "clis/reload-core.mjs": {
       "source": "dsh-clis/reload-core.mjs",
@@ -1133,7 +1133,7 @@
     },
     "meta/package.json": {
       "source": "dsh-meta-framework/package.json",
-      "sha256": "bc99fe27ec1306653d70e937a810ad7b446a86bbaa6a7f0da6b0b0739173d7bd"
+      "sha256": "bc6da086e62a6c511d4a6e3327a136cdbcf0d1dc0a3396571a99749846a48bc9"
     },
     "meta/src/clis.js": {
       "source": "dsh-meta-framework/src/clis.js",
@@ -1185,7 +1185,7 @@
     },
     "mind/package.json": {
       "source": "dsh-agent-mind/package.json",
-      "sha256": "6c196001291216ba96b0eba0f0e147ef927528ca19577178409439f75c7c5e4a"
+      "sha256": "684497004ab0298bc0753eb55f1bdadef4bb6e392cbf4057d0c3a2c6a11de2b1"
     },
     "mind/scripts/verify-assembly.mjs": {
       "source": "dsh-agent-mind/scripts/verify-assembly.mjs",
@@ -2053,7 +2053,7 @@
     },
     "valves/package.json": {
       "source": "dsh-valves/package.json",
-      "sha256": "f1f7148ac5d960ae583abe8d607a4bef33ff67e7ed6dcae365e596351f392d69"
+      "sha256": "ac2b03c160abc7800e44ba34c3c35ecf658a8bc5e563dc440dde30d865b1d53a"
     },
     "valves/src/adoption-consumer.js": {
       "source": "dsh-valves/src/adoption-consumer.js",
