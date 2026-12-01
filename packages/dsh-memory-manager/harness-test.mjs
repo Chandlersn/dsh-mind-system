@@ -1436,44 +1436,30 @@ for (const [form, bullet] of [
 	}
 }
 
-// Interrupted deletion and same-path races are tested against an isolated root.
+// Tracked deletion is paused before callbacks or writes; retain the independent
+// rename-target race check while the deletion fault paths are unavailable.
 {
 	const isolated = await mkdtemp(path.join(tmpdir(), 'dsh-delete-events-'));
 	try {
-		const { recordDeleteEvent, readLedger } = await import('./src/write-ledger.js');
+		const { readLedger } = await import('./src/write-ledger.js');
 		const { writeText } = await import('./src/util.js');
 		await mkdir(path.join(isolated, 'functions'), { recursive: true });
 		await writeFile(path.join(isolated, 'MEMORY.md'), '# index\n');
-		const first = path.join(isolated, 'functions', '完成失败.md');
-		await writeText(first, 'source', { memoryRoot: isolated });
-		let failure = '';
-		try { await mod.deleteTrackedFile(isolated, first, 'source', { writeEvent: (root, e) => e.op === 'delete' ? false : recordDeleteEvent(root, e) }); } catch (e) { failure = e.message; }
-		ok(failure.includes('已删除') && failure.includes('记账结果未知') && failure.includes('不要盲目重试') && !await statExists(first), 'failed completion explicitly reports deletion and unknown ledger outcome');
-		ok((await readLedger(isolated))?.get('functions/完成失败.md')?.op === 'delete_intent', 'failed completion leaves an incomplete intent');
-		const report = await mod.runHealthCheck(isolated, { ...mod.DEFAULTS, newFeatureGraceDays: 0 });
-		ok(report.results.some((r) => r.rule === 'R26' && r.message.includes('完成失败.md') && r.message.includes('未完成')), 'R26 reports incomplete deletion after completion append failure');
-		const second = path.join(isolated, 'functions', '意图失败.md');
-		await writeText(second, 'source', { memoryRoot: isolated });
-		failure = '';
-		try { await mod.deleteTrackedFile(isolated, second, 'source', { writeEvent: async () => false }); } catch (e) { failure = e.message; }
-		ok(failure.includes('删除尚未执行') && failure.includes('意图记账结果未知') && failure.includes('不要盲目重试') && await readFile(second, 'utf8') === 'source', 'failed intent append preserves source and reports unknown ledger outcome');
-		const third = path.join(isolated, 'functions', '发生竞争.md');
-		await writeText(third, 'source', { memoryRoot: isolated });
-		failure = '';
-		try { await mod.deleteTrackedFile(isolated, third, 'source', { writeEvent: async (root, e) => { const ok = await recordDeleteEvent(root, e); if (e.op === 'delete_intent') await writeFile(third, 'changed by other writer'); return ok; } }); } catch (e) { failure = e.message; }
-		ok(failure.includes('发生变化') && await readFile(third, 'utf8') === 'changed by other writer', 'concurrent change observed after intent is not deleted');
-		ok((await readLedger(isolated))?.get('functions/发生竞争.md')?.op === 'delete_intent', 'concurrent change leaves deletion state unknown');
+		const source = path.join(isolated, 'functions', 'paused.md');
+		await writeText(source, 'source', { memoryRoot: isolated });
+		const ledgerPath = path.join(isolated, '.write-ledger.jsonl');
+		const ledgerBefore = await readFile(ledgerPath);
+		let calls = 0;
+		let failure;
+		try { await mod.deleteTrackedFile(isolated, source, 'source', { writeEvent: async () => { calls++; return true; } }); } catch (e) { failure = e; }
+		ok(failure?.code === 'safe_delete_unavailable', 'tracked deletion reports the paused safety boundary');
+		ok(calls === 0 && await readFile(source, 'utf8') === 'source', 'paused deletion preserves the source and does not invoke event callbacks');
+		ok((await readFile(ledgerPath)).equals(ledgerBefore) && Boolean((await readLedger(isolated))?.get('functions/paused.md')?.hash), 'paused deletion leaves the ledger unchanged');
 		const target = path.join(isolated, 'functions', '目标竞争.md');
 		await writeText(target, 'newer', { memoryRoot: isolated });
-		failure = '';
-		try { await mod.writeRenameTarget(isolated, target, 'older', 'merged'); } catch (e) { failure = e.message; }
-		ok(failure.includes('发生变化') && await readFile(target, 'utf8') === 'newer', 'rename target changed since read is not overwritten');
-		const fourth = path.join(isolated, 'functions', '同进程写入.md');
-		await writeText(fourth, 'old', { memoryRoot: isolated });
-		let concurrent;
-		await mod.deleteTrackedFile(isolated, fourth, 'old', { writeEvent: async (root, e) => { const ok = await recordDeleteEvent(root, e); if (e.op === 'delete_intent') concurrent = writeText(fourth, 'new', { memoryRoot: isolated }); return ok; } });
-		await concurrent;
-		ok(await readFile(fourth, 'utf8') === 'new' && (await readLedger(isolated))?.get('functions/同进程写入.md')?.hash, 'same-process write is serialized after delete and remains recorded');
+		failure = undefined;
+		try { await mod.writeRenameTarget(isolated, target, 'older', 'merged'); } catch (e) { failure = e; }
+		ok(failure?.message.includes('发生变化') && await readFile(target, 'utf8') === 'newer', 'rename target changed since read is not overwritten');
 	} finally { await rm(isolated, { recursive: true, force: true }); }
 }
 
@@ -1606,8 +1592,7 @@ try {
 ok(ownThrew, 'crystallize refuses to overwrite a foreign (non-agent_created) bundle');
 // The quality gate: a crystallized draft that does not clear the authoring
 // standard must not go live, and the candidate must be preserved. `note`/usage
-// claims cannot substitute for quality — that is the point of the change from
-// the old unsatisfiable "verified execution" rule (2026-11-30).
+// claims cannot substitute for quality or independent execution evidence.
 await T.memory_write.execute({ ...distillationSources, feature: '闸门零信号源', title: 't', summary: 's', change: 'c', result: 'done' }, exec);
 await T.memory_skill.execute({ action: 'crystallize', name: 'gate-skill', summary: '闸门回归', when: '闸门回归', procedure: ['一', '二'], verification: 'v', sources: ['闸门零信号源'] }, exec);
 const gateFile = path.join(skillRoot, 'gate-skill', 'SKILL.md');
@@ -1624,11 +1609,16 @@ for (const note of ['', 'Caller claims prior success']) {
 	}
 	ok(gateThrew && await readFile(gateFile, 'utf8') === gateBefore, 'activation enforces the quality gate and preserves the candidate');
 }
-// The positive path: the same bundle WITH a standard-conforming body activates,
-// so the loop is genuinely closed rather than only refusing.
+// A conforming body still needs independent execution evidence bound to its version.
 await writeFile(gateFile, gateValid, 'utf8');
-const gateOk = await T.memory_skill.execute({ action: 'activate', name: 'gate-skill' }, exec);
-ok(gateOk.status === 'active' && /^status: active$/m.test(await readFile(gateFile, 'utf8')), 'a standard-conforming candidate activates (loop closes)');
+const gateIndexBefore = await readFile(path.join(root, 'MEMORY.md'), 'utf8');
+for (const note of ['', 'Caller claims prior success']) {
+	let error;
+	try {
+		await T.memory_skill.execute({ action: 'activate', name: 'gate-skill', ...(note ? { note } : {}) }, exec);
+	} catch (e) { error = e; }
+	ok(error?.code === 'verified_skill_execution_unavailable' && await readFile(gateFile, 'utf8') === gateValid && await readFile(path.join(root, 'MEMORY.md'), 'utf8') === gateIndexBefore, 'activation without independent evidence preserves the candidate and index');
+}
 // Seed an existing active bundle only in the disposable skill root. This is a
 // fixture for downstream lifecycle and bridge behavior, not execution evidence.
 async function seedExistingActive(name) {
@@ -1812,16 +1802,17 @@ ok(!('hostName' in T.memory_skill.parameters) && !('bundlePath' in T.memory_skil
 	ok(privText.includes('scope: global') && privText.includes('agent_created: true') && privText.includes('status: active'), 'template writes agent_created/status/scope');
 	ok(!privText.includes('scope_project'), 'global scope carries no scope_project');
 	ok(!privText.includes('hostName') && !privText.includes('whenToUse:'), 'the template no longer emits the obsolete fields');
-	// Re-crystallize KEEPS the lifecycle (the 5.17.0 thorn): activating then
-	// improving must not silently demote.
-	const keepCry = await T.memory_skill.execute(
-		// A LIVE rewrite needs a stated basis since 2026-12-01; this fixture supplies
-		// one so the assertion still tests "lifecycle is kept", not "gate blocks it".
-		{ action: 'crystallize', name: privName, summary: '重结晶但应保持 active', when: '内部用', procedure: ['一', '二'], verification: '状态不丢', sources: ['测试功能'], changeReason: '真实使用中发现第二步缺少前提说明，需要补全。' },
-		exec,
-	);
-	ok(keepCry.status === 'active', 're-crystallization keeps status=active');
-	ok(keepCry.warnings.some((w) => w.includes('生命周期保留')), 'keeping the lifecycle is visible in the receipt');
+	// Caller-supplied reasons cannot authorize rewriting a published version.
+	const indexBeforeRewrite = await readFile(path.join(root, 'MEMORY.md'), 'utf8');
+	let rewriteError;
+	try {
+		await T.memory_skill.execute(
+			{ action: 'crystallize', name: privName, summary: '重结晶但应保持 active', when: '内部用', procedure: ['一', '二'], verification: '状态不丢', sources: ['测试功能'], changeReason: '真实使用中发现第二步缺少前提说明，需要补全。' },
+			exec,
+		);
+	} catch (e) { rewriteError = e; }
+	ok(rewriteError?.code === 'MEMORY_SKILL_ACTIVE_REWRITE_UNAVAILABLE', 'active rewrite requires independent version-bound evidence');
+	ok(await readFile(path.join(skillRoot, privName, 'SKILL.md'), 'utf8') === privText && await readFile(path.join(root, 'MEMORY.md'), 'utf8') === indexBeforeRewrite, 'refused active rewrite preserves the published bundle and index');
 	// The scope field must have a CONSUMER, not just a writer (the day's theme:
 	// a written-but-unread field is dead). skillAppliesToProject is the reader.
 	ok(bridge.skillAppliesToProject({ scope: 'global' }, 'any') === true, 'global applies to every project');

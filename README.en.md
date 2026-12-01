@@ -10,15 +10,15 @@ DSH Mind System brings six components into a DeepSeek Harness profile to help an
 
 ## Five things worth seeing
 
-**1. The architecture diagram is live, not an illustration.** Every arrow corresponds to a real observation: a tool call running, a call finished but unverified, a failure, or no recent evidence. Green is running, amber is finished-but-unverified, red is failed, dashed means a static relation or expired activity. The screenshot above is from a running instance; the numbers on each node are live counts.
+**1. See the architecture and its observations.** The panel shows relationships between memory, recall, checks and the inbox, alongside observed activity and results when available. Static relationships and missing or stale evidence are visible too. The screenshot captures one moment; consult the panel legend for current line styles and colors.
 
-**2. Memory has five layers, and writes pass a gate.** Daily notes → functions → insights → dao → capability ledger, each layer consuming only the one below. An insight must cite independent sources; a dao proposition needs at least five laws plus a shape check. The gates are executable predicates: a non-conforming write is refused with the reason stated.
+**2. Memory is distilled in stages, with write gates.** Daily records can inform reusable function experience and transferable insights; a dao proposition requires at least five laws and a shape check. The capability ledger and skill library record tools and procedures separately. A write that fails its applicable gate is refused with a reason.
 
-**3. Skills rank themselves.** The library computes three tiers from call frequency × lifecycle — general, specialty, experiment — narrow at the top, wide at the base. The tier is never stored; it is recomputed from measured data, so frequently used skills float up and idle ones sink, eventually archived but never deleted. A skill with no usage is neither graded "fine" nor archived.
+**3. Skills have tiers and a lifecycle.** The library uses recorded usage signals and lifecycle data to display general, specialty and experimental tiers. An aging sweep can mark qualifying skills stale or archive them. Calls outside the recording path remain unknown, and a usage record alone does not establish task success.
 
 ![Skill pyramid and tier filters](packages/dsh-mind-system/assets/shot-skills.png)
 
-**4. Repeated failures become visible.** When the same problem crosses a threshold, the health check files it in the issue inbox; a repeating failure pattern prompts a check of its causal structure (one-way, loop, or duality) instead of pushing harder in the same place.
+**4. Surface findings and prompt review.** Health checks can send findings to the inbox. When its intervention conditions are met, CLIS can prompt a review of recurring failures. Whether a prompt was issued or adopted must be checked separately.
 
 **5. Acceptance is checkable, not claimed.** The runtime verifies real artifacts against a chosen predicate — ordering with duplicates preserved, required JSON fields present, byte-exact output. Passing means the artifact satisfied that predicate; it does not claim the underlying problem is solved.
 

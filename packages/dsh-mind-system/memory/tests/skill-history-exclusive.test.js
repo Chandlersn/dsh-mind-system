@@ -16,7 +16,7 @@ async function fixture(t) {
   // History lives INSIDE the bundle since 2026-12-01: one shared root-level
 	// .history collided across skills and could not be read back per bundle.
 	const history = path.join(skills, name, '.history', `${name}-${localDateStr()}.md`);
-  const oldSkill = Buffer.from('---\nname: exclusive-history\nstatus: active\nagent_created: true\n---\n\nOriginal skill content.\n');
+  const oldSkill = Buffer.from('---\nname: exclusive-history\nstatus: candidate\nagent_created: true\n---\n\nOriginal skill content.\n');
   await mkdir(root, { recursive: true });
   await mkdir(path.dirname(skillFile), { recursive: true });
   await mkdir(path.dirname(history), { recursive: true });
@@ -42,9 +42,7 @@ async function fixture(t) {
   const run = () => tool.execute({
     action: 'crystallize', name, summary: 'new summary', when: 'new trigger',
     procedure: ['first action', 'second action'], verification: 'verify result', sources: ['example'],
-    // Rewriting a LIVE skill needs a stated basis since 2026-12-01; without it
-    // the draft is demoted to candidate and this test would be asserting the
-    // wrong lifecycle.
+    // This fixture exercises history protection for a candidate bundle.
     changeReason: '真实任务里第二步缺少参数说明，需要补全命令。',
   }, {});
   return { home, root, skills, name, skillFile, history, oldSkill, run };
@@ -93,7 +91,7 @@ test('快照全新创建成功后才重结晶，保存原 SKILL.md 原文', asyn
   const updated = await readFile(f.skillFile, 'utf8');
   assert.notEqual(updated, f.oldSkill.toString());
   assert.match(updated, /new summary/);
-  assert.match(updated, /status: active/);
+  assert.match(updated, /status: candidate/);
 });
 
 test('已有同日快照不可信时拒绝覆盖，保留首份及原技能', async (t) => {

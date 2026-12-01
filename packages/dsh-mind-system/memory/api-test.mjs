@@ -607,14 +607,12 @@ try {
 	ok(afterRet.status === 'retired', 'a retired bundle reports its new lifecycle');
 	const beforeAct = await readFile(path.join(probeDir, 'SKILL.md'), 'utf8');
 	const act = await tpost('/api/memory-org/skill-action', { action: 'activate', name: probe });
-	// The gate is about CONTENT quality now: this probe body has 何时使用 and steps
-	// but no 验证方式 / 证据来源, so promotion is still refused — with the quality
-	// code, and without touching the retired bundle.
+	// An incomplete body fails the quality gate before the execution evidence check.
 	ok(act.status === 400 && JSON.parse(act.body).error.includes('skill_quality_gate'), 'panel activate refuses a body that fails the quality gate');
 	const afterAct = JSON.parse((await tcall('/api/memory-org/skills')).body).memory.find((s) => s.name === probe);
 	ok(afterAct.status === 'retired' && await readFile(path.join(probeDir, 'SKILL.md'), 'utf8') === beforeAct, 'rejected activation preserves the retired bundle');
-	// The positive path through the SAME route: a conforming body promotes. Its
-	// cited source must EXIST now (the gate resolves citations), so create it.
+	// A conforming body reaches the independent execution evidence gate.
+	// Its cited source must exist for the quality check.
 	await mkdir(path.join(root, 'functions'), { recursive: true });
 	await writeFile(path.join(root, 'functions', '探针.md'), '# 探针证据\n', 'utf8');
 	await writeFile(
@@ -622,8 +620,11 @@ try {
 		`---\nname: ${probe}\ndescription: "当面板写通道回归时使用本技能：临时探针"\nagent_created: true\nscope: global\nstatus: retired\n---\n\n# ${probe}\n\n## 何时使用\n\n- 当需要验证面板转正通道时使用本技能\n\n## 调用步骤\n\n1. 读取探针文件。\n2. 写出探针结果。\n\n## 验证方式\n\n- 回读结果确认两行都在。\n\n## 证据来源\n\n- [functions/探针.md](file:///memory/functions/探针.md)\n`,
 		'utf8',
 	);
+	const validBefore = await readFile(path.join(probeDir, 'SKILL.md'), 'utf8');
+	const indexBeforeAct = await readFile(path.join(tmpMem, 'MEMORY.md'), 'utf8');
 	const actOk = await tpost('/api/memory-org/skill-action', { action: 'activate', name: probe });
-	ok(actOk.status === 200 && JSON.parse(actOk.body).status === 'active', `panel activate promotes a conforming bundle (HTTP ${actOk.status}: ${actOk.body})`);
+	ok(actOk.status === 400 && JSON.parse(actOk.body).error.includes('verified_skill_execution_unavailable'), `panel refuses activation without independent execution evidence (HTTP ${actOk.status}: ${actOk.body})`);
+	ok(await readFile(path.join(probeDir, 'SKILL.md'), 'utf8') === validBefore && await readFile(path.join(tmpMem, 'MEMORY.md'), 'utf8') === indexBeforeAct, 'evidence rejection preserves the bundle and index');
 	// PAUSED: removing the bundle directory is a path-based delete, so the route
 	// now refuses before its first side effect (HTTP 400 with the code in error).
 	// Both the bundle and its index row must survive byte-identically. Former

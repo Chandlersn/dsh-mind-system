@@ -31,7 +31,7 @@ test('preserves topic headings and stops at the next day or week', async (t) => 
   assert.equal(await readFile(file, 'utf8'), text);
 });
 
-test('date lookup, latest lookup and new writes use only the month directory', async (t) => {
+test('date and latest lookups use only month while new archive writes are paused', async (t) => {
   const { home, file } = await fixture(t);
   const legacyDir = path.join(home, 'daily');
   await mkdir(legacyDir);
@@ -43,7 +43,12 @@ test('date lookup, latest lookup and new writes use only the month directory', a
   await assert.rejects(readFile(file), { code: 'ENOENT' });
 
   await writeFile(path.join(home, '2026-10-01.md'), 'current version\n');
-  assert.equal((await archive.archiveDayRenameFirst(home, '2026-10-01')).status, 'archived');
+  const refusal = await archive.archiveDayRenameFirst(home, '2026-10-01');
+  assert.equal(refusal.code, 'safe_delete_unavailable');
+  assert.equal(await readFile(path.join(home, '2026-10-01.md'), 'utf8'), 'current version\n');
+  await assert.rejects(readFile(file), { code: 'ENOENT' });
+  // Seed a pre-existing archive to test reading independently of the paused writer.
+  await writeFile(file, '### [2026-10-01]\n\ncurrent version\n');
   const day = await archive.readArchivedDay(home, '2026-10-01');
   assert.equal(day.file, file);
   assert.match(day.text, /current version/);
@@ -81,20 +86,19 @@ test('duplicate and malformed day headings are ambiguous', async (t) => {
   assert.equal((await archive.readArchivedDayStrict(home, '2026-10-01')).status, 'ambiguous');
 });
 
-test('archive does not confuse a fenced date with an existing day', async (t) => {
+test('fenced dates are ignored and paused archiving preserves source and archive', async (t) => {
   const { home, file } = await fixture(t, '### [2026-10-01]\n```\n### [2026-10-02]\n```\n');
   const source = path.join(home, '2026-10-02.md');
   await writeFile(source, '# Daily\n\nactual second day\n');
   await utimes(source, new Date('2026-10-02T00:00:00Z'), new Date('2026-10-02T00:00:00Z'));
-  const result = await archive.archiveDailyMonths(home, { today: '2026-11-24' });
-  assert.deepEqual(result.errors, []);
-  assert.equal(result.archived.length, 1);
-  assert.equal((await archive.readArchivedDayStrict(home, '2026-10-02')).status, 'found');
-  assert.match(await readFile(file, 'utf8'), /actual second day/);
-  await assert.rejects(readFile(source), { code: 'ENOENT' });
+  assert.equal((await archive.readArchivedDayStrict(home, '2026-10-02')).status, 'missing');
+  const before = await readFile(file, 'utf8');
+  await assert.rejects(archive.archiveDailyMonths(home, { today: '2026-11-24' }), { code: 'safe_delete_unavailable' });
+  assert.equal(await readFile(file, 'utf8'), before);
+  assert.equal(await readFile(source, 'utf8'), '# Daily\n\nactual second day\n');
 });
 
-test('ambiguous archive prevents writes and preserves all source days', async (t) => {
+test('ambiguous archive remains readable as ambiguous while paused archiving preserves source days', async (t) => {
   const archiveText = '### [2026-10-01]\nfirst\n### [2026-10-01]\nsecond\n';
   const { home, file } = await fixture(t, archiveText);
   for (const day of ['2026-10-02', '2026-10-03']) {
@@ -102,14 +106,13 @@ test('ambiguous archive prevents writes and preserves all source days', async (t
     await writeFile(source, `source ${day}\n`);
     await utimes(source, new Date('2026-10-02T00:00:00Z'), new Date('2026-10-02T00:00:00Z'));
   }
-  const result = await archive.archiveDailyMonths(home, { today: '2026-11-24' });
-  assert.equal(result.archived.length, 0);
-  assert.equal(result.errors.length, 2);
+  assert.equal((await archive.readArchivedDayStrict(home, '2026-10-01')).status, 'ambiguous');
+  await assert.rejects(archive.archiveDailyMonths(home, { today: '2026-11-24' }), { code: 'safe_delete_unavailable' });
   assert.equal(await readFile(file, 'utf8'), archiveText);
   for (const day of ['2026-10-02', '2026-10-03']) assert.equal(await readFile(path.join(home, `${day}.md`), 'utf8'), `source ${day}\n`);
 });
 
-test('an ambiguous later month prevents earlier month writes', async (t) => {
+test('paused archiving preserves earlier and ambiguous later months', async (t) => {
   const { home, file } = await fixture(t, '### [2026-10-01]\nfirst\n### [2026-10-01]\nsecond\n');
   const september = path.join(home, '2026-09-02.md');
   const october = path.join(home, '2026-10-02.md');
@@ -118,9 +121,8 @@ test('an ambiguous later month prevents earlier month writes', async (t) => {
     await utimes(source, new Date('2026-09-02T00:00:00Z'), new Date('2026-09-02T00:00:00Z'));
   }
   const before = await readFile(file, 'utf8');
-  const result = await archive.archiveDailyMonths(home, { today: '2026-11-24' });
-  assert.equal(result.archived.length, 0);
-  assert.equal(result.errors[0].code, 'MEMORY_ARCHIVE_AMBIGUOUS');
+  assert.equal((await archive.readArchivedDayStrict(home, '2026-10-01')).status, 'ambiguous');
+  await assert.rejects(archive.archiveDailyMonths(home, { today: '2026-11-24' }), { code: 'safe_delete_unavailable' });
   assert.equal(await readFile(file, 'utf8'), before);
   for (const source of [september, october]) assert.equal(await readFile(source, 'utf8'), 'preserve source\n');
   await assert.rejects(readFile(path.join(home, 'month', '2026-09.md')), { code: 'ENOENT' });

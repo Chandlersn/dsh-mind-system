@@ -1,7 +1,6 @@
-// Rename-first daily archive protocol (5.30.0): one top-level YYYY-MM-DD.md is
-// MOVED into .stage/daily-archive/ and only then merged into month/YYYY-MM.md.
-// The point of the protocol is that no live source path is ever read-then-
-// unlinked, so an appender holding an open handle cannot lose bytes.
+// The historical rename-first protocol moved a daily file into staging before
+// merging it into the monthly archive. An open handle can still write after the
+// rename, so this protocol has not been proven safe and is currently paused.
 //
 // Everything here runs on an isolated mkdtemp root. No real memory root, no
 // build step, no live configuration is read. The concurrency test spawns a real
@@ -56,7 +55,8 @@ test('the automatic scheduler stays disabled: this is a primitive, not a trigger
 	assert.equal(AUTO_DAILY_ARCHIVE_ENABLED, false);
 });
 
-test('happy path: source is renamed and merged, staging removed, neighbours untouched', async (t) => {
+// The legacy protocol and race assertions remain pending safe concurrent deletion.
+test.skip('happy path: source is renamed and merged, staging removed, neighbours untouched', async (t) => {
 	const root = await fixture(t);
 	const source = path.join(root, '2026-10-07.md');
 	const sibling = path.join(root, '2026-10-08.md');
@@ -91,7 +91,7 @@ test('happy path: source is renamed and merged, staging removed, neighbours unto
 	assert.match(text, /^## 周 2026-W41（10-07 ~ 10-07）$/m, text);
 });
 
-test('a second run for an already-archived day reports already_archived and appends nothing', async (t) => {
+test.skip('a second run for an already-archived day reports already_archived and appends nothing', async (t) => {
 	const root = await fixture(t);
 	await writeFile(path.join(root, '2026-10-07.md'), '- 只此一行\n', 'utf8');
 	const first = await archiveDayRenameFirst(root, '2026-10-07');
@@ -106,7 +106,7 @@ test('a second run for an already-archived day reports already_archived and appe
 	assert.equal(count(before, '### [2026-10-07]'), 1);
 });
 
-test('crash recovery: a leftover staging file is merged on re-run and never duplicated', async (t) => {
+test.skip('crash recovery: a leftover staging file is merged on re-run and never duplicated', async (t) => {
 	const root = await fixture(t);
 	// Simulate a crash after the rename but before the merge: the source is gone
 	// and its bytes sit in the staging directory.
@@ -129,7 +129,7 @@ test('crash recovery: a leftover staging file is merged on re-run and never dupl
 	assert.equal(count(after, '### [2026-10-07]'), 1, 'exactly one day section may survive');
 });
 
-test('crash recovery when the day is already archived: identical bytes report already_archived', async (t) => {
+test.skip('crash recovery when the day is already archived: identical bytes report already_archived', async (t) => {
 	const root = await fixture(t);
 	await writeFile(path.join(root, '2026-10-07.md'), '# H1\n\n- 正文甲\n', 'utf8');
 	assert.equal((await archiveDayRenameFirst(root, '2026-10-07')).status, 'archived');
@@ -149,7 +149,7 @@ test('crash recovery when the day is already archived: identical bytes report al
 	assert.equal(count(after, '### [2026-10-07]'), 1);
 });
 
-test('ambiguous: a leftover whose bytes differ from the archived section requires manual reconcile', async (t) => {
+test.skip('ambiguous: a leftover whose bytes differ from the archived section requires manual reconcile', async (t) => {
 	const root = await fixture(t);
 	await writeFile(path.join(root, '2026-10-07.md'), '- 版本甲\n', 'utf8');
 	assert.equal((await archiveDayRenameFirst(root, '2026-10-07')).status, 'archived');
@@ -170,7 +170,7 @@ test('ambiguous: a leftover whose bytes differ from the archived section require
 	assert.equal(await readFile(leftover, 'utf8'), '- 版本乙（与归档不同）\n', 'the disputed bytes must be preserved');
 });
 
-test('two staged copies for one day are never guessed between', async (t) => {
+test.skip('two staged copies for one day are never guessed between', async (t) => {
 	const root = await fixture(t);
 	await mkdir(stageDir(root), { recursive: true });
 	await writeFile(path.join(stageDir(root), stagedName('2026-10-07', '11111111-1111-1111-1111-111111111111')), 'copy one\n', 'utf8');
@@ -185,7 +185,7 @@ test('two staged copies for one day are never guessed between', async (t) => {
 	assert.deepEqual((await readdir(stageDir(root))).length, 2, 'both staged copies must be preserved');
 });
 
-test('an ambiguous archive is refused without writing or moving anything', async (t) => {
+test.skip('an ambiguous archive is refused without writing or moving anything', async (t) => {
 	const root = await fixture(t);
 	await mkdir(path.join(root, 'month'), { recursive: true });
 	const ambiguous = '### [2026-10-01]\nfirst\n### [2026-10-01]\nsecond\n';
@@ -205,7 +205,7 @@ test('an ambiguous archive is refused without writing or moving anything', async
 	assert.match(await readFile(path.join(stageDir(root), staged[0]), 'utf8'), /新的内容/);
 });
 
-test('invalid sources are refused: bad date, directory, symlink, missing file', async (t) => {
+test.skip('invalid sources are refused: bad date, directory, symlink, missing file', async (t) => {
 	const root = await fixture(t);
 	await mkdir(path.join(root, '2026-10-07.md'), { recursive: true }); // a directory in the way
 
@@ -258,7 +258,7 @@ test('an invalid root is a refusal, not a throw', async () => {
 	}
 });
 
-test('a body that would corrupt the archive structure is kept in staging instead', async (t) => {
+test.skip('a body that would corrupt the archive structure is kept in staging instead', async (t) => {
 	const root = await fixture(t);
 	// A daily log that itself contains a day heading or an unclosed fence would
 	// either collide with the heading this function writes (the strict parser
@@ -284,7 +284,7 @@ test('a body that would corrupt the archive structure is kept in staging instead
 	}
 });
 
-test('a fenced heading inside the body is content, not structure', async (t) => {
+test.skip('a fenced heading inside the body is content, not structure', async (t) => {
 	const root = await fixture(t);
 	// A day heading inside a closed fence is not a heading; it must merge as text
 	// and leave the archive parseable.
@@ -300,7 +300,7 @@ test('a fenced heading inside the body is content, not structure', async (t) => 
 	assert.match(archived.text, /```md\n### \[2026-09-01\]\n```/);
 });
 
-test('two days in the same ISO week share one week heading, both parseable', async (t) => {
+test.skip('two days in the same ISO week share one week heading, both parseable', async (t) => {
 	const root = await fixture(t);
 	await writeFile(path.join(root, '2026-10-07.md'), '- 周三\n', 'utf8');
 	await writeFile(path.join(root, '2026-10-08.md'), '- 周四\n', 'utf8');
@@ -318,7 +318,7 @@ test('two days in the same ISO week share one week heading, both parseable', asy
 	assert.match((await readArchivedDayStrict(root, '2026-10-08')).text, /周四/);
 });
 
-test('an empty archive file is replaced with a header rather than appended blindly', async (t) => {
+test.skip('an empty archive file is replaced with a header rather than appended blindly', async (t) => {
 	const root = await fixture(t);
 	await mkdir(path.join(root, 'month'), { recursive: true });
 	await writeFile(archiveFile(root, '2026-10'), '', 'utf8');
@@ -385,7 +385,7 @@ function spawnAppender(dir, source, payload, mode) {
 }
 
 for (const mode of ['post', 'pre']) {
-	test(`concurrent appender (${mode === 'pre' ? 'handle opened before the rename' : 'opens after the rename'}) never loses its bytes`, { timeout: 120000 }, async (t) => {
+	test.skip(`concurrent appender (${mode === 'pre' ? 'handle opened before the rename' : 'opens after the rename'}) never loses its bytes`, { timeout: 120000 }, async (t) => {
 		const ITERATIONS = 6;
 		const root = await fixture(t, `daily-race-${mode}-`);
 		const control = await mkdtemp(path.join(tmpdir(), 'daily-race-ctl-'));
@@ -483,7 +483,7 @@ try {
 }
 `;
 
-test('a handle opened before the rename keeps writing to the moved bytes, and they reach the archive', { timeout: 30000 }, async (t) => {
+test.skip('a handle opened before the rename keeps writing to the moved bytes, and they reach the archive', { timeout: 30000 }, async (t) => {
 	const root = await fixture(t, 'daily-handle-pre-');
 	const control = await mkdtemp(path.join(tmpdir(), 'daily-handle-ctl-'));
 	t.after(async () => {
@@ -537,4 +537,54 @@ test('a handle opened before the rename keeps writing to the moved bytes, and th
 	assert.match(archived.text, /原始/, 'original bytes must survive too');
 	assert.equal(await exists(stagedPath), false, 'staging is removed only after the archive is confirmed');
 	assert.equal(count(await readFile(archiveFile(root, '2026-10'), 'utf8'), '### [2026-10-07]'), 1);
+});
+
+
+test('valid requests preserve source, staged copies, archive and ledger while paused', async (t) => {
+	const root = await fixture(t);
+	const day = '2026-10-07';
+	const source = path.join(root, `${day}.md`);
+	const staged = path.join(stageDir(root), stagedName(day));
+	const archive = archiveFile(root, '2026-10');
+	const ledger = path.join(root, '.write-ledger.jsonl');
+	await mkdir(stageDir(root), { recursive: true });
+	await mkdir(path.dirname(archive), { recursive: true });
+	await writeFile(source, 'source bytes\n');
+	await writeFile(staged, 'staged bytes\n');
+	await writeFile(archive, '### [2026-10-01]\nexisting bytes\n');
+	await writeFile(ledger, 'ledger bytes\n');
+	const files = [source, staged, archive, ledger];
+	const before = await Promise.all(files.map((file) => readFile(file)));
+	const stageBefore = await readdir(stageDir(root));
+	const result = await archiveDayRenameFirst(root, day);
+	assert.equal(result.status, 'safe_delete_unavailable');
+	assert.equal(result.code, 'safe_delete_unavailable');
+	assert.equal(result.ok, false);
+	assert.equal(result.date, day);
+	assert.deepEqual(await Promise.all(files.map((file) => readFile(file))), before);
+	assert.deepEqual(await readdir(stageDir(root)), stageBefore);
+});
+
+test('invalid dates remain distinguishable before the paused protocol', async (t) => {
+	const root = await fixture(t);
+	for (const bad of ['2026-13-01', '2026-02-30', 'nonsense', '', '2026-10-7', '  ', undefined, null]) {
+		const result = await archiveDayRenameFirst(root, bad);
+		assert.equal(result.status, 'invalid_source');
+		assert.equal(result.reason, 'invalid_date');
+	}
+	assert.deepEqual(await readdir(root), []);
+});
+
+test('strict reader parses existing weekly sections independently of the paused writer', async (t) => {
+	const root = await fixture(t);
+	await mkdir(path.join(root, 'month'));
+	await writeFile(archiveFile(root, '2026-10'), '## 周 2026-W41（10-07 ~ 10-08）\n\n### [2026-10-07]\nfirst\n```md\n### [2026-10-09]\n```\n\n### [2026-10-08]\nsecond\n');
+	const first = await readArchivedDayStrict(root, '2026-10-07');
+	const second = await readArchivedDayStrict(root, '2026-10-08');
+	assert.equal(first.status, 'found');
+	assert.match(first.text, /first/);
+	assert.doesNotMatch(first.text, /second/);
+	assert.equal(second.status, 'found');
+	assert.match(second.text, /second/);
+	assert.equal((await readArchivedDayStrict(root, '2026-10-09')).status, 'missing');
 });

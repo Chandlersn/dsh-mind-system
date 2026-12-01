@@ -30,7 +30,8 @@ function assertCheckBeforeRetry(message) {
   assert.match(message, /不要盲目重试|勿盲目重试/, '回执应明确禁止盲目重试');
 }
 
-test('unlink 已删除后抛错时，保留意图并明确删除结果未知', async (t) => {
+// These fault-injection cases remain paused while tracked deletion is unavailable.
+test.skip('unlink 已删除后抛错时，保留意图并明确删除结果未知', async (t) => {
   const { root, file, key } = await fixture(t);
   const original = fs.promises.unlink;
   let injected = 0;
@@ -62,7 +63,7 @@ test('unlink 已删除后抛错时，保留意图并明确删除结果未知', a
   assertCheckBeforeRetry(failure.message);
 });
 
-test('删除意图真实追加后抛错时，文件保留且明确记账结果未知', async (t) => {
+test.skip('删除意图真实追加后抛错时，文件保留且明确记账结果未知', async (t) => {
   const { root, file, key, ledger } = await fixture(t);
   const original = fs.promises.appendFile;
   let injected = 0;
@@ -92,4 +93,16 @@ test('删除意图真实追加后抛错时，文件保留且明确记账结果�
   assert.match(failure.message, /记账|记录|账本/, '回执应明确指向记账结果');
   assert.match(failure.message, /未知|不确定/, '必须明确意图记账结果未知');
   assertCheckBeforeRetry(failure.message);
+});
+
+
+test('tracked deletion refuses before unlink or ledger append', async (t) => {
+  const { root, file, ledger } = await fixture(t);
+  let calls = 0;
+  await assert.rejects(deleteTrackedFile(root, file, '原文', {
+    writeEvent: async () => { calls++; return true; },
+  }), { code: 'safe_delete_unavailable' });
+  assert.equal(calls, 0);
+  assert.equal(await readFile(file, 'utf8'), '原文');
+  await assert.rejects(readFile(ledger), { code: 'ENOENT' });
 });

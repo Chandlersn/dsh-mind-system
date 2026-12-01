@@ -64,7 +64,7 @@ test('真实 memory_skill 已有快照时使用独占创建，不走快照 stat 
   const skillFile = path.join(skills, name, 'SKILL.md');
   // Per-bundle history since 2026-12-01 (see skill-history-exclusive).
 	const history = path.join(skills, name, '.history', `${name}-${localDateStr()}.md`);
-  const oldSkill = Buffer.from('---\nname: snapshot-safety\nstatus: active\nagent_created: true\n---\n\noriginal skill content\n');
+  const oldSkill = Buffer.from('---\nname: snapshot-safety\nstatus: candidate\nagent_created: true\n---\n\noriginal skill content\n');
   const oldSnapshot = Buffer.from('original first snapshot; must remain untouched\n');
   await mkdir(path.dirname(skillFile), { recursive: true });
   await mkdir(path.dirname(history), { recursive: true });

@@ -1,15 +1,4 @@
-/**
- * Activation is a QUALITY gate, not a proof-of-execution gate.
- *
- * Why this changed (2026-11-30): the previous rule refused every promotion with
- * `verified_skill_execution_unavailable`, waiting for evidence that a skill
- * version ran in a task. This plugin cannot observe that, so the condition was
- * unsatisfiable: candidates could never go live and the learning loop was dead.
- * The gate now checks the authoring standard instead (skill-creator): the bundle
- * must be routable (trigger in description), followable (steps), verifiable and
- * cite resolvable evidence. Content quality is checked mechanically; callers'
- * notes and usage signals still cannot substitute for it.
- */
+/** Quality diagnostics do not replace version-bound independent execution evidence. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -109,31 +98,12 @@ async function snapshot(f) {
 	return data;
 }
 
-test('a candidate that meets the authoring standard activates', async (t) => {
+test('quality alone and caller notes cannot activate a candidate', async (t) => {
 	const f = await fixture(t);
-	const result = await f.tool.execute({ action: 'activate', name: 'example' });
-	assert.equal(result.status, 'active');
-	assert.match(await readFile(f.bundle, 'utf8'), /^status: active$/m);
+	const before = await snapshot(f);
+	await assert.rejects(f.tool.execute({ action: 'activate', name: 'example', note: 'Verified execution' }), { code: 'verified_skill_execution_unavailable' });
+	assert.deepEqual(await snapshot(f), before);
 });
-
-test('activation is recorded in the usage ledger as a lifecycle event', async (t) => {
-	const f = await fixture(t);
-	await f.tool.execute({ action: 'activate', name: 'example', note: '质量闸门通过' });
-	// Usage rows go into the monthly shard (.usage/YYYY-MM.jsonl); the legacy
-	// single file is only read for old roots, never appended to.
-	const shardDir = path.join(f.root, '.usage');
-	const shards = await readdir(shardDir).catch(() => []);
-	let usage = '';
-	for (const name of shards.filter((n) => n.endsWith('.jsonl'))) {
-		usage += await readFile(path.join(shardDir, name), 'utf8').catch(() => '');
-	}
-	const rows = usage.split('\n').filter(Boolean).map((line) => JSON.parse(line));
-	assert.ok(
-		rows.some((row) => row.kind === 'lifecycle' && String(row.note ?? '').includes('activate')),
-		`激活必须留痕：${usage}`,
-	);
-});
-
 const FAILING = [
 	['no-when', { body: GOOD_BODY.replace('## 何时使用', '## 别的') }],
 	['steps-too-few', { body: GOOD_BODY.replace('1. 读取输入文件。\n2. 写出结果文件。', '1. 只做一步。') }],
@@ -194,10 +164,9 @@ test('a cited source that does not exist blocks promotion', async (t) => {
 	assert.match(await readFile(f.bundle, 'utf8'), /^status: candidate$/m, 'the refused bundle is untouched');
 });
 
-test('creating the cited source lets the same bundle promote', async (t) => {
+test('a resolvable source passes quality but still needs execution evidence', async (t) => {
 	const f = await fixture(t);
-	const result = await f.tool.execute({ action: 'activate', name: 'example' });
-	assert.equal(result.status, 'active', 'the gate is about resolvable evidence, not about refusing forever');
+	await assert.rejects(f.tool.execute({ action: 'activate', name: 'example' }), { code: 'verified_skill_execution_unavailable' });
 });
 
 test('a source section naming no file is still refused', async (t) => {
@@ -229,8 +198,7 @@ test('a dangling relative link in the body blocks promotion', async (t) => {
 test('external URLs and anchors are not treated as dangling', async (t) => {
 	const body = `${GOOD_BODY}\n见 [上游文档](https://example.com/x) 与 [本节](#调用步骤)。\n`;
 	const f = await fixture(t, { body });
-	const result = await f.tool.execute({ action: 'activate', name: 'example' });
-	assert.equal(result.status, 'active', 'only relative memory links are checked');
+	await assert.rejects(f.tool.execute({ action: 'activate', name: 'example' }), { code: 'verified_skill_execution_unavailable' });
 });
 
 test('feedback accumulates and turns into a revision hint through the real tool', async (t) => {
@@ -258,54 +226,29 @@ test('feedback on a skill that does not exist is refused, not silently stored', 
 	await assert.rejects(f.tool.execute({ action: 'feedback', name: 'nope', feedbackKind: 'drift', detail: 'x' }, {}), /技能库里没有/);
 });
 
-test('rewriting a live skill without a basis demotes it instead of displacing it', async (t) => {
-	// "有依才能出据": a proven version may only be replaced against something the
-	// caller can point at. No changeReason and no accumulated feedback → the new
-	// draft drops to candidate, and the validated bytes stay in .history/.
-	const f = await fixture(t, { status: 'active' });
-	const before = await readFile(f.bundle, 'utf8');
-	const result = await f.tool.execute({
-		action: 'crystallize', name: 'example', summary: '改版', when: '需要示例流程时',
-		procedure: ['读取输入。', '写出结果。'], verification: '回读确认。', sources: ['functions/example.md'],
-	}, {});
-	assert.equal(result.status, 'candidate', 'an unbasis-ed rewrite must not stay live');
-	assert.ok(result.warnings.some((w) => w.includes('缺少依据')), result.warnings.join('|'));
-	// The superseded version is archived for comparison, not silently lost.
-	const histDir = path.join(path.dirname(f.bundle), '.history');
-	const hist = await readdir(histDir);
-	assert.ok(hist.length >= 1, 'the superseded version is archived');
-	const archived = await readFile(path.join(histDir, hist[0]), 'utf8');
-	assert.equal(archived, before, 'the archive holds the PREVIOUS body byte-for-byte');
-});
+for (const variant of ['none', 'reason', 'feedback']) {
+	test(`active rewrite rejects ${variant} and preserves published bytes`, async (t) => {
+		const f = await fixture(t, { status: 'active' });
+		if (variant === 'feedback') {
+			for (let i = 0; i < 3; i++) await f.tool.execute({ action: 'feedback', name: 'example', feedbackKind: 'drift', detail: 'Same reported problem', step: 1 });
+		}
+		const before = await snapshot(f);
+		await assert.rejects(f.tool.execute({
+			action: 'crystallize', name: 'example', summary: 'Revision', when: 'When needed',
+			procedure: ['Read the input', 'Write the output'], verification: 'Read the output', sources: ['functions/example.md'],
+			...(variant === 'reason' ? { changeReason: 'A caller claims this revision is necessary.' } : {}),
+		}), { code: 'MEMORY_SKILL_ACTIVE_REWRITE_UNAVAILABLE' });
+		assert.deepEqual(await snapshot(f), before);
+	});
+}
 
-test('a stated basis lets the rewrite keep the live status', async (t) => {
+test('retire then rewrite cannot activate without version-bound evidence', async (t) => {
 	const f = await fixture(t, { status: 'active' });
-	const result = await f.tool.execute({
-		action: 'crystallize', name: 'example', summary: '改版', when: '需要示例流程时',
-		procedure: ['读取输入。', '写出结果。'], verification: '回读确认。', sources: ['functions/example.md'],
-		changeReason: '真实任务里连续两次卡在第二步，需要把命令写全。',
-	}, {});
-	assert.equal(result.status, 'active', 'a documented basis keeps the live version live');
+	await f.tool.execute({ action: 'retire', name: 'example' });
+	await f.tool.execute({ action: 'crystallize', name: 'example', summary: 'Revision', when: 'When needed', procedure: ['Read the input', 'Write the output'], verification: 'Read the output', sources: ['functions/example.md'] });
+	await assert.rejects(f.tool.execute({ action: 'activate', name: 'example' }));
+	assert.match(await readFile(f.bundle, 'utf8'), /^status: retired$/m);
 });
-
-test('the basis is recorded on the lifecycle event for later inspection', async (t) => {
-	const f = await fixture(t, { status: 'active' });
-	await f.tool.execute({
-		action: 'crystallize', name: 'example', summary: '改版', when: '需要示例流程时',
-		procedure: ['读取输入。', '写出结果。'], verification: '回读确认。', sources: ['functions/example.md'],
-		changeReason: '真实任务里连续两次卡在第二步，需要把命令写全。',
-	}, {});
-	const dir = path.join(f.root, '.usage');
-	const files = await readdir(dir).catch(() => []);
-	let usage = '';
-	for (const n of files.filter((x) => x.endsWith('.jsonl'))) usage += await readFile(path.join(dir, n), 'utf8').catch(() => '');
-	const rows = usage.split('\n').filter(Boolean).map((line) => JSON.parse(line));
-	const row = rows.find((r) => r.kind === 'lifecycle' && typeof r.changeReason === 'string');
-	assert.ok(row, 'the lifecycle row carries the reason');
-	assert.match(row.changeReason, /第二步/);
-	assert.match(String(row.generation), /^[0-9a-f]{8}$/, 'the event is bound to the new content generation');
-});
-
 test('already active and externally owned skills retain their existing boundaries', async (t) => {
 	const active = await fixture(t, { status: 'active' });
 	const beforeActive = await snapshot(active);

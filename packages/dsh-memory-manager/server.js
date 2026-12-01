@@ -104,9 +104,9 @@ import { createAxiomTicketGate, f11Error } from './src/f11-gate.js';
 setDeleteImplementation(deleteTrackedFile);
 
 const SKILL_ACTIVATION = Object.freeze({
-	available: true,
-	reason: 'skill_quality_gate',
-	detail: '转正按 skill-creator 质量闸门放行：描述含触发词且不过长、有「何时使用」、步骤可照做、有验证方式、证据来源可回查',
+	available: false,
+	reason: 'verified_skill_execution_unavailable',
+	detail: '转正暂不可用：尚无绑定技能版本和任务的独立执行验收机制。',
 });
 
 /**
@@ -223,6 +223,8 @@ export function checkSkillQuality(name, text, opts = {}) {
 export async function deleteTrackedFile(root, file, expectedText, { tool, to, writeEvent = recordDeleteEvent } = {}) {
 	const key = ledgerKey(root, file);
 	if (!isTracked(key)) throw new Error(`拒绝登记无效删除路径：${key}`);
+	// Refuse before recording an intent or unlinking until cross-process deletion is safe.
+	throw refuseLosslessDelete('deleteTrackedFile');
 	return withWriteCommitLock(file, async () => {
 		const before = await readLedger(root);
 		if (before === undefined) throw new Error(`账本不可读或损坏，未删除 ${key}`);
@@ -3677,7 +3679,7 @@ function memorySkillTool(opts, hooks = {}) {
 		parameters: {
 			action: { type: 'string', required: true, enum: ['candidates', 'crystallize', 'activate', 'retire', 'sweep', 'feedback', 'list', 'read', 'delete'], description: 'candidates=看提名；crystallize=结晶一份技能；activate/retire=生命周期；sweep=陈旧扫描（active 长期未用转 stale，更久未用移入 skills/.archive/，从不删除；dryRun 只报告）；feedback=记录一次使用中的受挫（哪一步、哪种问题），累积后给出定向改写建议；delete=删除技能文件与索引行（该动作因并发无损删除不可用而暂停，有效请求在写入前以 safe_delete_unavailable 失败）；list/read=查。' },
 			dryRun: { type: 'boolean', description: 'sweep 时只报告将发生的变更，不写盘、不移动目录。' },
-			changeReason: { type: 'string', description: 'crystallize 改写已在用（active）技能时必填：为什么改、依据是什么。没有依据的改写会被降为 candidate，原版继续发布。' },
+			changeReason: { type: 'string', description: '改写理由仅供记录；active 技能的重结晶暂不可用，直到具备可信的版本绑定验收机制。' },
 			feedbackKind: { type: 'string', enum: ['missing', 'ambiguous', 'drift'], description: 'feedback 用：missing=技能没覆盖到这种情况；ambiguous=照做时读不懂该怎么执行；drift=照做了但产出违反约束。' },
 			step: { type: 'integer', description: 'feedback 用：出问题的是第几步（对应「## 调用步骤」的序号）。给了就能给出"重点改第 N 步"的具体建议。' },
 			detail: { type: 'string', description: 'feedback 用：当时具体卡在哪（一句现象即可）。' },
@@ -4069,13 +4071,15 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				if (existing !== undefined && !/^(?:true|1)$/i.test(String(parseSkillText(existing).fields.agent_created ?? ''))) {
 					throw new Error(`${name} 已存在且不是本插件结晶的技能（frontmatter 无 agent_created）：不覆盖外来技能，请换名或先由它的来源渠道管理`);
 				}
-				// Re-crystallization KEEPS the lifecycle only while the NEW body still
-				// clears the quality gate. Previously the status was preserved
-				// unconditionally, so rewriting an active skill with a worse body kept
-				// it live and published — the gate could be bypassed by editing
-				// instead of activating. A body that no longer qualifies drops back to
-				// candidate; the superseded version stays in .history/.
+				// Preserve the existing lifecycle only for non-active rewrites.
 				let priorStatus = created ? 'candidate' : ((existing.match(/^status:\s*([a-z]+)/m) ?? existing.match(/^> 状态：([a-z]+)/m) ?? [])[1] ?? 'candidate');
+				// Caller statements and feedback cannot validate a new active version.
+				// Refuse before creating snapshots or changing the published bundle.
+				if (priorStatus === 'active') {
+					const error = new Error('active 技能暂不可重结晶：缺少绑定版本的独立验收机制，原版未修改。');
+					error.code = 'MEMORY_SKILL_ACTIVE_REWRITE_UNAVAILABLE';
+					throw error;
+				}
 				if (!created) {
 					warnings.push(`技能已存在：本次为整体重结晶（覆盖正文与程序），生命周期保留为 ${priorStatus}；旧版已存进 .history/（见下）`);
 				}
@@ -4110,40 +4114,6 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 					srcLines,
 				});
 				let body = buildBody(priorStatus);
-				// The gate runs on the body that is ABOUT to be written, so a
-				// re-crystallization cannot keep `active` on content that would have
-				// been refused at activation. Applies to candidates too: if the new
-				// draft fails, it simply stays a candidate and the receipt says why.
-				if (priorStatus === 'active') {
-					// EVIDENCE BINDING (2026-12-01, user: "有依才能出据"). Rewriting a live
-					// skill used to need only a well-formed body, so any draft could
-					// displace a version that real tasks had validated. A live skill may
-					// now be rewritten ONLY against something the caller can point at:
-					// recorded in-use feedback, or an explicit reason. Otherwise demote to
-					// candidate and keep the validated version published until evidence
-					// exists — the old bytes stay in .history/ either way.
-					// One `feedback` row is not enough: that would let a single complaint
-					// rewrite a proven procedure. The bar matches skillRevisionHints.
-					const reasonText = oneLine(args.changeReason ?? '');
-					const feedbackRows = (await readUsage(root, 90)).filter((r) => r.kind === 'feedback' && String(r.href ?? '') === `skills/${name}/SKILL.md`);
-					const hasBasis = reasonText.length >= 10 || feedbackRows.length >= 3;
-					if (!hasBasis) {
-						priorStatus = 'candidate';
-						body = buildBody(priorStatus);
-						warnings.push(
-							`改写在用技能缺少依据，已自动降为 candidate（原 ${skillGenerationOf(existing)} 版仍保持发布）：` +
-							'请提供 changeReason（为什么改，至少 10 个字），或先用 memory_skill(feedback) 累积同类受挫。',
-						);
-					}
-				}
-				if (priorStatus === 'active') {
-					const quality = checkSkillQuality(name, body);
-					if (!quality.ok) {
-						priorStatus = 'candidate';
-						body = buildBody(priorStatus);
-						warnings.push(`重结晶后的内容未通过质量闸门，已自动降为 candidate（原 active 不再发布）：${quality.failures.join('；')}`);
-					}
-				}
 				// Write the BUNDLE: <dshHome>/skills/<name>/SKILL.md. The directory is
 				// the host's discovery unit, so the tool creates exactly what the host
 				// (and the panel) reads — one storage location, no memory-root copy.
@@ -4211,10 +4181,8 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				const note = oneLine(args.note ?? '');
 				if (cur === to) throw new Error(`${name} 已是 ${to}`);
 				if (to === 'retired' && cur === 'candidate') warnings.push('candidate 直接 retired：未经使用即放弃，确认是否应保留观察');
-				// Promotion is gated by QUALITY, not by unprovable execution evidence.
-				// The gate is mechanical (see checkSkillQuality): a bundle that cannot
-				// be routed, followed or verified must not become live, because the
-				// host will hand it to a future session as instructions.
+				// Report authoring defects before refusing activation due to the
+				// unavailable version-bound independent execution evidence.
 				if (to === 'active') {
 					// Source citations must RESOLVE against the real memory root here — the
 					// pure gate cannot see the filesystem, so the caller supplies the probe.
@@ -4222,12 +4190,15 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 						exists: (rel) => existsSync(path.join(root, rel)),
 					});
 					if (!quality.ok) {
-						const error = new Error(`${SKILL_ACTIVATION.reason}: ${name} 未通过质量闸门，不能转正 —— ${quality.failures.join('；')}。`);
-						error.code = SKILL_ACTIVATION.reason;
+						const error = new Error(`skill_quality_gate: ${name} 未通过质量闸门，不能转正 —— ${quality.failures.join('；')}。`);
+						error.code = 'skill_quality_gate';
 						error.failures = quality.failures;
 						throw error;
 					}
 					warnings.push(...quality.warnings);
+					const error = new Error(`${SKILL_ACTIVATION.reason}: ${SKILL_ACTIVATION.detail}`);
+					error.code = SKILL_ACTIVATION.reason;
+					throw error;
 				}
 				const date = localDateStr();
 				// Update whichever status marker the file actually carries so the two

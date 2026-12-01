@@ -14,7 +14,9 @@ test('skills route reports the same reason as the actual activation rejection', 
   await mkdir(root);
   await mkdir(path.dirname(bundle), { recursive: true });
   await writeFile(path.join(root, 'MEMORY.md'), '# index\n');
-  const source = '---\nname: example\ndescription: Example\nstatus: candidate\nagent_created: true\n---\n\n# Example\n';
+  await mkdir(path.join(root, 'functions'));
+  await writeFile(path.join(root, 'functions', 'example.md'), '# Evidence\n');
+  const source = '---\nname: example\ndescription: "当需要示例流程时使用本技能：演示两步程序"\nstatus: candidate\nagent_created: true\nsources: [functions/example.md]\n---\n\n# Example\n\n## 何时使用\n\n- 当需要示例流程时使用本技能\n\n## 调用步骤\n\n1. 读取输入文件。\n2. 写出结果文件。\n\n## 验证方式\n\n- 回读结果确认。\n\n## 证据来源\n\n- [functions/example.md](file:///memory/functions/example.md)\n';
   await writeFile(bundle, source);
   const oldHome = process.env.DSH_HOME;
   process.env.DSH_HOME = home;
@@ -43,8 +45,8 @@ test('skills route reports the same reason as the actual activation rejection', 
     // The panel switch must be live and must name the SAME rule the backend
     // enforces. The reason code is a contract: a mismatch here makes the UI
     // offer an action the backend will always refuse.
-    assert.equal(body.activation.available, true);
-    assert.equal(body.activation.reason, 'skill_quality_gate');
+    assert.equal(body.activation.available, false);
+    assert.equal(body.activation.reason, 'verified_skill_execution_unavailable');
     assert.ok(typeof body.activation.detail === 'string' && body.activation.detail.length > 0);
     assert.ok(body.memory.some((item) => item.name === 'example' && item.status === 'candidate'));
     assert.ok(Array.isArray(body.host));

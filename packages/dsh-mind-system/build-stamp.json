@@ -145,7 +145,7 @@
     },
     "memory/api-test.mjs": {
       "source": "dsh-memory-manager/api-test.mjs",
-      "sha256": "5f84cb9050679889084f5c2b0ae01e5ba06cd74edd5cfb271fd000d5654b8ef0"
+      "sha256": "04888aaf945fda15c4bcbdf315317abb1676c09dd5913b56c473dbcf68ec166d"
     },
     "memory/client.js": {
       "source": "dsh-memory-manager/client.js",
@@ -153,7 +153,7 @@
     },
     "memory/harness-test.mjs": {
       "source": "dsh-memory-manager/harness-test.mjs",
-      "sha256": "181e2cedbfcf8d2f969a2ef339629fa7b95f0cf149ae0243ced069ce148a45f3"
+      "sha256": "cf456bc98ea3a679eecfbd27fa6c70b6fb17d4b2b0d3b1b2bfd3af7bbcaf4073"
     },
     "memory/health-inbox.js": {
       "source": "dsh-memory-manager/health-inbox.js",
@@ -177,7 +177,7 @@
     },
     "memory/server.js": {
       "source": "dsh-memory-manager/server.js",
-      "sha256": "b0f44a24e2cdddf5cd1634e31d2dcdcb17a89e3ff23aac3777ce29d449294bf6"
+      "sha256": "3bf7c840a0afa107f00c916c0c8542c4993063500d2b376e9a7f91d700712356"
     },
     "memory/src/activity-health-check.js": {
       "source": "dsh-memory-manager/src/activity-health-check.js",
@@ -233,7 +233,7 @@
     },
     "memory/src/daily-archive.js": {
       "source": "dsh-memory-manager/src/daily-archive.js",
-      "sha256": "97af318c4ff36a2b861db64d606be8fd0a4a7237d040e365a067484477e1f22b"
+      "sha256": "6aea1b45d140ec7cd60d08ede25192ccb5e254dfa4a9d7ace7c528f88b7e4d7f"
     },
     "memory/src/dao-shape.js": {
       "source": "dsh-memory-manager/src/dao-shape.js",
@@ -419,6 +419,10 @@
       "source": "dsh-memory-manager/tests/archive-order.test.js",
       "sha256": "ecf571cae1e16604919fb211ac574a4ccf1c326a97bd014178b8bee7fcb3c72a"
     },
+    "memory/tests/archive-rename-refusal.test.js": {
+      "source": "dsh-memory-manager/tests/archive-rename-refusal.test.js",
+      "sha256": "6003d4ca7be507162994d14ac055610f98127c9959bb27073f2220bfd6c9f5f7"
+    },
     "memory/tests/axiom-candidate.test.js": {
       "source": "dsh-memory-manager/tests/axiom-candidate.test.js",
       "sha256": "1b8ae5db6f9917b38f13c56bd2c5478072ef2efc93c44fa87bc4f6a2dc737042"
@@ -509,11 +513,15 @@
     },
     "memory/tests/daily-archive-compat.test.js": {
       "source": "dsh-memory-manager/tests/daily-archive-compat.test.js",
-      "sha256": "1baffba7627efe3f57300ac19128d3ea6f724ce2e768eac22480d4691c977837"
+      "sha256": "4bbe218d235abe45bbf61b6b551e05316a7f542599cc6088c675dbe90279b776"
+    },
+    "memory/tests/daily-archive-fail-closed.test.js": {
+      "source": "dsh-memory-manager/tests/daily-archive-fail-closed.test.js",
+      "sha256": "11c8cdba2405815e8c6dd161f6616ca60f8564cbbe3a264d7ee633d420a84e94"
     },
     "memory/tests/daily-archive-rename-protocol.test.js": {
       "source": "dsh-memory-manager/tests/daily-archive-rename-protocol.test.js",
-      "sha256": "dc8768c8efb8b638705efb3d203a0684edb31586bf6f83b9412526a3bdffa328"
+      "sha256": "02c4809c569f2055a6a61aa72cc3369391f59adb5995deab12f7190f77dc60c9"
     },
     "memory/tests/daily-archive-scheduler-paused.test.js": {
       "source": "dsh-memory-manager/tests/daily-archive-scheduler-paused.test.js",
@@ -521,7 +529,7 @@
     },
     "memory/tests/daily-archive.test.js": {
       "source": "dsh-memory-manager/tests/daily-archive.test.js",
-      "sha256": "ba8174066f34188ef5e52f79e0d24f757a55f37b1907a1b60a6d0c0a5a356c5c"
+      "sha256": "b63dcf8dea3eff5425fc895373421aadc9239beee153e177c4c75106f2172b03"
     },
     "memory/tests/daily-capture-alias.test.js": {
       "source": "dsh-memory-manager/tests/daily-capture-alias.test.js",
@@ -549,7 +557,7 @@
     },
     "memory/tests/daily-section-strict.test.js": {
       "source": "dsh-memory-manager/tests/daily-section-strict.test.js",
-      "sha256": "45fbb09d3f6cd3c4244ffcd01eb90bcd3657b2ebbff8c26672427481f82b7094"
+      "sha256": "802bfbbed8647c26a3bb7ae9ffa6baffc45615a88a1e90aa22b90d31e82d3cd5"
     },
     "memory/tests/dao-archive-safety.test.js": {
       "source": "dsh-memory-manager/tests/dao-archive-safety.test.js",
@@ -577,7 +585,7 @@
     },
     "memory/tests/delete-uncertain.test.js": {
       "source": "dsh-memory-manager/tests/delete-uncertain.test.js",
-      "sha256": "cce2e159a6415b43130e02fe3b250e8fdbcd1a448622963a232b23f347587207"
+      "sha256": "043a990d314ec29385a124ee1957eba1a3b03ccd7d953965d11d5e4d1400214c"
     },
     "memory/tests/destructive-entry-pause.test.js": {
       "source": "dsh-memory-manager/tests/destructive-entry-pause.test.js",
@@ -977,11 +985,11 @@
     },
     "memory/tests/skill-activation-quality-gate.test.js": {
       "source": "dsh-memory-manager/tests/skill-activation-quality-gate.test.js",
-      "sha256": "dd626c3b35249fd6c8114b62f4283154dc78ea7eb8d85d928e6e50eb1af7f6a5"
+      "sha256": "6dbb8e9be8d0661c98257c839cd41516ca28efdd16b8c8967a52dea010909d79"
     },
     "memory/tests/skill-activation-route.test.js": {
       "source": "dsh-memory-manager/tests/skill-activation-route.test.js",
-      "sha256": "89d0377b764b2f386528b6dc10538ccf452577dd0e9f633401c55a00b63d9d15"
+      "sha256": "27fcb56fab49a7dd61e5cd558d789d80593b5b8d131aae013130aa85ad5414a8"
     },
     "memory/tests/skill-aging.test.js": {
       "source": "dsh-memory-manager/tests/skill-aging.test.js",
@@ -993,7 +1001,7 @@
     },
     "memory/tests/skill-history-exclusive.test.js": {
       "source": "dsh-memory-manager/tests/skill-history-exclusive.test.js",
-      "sha256": "58e0d81c0b010b923dff5e4a699de997fcae49b70d6d3fb8fe19a0796ff13878"
+      "sha256": "7543ed25229c943af940417bb3ce698c1028f4031392235b26637538b8007844"
     },
     "memory/tests/skill-pyramid.test.js": {
       "source": "dsh-memory-manager/tests/skill-pyramid.test.js",
@@ -1017,7 +1025,7 @@
     },
     "memory/tests/stat-exists-safety.test.js": {
       "source": "dsh-memory-manager/tests/stat-exists-safety.test.js",
-      "sha256": "3541f591212e213b768d5a83e51c0243b5b6b1bbdd5d4d28ca0a897adfbf5bd9"
+      "sha256": "d4999ff0d79cfd302655da17417b7066ddaccfd774bfbaa3f4faf3e4fb4267ae"
     },
     "memory/tests/summary-reconcile.test.js": {
       "source": "dsh-memory-manager/tests/summary-reconcile.test.js",

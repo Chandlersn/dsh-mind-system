@@ -42,6 +42,9 @@
  *
  * ## 5.30.0 · rename-first primitive (`archiveDayRenameFirst`)
  *
+ * This protocol is paused: an open writer may continue after a settle-read.
+ * The exported entry point refuses before any filesystem mutation.
+ *
  * The channel above ends in a `read` + `unlink` on the live source path, so an
  * independent writer that appends between the final read and the unlink loses
  * its bytes while the caller still reports success. `archiveDayRenameFirst`
@@ -280,6 +283,10 @@ export async function archiveDailyMonths(root, { today } = {}) {
 	if (typeof currentDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(currentDay.trim())) {
 		throw new TypeError(`today must be YYYY-MM-DD（收到：${String(currentDay).slice(0, 24)}）`);
 	}
+	// Stop before any archive or ledger write until source deletion is safe across processes.
+	const error = new Error('safe_delete_unavailable: daily archiving is paused until concurrent deletion is safe');
+	error.code = 'safe_delete_unavailable';
+	throw error;
 	currentDay = currentDay.trim();
 	const currentMonth = currentDay.slice(0, 7);
 	const result = { archived: [], skipped: [], errors: [] };
@@ -762,6 +769,8 @@ export async function archiveDayRenameFirst(root, date, options = {}) {
 	if (!isValidDate(trimmed)) {
 		return outcome('invalid_source', { date: typeof date === 'string' ? date : String(date ?? ''), reason: 'invalid_date' });
 	}
+	// Renaming to staging cannot prove that another open handle has stopped writing.
+	return outcome('safe_delete_unavailable', { date: trimmed, code: 'safe_delete_unavailable' });
 	// `now` is accepted for signature stability; the protocol needs no clock.
 	void options;
 
