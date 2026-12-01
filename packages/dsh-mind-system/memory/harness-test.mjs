@@ -1650,7 +1650,9 @@ async function seedExistingActive(name) {
 // Re-crystallization archives the superseded body before overwriting it —
 // receipts promised "git is the archive" while the skill store is NOT a repo.
 const reCry = await T.memory_skill.execute({ action: 'crystallize', name: 'bundle-path-skill', summary: '包路径回归（重结晶）', when: '包路径回归', procedure: ['一', '二'], verification: '写入宿主包', sources: ['测试功能'] }, exec);
-const histDir = path.join(skillRoot, '.history');
+// Per-bundle history since 2026-12-01: a shared root .history collided across
+	// skills and could not be read back for one bundle.
+	const histDir = path.join(skillRoot, 'bundle-path-skill', '.history');
 const { readdir: rdTmp } = await import('node:fs/promises');
 const histFiles = (await rdTmp(histDir).catch(() => [])).filter((n) => n.startsWith('bundle-path-skill-'));
 ok(reCry.warnings.some((w) => w.includes('.history')) && histFiles.length === 1, 're-crystallize archives the old body to .history/ before overwriting');
@@ -1813,7 +1815,9 @@ ok(!('hostName' in T.memory_skill.parameters) && !('bundlePath' in T.memory_skil
 	// Re-crystallize KEEPS the lifecycle (the 5.17.0 thorn): activating then
 	// improving must not silently demote.
 	const keepCry = await T.memory_skill.execute(
-		{ action: 'crystallize', name: privName, summary: '重结晶但应保持 active', when: '内部用', procedure: ['一', '二'], verification: '状态不丢', sources: ['测试功能'] },
+		// A LIVE rewrite needs a stated basis since 2026-12-01; this fixture supplies
+		// one so the assertion still tests "lifecycle is kept", not "gate blocks it".
+		{ action: 'crystallize', name: privName, summary: '重结晶但应保持 active', when: '内部用', procedure: ['一', '二'], verification: '状态不丢', sources: ['测试功能'], changeReason: '真实使用中发现第二步缺少前提说明，需要补全。' },
 		exec,
 	);
 	ok(keepCry.status === 'active', 're-crystallization keeps status=active');

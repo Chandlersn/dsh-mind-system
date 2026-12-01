@@ -13,7 +13,9 @@ async function fixture(t) {
   const skills = path.join(home, 'skills');
   const name = 'exclusive-history';
   const skillFile = path.join(skills, name, 'SKILL.md');
-  const history = path.join(skills, '.history', `${name}-${localDateStr()}.md`);
+  // History lives INSIDE the bundle since 2026-12-01: one shared root-level
+	// .history collided across skills and could not be read back per bundle.
+	const history = path.join(skills, name, '.history', `${name}-${localDateStr()}.md`);
   const oldSkill = Buffer.from('---\nname: exclusive-history\nstatus: active\nagent_created: true\n---\n\nOriginal skill content.\n');
   await mkdir(root, { recursive: true });
   await mkdir(path.dirname(skillFile), { recursive: true });
@@ -40,6 +42,10 @@ async function fixture(t) {
   const run = () => tool.execute({
     action: 'crystallize', name, summary: 'new summary', when: 'new trigger',
     procedure: ['first action', 'second action'], verification: 'verify result', sources: ['example'],
+    // Rewriting a LIVE skill needs a stated basis since 2026-12-01; without it
+    // the draft is demoted to candidate and this test would be asserting the
+    // wrong lifecycle.
+    changeReason: '真实任务里第二步缺少参数说明，需要补全命令。',
   }, {});
   return { home, root, skills, name, skillFile, history, oldSkill, run };
 }

@@ -78,7 +78,7 @@ for (const [kind, code] of [['skill', 'EIO'], ['capability', 'EIO'], ['skill', '
     assert.deepEqual(await readFile(f.index), f.indexBytes);
     await missing(path.join(f.root, '.write-ledger.jsonl'));
     await missing(path.join(f.root, '.usage.jsonl'));
-    if (kind === 'skill') await missing(path.join(f.skills, '.history'));
+    if (kind === 'skill') await missing(path.join(f.skills, 'example', '.history'));
   });
 }
 

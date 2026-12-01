@@ -3677,6 +3677,7 @@ function memorySkillTool(opts, hooks = {}) {
 		parameters: {
 			action: { type: 'string', required: true, enum: ['candidates', 'crystallize', 'activate', 'retire', 'sweep', 'feedback', 'list', 'read', 'delete'], description: 'candidates=看提名；crystallize=结晶一份技能；activate/retire=生命周期；sweep=陈旧扫描（active 长期未用转 stale，更久未用移入 skills/.archive/，从不删除；dryRun 只报告）；feedback=记录一次使用中的受挫（哪一步、哪种问题），累积后给出定向改写建议；delete=删除技能文件与索引行（该动作因并发无损删除不可用而暂停，有效请求在写入前以 safe_delete_unavailable 失败）；list/read=查。' },
 			dryRun: { type: 'boolean', description: 'sweep 时只报告将发生的变更，不写盘、不移动目录。' },
+			changeReason: { type: 'string', description: 'crystallize 改写已在用（active）技能时必填：为什么改、依据是什么。没有依据的改写会被降为 candidate，原版继续发布。' },
 			feedbackKind: { type: 'string', enum: ['missing', 'ambiguous', 'drift'], description: 'feedback 用：missing=技能没覆盖到这种情况；ambiguous=照做时读不懂该怎么执行；drift=照做了但产出违反约束。' },
 			step: { type: 'integer', description: 'feedback 用：出问题的是第几步（对应「## 调用步骤」的序号）。给了就能给出"重点改第 N 步"的具体建议。' },
 			detail: { type: 'string', description: 'feedback 用：当时具体卡在哪（一句现象即可）。' },
@@ -4114,6 +4115,28 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				// been refused at activation. Applies to candidates too: if the new
 				// draft fails, it simply stays a candidate and the receipt says why.
 				if (priorStatus === 'active') {
+					// EVIDENCE BINDING (2026-12-01, user: "有依才能出据"). Rewriting a live
+					// skill used to need only a well-formed body, so any draft could
+					// displace a version that real tasks had validated. A live skill may
+					// now be rewritten ONLY against something the caller can point at:
+					// recorded in-use feedback, or an explicit reason. Otherwise demote to
+					// candidate and keep the validated version published until evidence
+					// exists — the old bytes stay in .history/ either way.
+					// One `feedback` row is not enough: that would let a single complaint
+					// rewrite a proven procedure. The bar matches skillRevisionHints.
+					const reasonText = oneLine(args.changeReason ?? '');
+					const feedbackRows = (await readUsage(root, 90)).filter((r) => r.kind === 'feedback' && String(r.href ?? '') === `skills/${name}/SKILL.md`);
+					const hasBasis = reasonText.length >= 10 || feedbackRows.length >= 3;
+					if (!hasBasis) {
+						priorStatus = 'candidate';
+						body = buildBody(priorStatus);
+						warnings.push(
+							`改写在用技能缺少依据，已自动降为 candidate（原 ${skillGenerationOf(existing)} 版仍保持发布）：` +
+							'请提供 changeReason（为什么改，至少 10 个字），或先用 memory_skill(feedback) 累积同类受挫。',
+						);
+					}
+				}
+				if (priorStatus === 'active') {
 					const quality = checkSkillQuality(name, body);
 					if (!quality.ok) {
 						priorStatus = 'candidate';
@@ -4132,7 +4155,12 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				// replacing it. Only one slot exists per day; if occupied, its
 				// provenance cannot be established here, so preserve it and stop.
 				if (existing !== undefined) {
-					const histDir = path.join(dir, '.history');
+					// One history directory PER SKILL (2026-12-01). `dir` is the skills ROOT, so
+					// joining it directly put every skill's snapshots in one shared
+					// .history/ — histories would collide across skills and could not be
+					// read back per bundle. The bundle directory is the unit, so archive
+					// inside it.
+					const histDir = path.join(path.dirname(p), '.history');
 					const histFile = path.join(histDir, `${name}-${date}.md`);
 					try {
 						await mkdir(histDir, { recursive: true });
@@ -4151,7 +4179,15 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 					}
 				}
 				await writeText(p, body);
-				await appendUsage(root, { href: `skills/${name}/SKILL.md`, kind: 'lifecycle', note: created ? `结晶（${priorStatus}）` : `重结晶（保留 ${priorStatus}）` });
+				await appendUsage(root, {
+					href: `skills/${name}/SKILL.md`,
+					kind: 'lifecycle',
+					note: created ? `结晶（${priorStatus}）` : `重结晶（保留 ${priorStatus}）`,
+					// The basis travels WITH the event: a later reader can tell why this
+					// revision replaced the previous one instead of trusting the note.
+					generation: skillGenerationOf(body),
+					...(oneLine(args.changeReason ?? '') ? { changeReason: oneLine(args.changeReason) } : {}),
+				});
 				const st = await stat(p);
 				const item = { name, status: priorStatus, summary, updated: st.mtime.toISOString() };
 				await syncIndexRow(item);

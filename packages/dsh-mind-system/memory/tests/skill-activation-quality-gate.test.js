@@ -258,6 +258,54 @@ test('feedback on a skill that does not exist is refused, not silently stored', 
 	await assert.rejects(f.tool.execute({ action: 'feedback', name: 'nope', feedbackKind: 'drift', detail: 'x' }, {}), /技能库里没有/);
 });
 
+test('rewriting a live skill without a basis demotes it instead of displacing it', async (t) => {
+	// "有依才能出据": a proven version may only be replaced against something the
+	// caller can point at. No changeReason and no accumulated feedback → the new
+	// draft drops to candidate, and the validated bytes stay in .history/.
+	const f = await fixture(t, { status: 'active' });
+	const before = await readFile(f.bundle, 'utf8');
+	const result = await f.tool.execute({
+		action: 'crystallize', name: 'example', summary: '改版', when: '需要示例流程时',
+		procedure: ['读取输入。', '写出结果。'], verification: '回读确认。', sources: ['functions/example.md'],
+	}, {});
+	assert.equal(result.status, 'candidate', 'an unbasis-ed rewrite must not stay live');
+	assert.ok(result.warnings.some((w) => w.includes('缺少依据')), result.warnings.join('|'));
+	// The superseded version is archived for comparison, not silently lost.
+	const histDir = path.join(path.dirname(f.bundle), '.history');
+	const hist = await readdir(histDir);
+	assert.ok(hist.length >= 1, 'the superseded version is archived');
+	const archived = await readFile(path.join(histDir, hist[0]), 'utf8');
+	assert.equal(archived, before, 'the archive holds the PREVIOUS body byte-for-byte');
+});
+
+test('a stated basis lets the rewrite keep the live status', async (t) => {
+	const f = await fixture(t, { status: 'active' });
+	const result = await f.tool.execute({
+		action: 'crystallize', name: 'example', summary: '改版', when: '需要示例流程时',
+		procedure: ['读取输入。', '写出结果。'], verification: '回读确认。', sources: ['functions/example.md'],
+		changeReason: '真实任务里连续两次卡在第二步，需要把命令写全。',
+	}, {});
+	assert.equal(result.status, 'active', 'a documented basis keeps the live version live');
+});
+
+test('the basis is recorded on the lifecycle event for later inspection', async (t) => {
+	const f = await fixture(t, { status: 'active' });
+	await f.tool.execute({
+		action: 'crystallize', name: 'example', summary: '改版', when: '需要示例流程时',
+		procedure: ['读取输入。', '写出结果。'], verification: '回读确认。', sources: ['functions/example.md'],
+		changeReason: '真实任务里连续两次卡在第二步，需要把命令写全。',
+	}, {});
+	const dir = path.join(f.root, '.usage');
+	const files = await readdir(dir).catch(() => []);
+	let usage = '';
+	for (const n of files.filter((x) => x.endsWith('.jsonl'))) usage += await readFile(path.join(dir, n), 'utf8').catch(() => '');
+	const rows = usage.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+	const row = rows.find((r) => r.kind === 'lifecycle' && typeof r.changeReason === 'string');
+	assert.ok(row, 'the lifecycle row carries the reason');
+	assert.match(row.changeReason, /第二步/);
+	assert.match(String(row.generation), /^[0-9a-f]{8}$/, 'the event is bound to the new content generation');
+});
+
 test('already active and externally owned skills retain their existing boundaries', async (t) => {
 	const active = await fixture(t, { status: 'active' });
 	const beforeActive = await snapshot(active);
