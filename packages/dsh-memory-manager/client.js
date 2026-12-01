@@ -45,7 +45,6 @@ window.__ModuleLoader__.load({
 			// 架构图（2026-11-16 用户要求）：把五层结构、真实数据流和闭环画出来。
 			// 它的每个数字都来自 /overview 的真实 counts/usage，不画不可观测的东西。
 			{ key: 'arch', label: '架构', icon: '◈' },
-			{ key: 'index', label: '索引', icon: '☰' },
 			{ key: 'functions', label: '功能', icon: '⬡' },
 			{ key: 'insights', label: '思想', icon: '✦' },
 			// 道层（dao/）——最抽象的一层。此前它没有导航项，所以即使文件存在，
@@ -206,13 +205,18 @@ window.__ModuleLoader__.load({
 [data-dmo=insight-detail] .dmo-gcard-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 [data-dmo=skill-row] .dmo-row-sum{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal}
 .dmo-arch-canvas{overflow-x:auto}
+.dmo-arch-svg .dmo-edge,.dmo-arch-svg .dmo-flow-pulse,.dmo-arch-svg .dmo-edge-label{pointer-events:none}
+.dmo-arch-svg .dmo-node.clickable{outline:none;touch-action:manipulation;user-select:none}
+.dmo-arch-svg .dmo-node.clickable:focus-visible .dmo-node-box{stroke:var(--dsw-alias-state-business-primary);stroke-width:3}
 .dmo-arch-svg{display:block;width:100%;max-width:900px;height:auto;overflow:hidden;margin-inline:auto}
 .dmo-arch-canvas.expanded .dmo-arch-svg{min-width:1000px;max-width:1280px}
-.dmo-arch-tools{position:sticky;left:0;display:flex;justify-content:flex-end;margin-bottom:2px}
-.dmo-arch-tools .dmo-btn{height:30px;border:1px solid var(--dsw-alias-border-l3)}
+.dmo-arch-tools{position:sticky;left:0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+.dmo-arch-hint{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dmo-arch-hint strong{font-weight:600;color:var(--dsw-alias-label-primary)}
+.dmo-arch-tools .dmo-btn{flex:none;height:30px;border:1px solid var(--dsw-alias-border-l3)}
 .dmo-node.clickable:focus-visible .dmo-node-box,.dmo-node.clickable:hover .dmo-node-box{stroke-width:2}
 .dmo-node.clickable:focus-visible .dmo-node-box{stroke:var(--dsw-alias-state-business-primary)}
-.dmo-node .dmo-node-box{fill:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 72%,transparent);
+.dmo-node .dmo-node-box{fill:none;
   /* A box outline must be VISIBLE (2026-12-01). The border-l3 token resolved to
      near-transparent black on the light theme (measured: rgb(0 0 0 / 0.10)), so
      every layer box read as an open area rather than a region. Derived from the
@@ -220,10 +224,10 @@ window.__ModuleLoader__.load({
   stroke:color-mix(in srgb,var(--dsw-alias-label-secondary) 55%,transparent);
   stroke-width:1.4;transition:stroke .16s ease,fill .16s ease}
 .dmo-node.clickable{cursor:pointer}
+.dmo-node.clickable .dmo-node-box{fill:color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,var(--dsw-alias-bg-layer-1))}
 .dmo-node.clickable:hover .dmo-node-box{stroke:color-mix(in srgb,var(--dsw-alias-state-business-primary) 70%,transparent);
-  fill:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent)}
-.dmo-node.accent .dmo-node-box{fill:color-mix(in srgb,var(--dsw-alias-state-business-primary) 9%,var(--dsw-alias-bg-layer-2));
-  stroke:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}
+  fill:color-mix(in srgb,var(--dsw-alias-state-business-primary) 21%,var(--dsw-alias-bg-layer-1))}
+.dmo-node.accent .dmo-node-box{stroke:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}
 .dmo-node-tier{font-size:9px;letter-spacing:.08em;text-transform:uppercase;fill:var(--dsw-alias-label-dimmed);font-weight:600}
 .dmo-node-name{font-size:12.5px;font-weight:650;fill:var(--dsw-alias-label-primary)}
 .dmo-count-n{font-size:19px;font-weight:700;fill:var(--dsw-alias-state-business-primary);font-variant-numeric:tabular-nums}
@@ -231,12 +235,14 @@ window.__ModuleLoader__.load({
 .dmo-node-role{font-size:9.5px;fill:var(--dsw-alias-label-tertiary)}
 .dmo-edge{fill:none;stroke-width:1.6}
 .dmo-edge.business{stroke:var(--dsw-alias-state-business-primary)}
-.dmo-edge.flow-active{stroke-width:3.5;stroke-dasharray:8 6;stroke-linecap:round;animation:dmo-flow 0.7s linear infinite}
-/* Completed observations replay briefly, then retain their distinct dotted stroke. */
-.dmo-edge.flow-finished{stroke-width:3.5;stroke-linecap:round;animation:dmo-finished .8s ease-out 1}
-@keyframes dmo-flow{to{stroke-dashoffset:-14}}
-@keyframes dmo-finished{to{stroke-dashoffset:-20}}
-@media (prefers-reduced-motion:reduce){.dmo-edge.flow-active,.dmo-edge.flow-finished{animation:none}}
+.dmo-edge.flow-active{stroke-width:2;opacity:.55}
+.dmo-edge.flow-finished{stroke-width:2.4;stroke-linecap:round}
+.dmo-flow-pulse{fill:none;stroke-width:3.4;stroke-linecap:round;stroke-dasharray:7 19}
+.dmo-flow-pulse.active{stroke:var(--dsw-alias-state-business-primary);animation:dmo-flow .82s linear infinite}
+.dmo-flow-pulse.finished{stroke:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-business-primary));animation:dmo-finished 1.45s linear both}
+@keyframes dmo-flow{to{stroke-dashoffset:-26}}
+@keyframes dmo-finished{0%{stroke-dashoffset:0;opacity:1}70%{opacity:1}100%{stroke-dashoffset:-52;opacity:0}}
+@media(prefers-reduced-motion:reduce){.dmo-flow-pulse{display:none}.dmo-edge.flow-active{opacity:1;stroke-width:3}}
 .dmo-edge.ok{stroke:var(--dsw-alias-state-success-primary)}
 .dmo-edge.danger{stroke:var(--dsw-alias-state-error-primary);stroke-dasharray:5 4}
 /* Degraded-but-alive (e.g. the SAG channel answers but rejects the key): a
@@ -522,8 +528,9 @@ window.__ModuleLoader__.load({
    flex row here. The earlier flex override made the search box and the two
    header buttons stretch into full-height blocks, because grid children that
    were never given a size fell back to their flex item defaults. */
-.dmo-header{grid-template-columns:minmax(0,1fr) auto;gap:16px 28px;padding:28px 26px 22px;border-bottom:.5px solid var(--dsw-alias-border-l2)}
-.dmo-header-side{align-items:flex-end;gap:12px}
+.dmo-header{grid-template-columns:minmax(0,1fr) auto;gap:12px 24px;padding:18px 26px 14px;border-bottom:.5px solid var(--dsw-alias-border-l2)}
+.dmo-header-side{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+.dmo-header-side .dmo-statusbar{order:1}
 .dmo-title{white-space:nowrap}
 .dmo-search{min-width:160px;max-width:100%;height:36px;padding:0 10px;gap:8px;border-color:var(--dsw-alias-border-l3);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 80%,transparent);backdrop-filter:blur(8px);transition:border-color .15s ease,box-shadow .15s ease}
 .dmo-search:focus-within,.dmo-filter:focus-visible{border-color:var(--dsw-alias-state-business-primary);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-business-primary) 25%,transparent)}
@@ -540,8 +547,8 @@ window.__ModuleLoader__.load({
 .dmo-sec{border-radius:var(--dsw-radius-lg)}.dmo-sec-head{min-height:44px;padding:10px 14px;font-weight:600}.dmo-sec-body{min-width:0;padding:10px 16px 14px}
 .dmo-md{line-height:1.7;overflow-wrap:anywhere}.dmo-md p,.dmo-md ul{margin:8px 0}.dmo-md pre,.dmo-table-wrap{max-width:100%;box-sizing:border-box}.dmo-crumbs{flex-wrap:wrap;overflow-wrap:anywhere}
 .dmo-row-btn:focus-visible,.dmo-row-del:focus-visible,.dmo-switch:focus-visible,.dmo-code-copy:focus-visible,.dmo-link:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
-@media (max-width:720px){.dmo-header{padding:14px 12px 12px}.dmo-sub{flex-basis:100%;order:2}.dmo-hero-actions .dmo-search{width:100%;min-width:0}.dmo-header>.dmo-btn{order:4}.dmo-body{padding:12px}.dmo-tabs{overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;padding:0 2px 8px;gap:2px}.dmo-tabs .dmo-nav{width:auto;white-space:nowrap;flex:none}.dmo-tabs>div{flex:none;margin-top:0!important;border-top:0!important;padding-top:0!important}.dmo-main{min-height:0}.dmo-card{padding:14px}.dmo-tl-when{width:auto;min-width:52px}}
-@container dmo-panel (max-width:720px){.dmo-header{padding:14px 12px 12px}.dmo-sub{flex-basis:100%;order:2}.dmo-hero-actions .dmo-search{width:100%;min-width:0}.dmo-header>.dmo-btn{order:4}.dmo-body{padding:12px}.dmo-tabs{overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;padding:0 2px 8px;gap:2px}.dmo-tabs .dmo-nav{width:auto;white-space:nowrap;flex:none}.dmo-tabs>div{flex:none;margin-top:0!important;border-top:0!important;padding-top:0!important}.dmo-main{min-height:0}.dmo-card{padding:14px}.dmo-tl-when{width:auto;min-width:52px}}
+@media (max-width:720px){.dmo-header{grid-template-columns:minmax(0,1fr);padding:14px 12px 12px}.dmo-header-side,.dmo-hero-actions{justify-content:flex-start}.dmo-sub{flex-basis:100%;order:2}.dmo-hero-actions .dmo-search{width:100%;min-width:0}.dmo-header>.dmo-btn{order:4}.dmo-body{padding:12px}.dmo-tabs{overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;padding:0 2px 8px;gap:2px}.dmo-tabs .dmo-nav{width:auto;white-space:nowrap;flex:none}.dmo-tabs>div{flex:none;margin-top:0!important;border-top:0!important;padding-top:0!important}.dmo-main{min-height:0}.dmo-card{padding:14px}.dmo-tl-when{width:auto;min-width:52px}}
+@container dmo-panel (max-width:720px){.dmo-header{grid-template-columns:minmax(0,1fr);padding:14px 12px 12px}.dmo-header-side,.dmo-hero-actions{justify-content:flex-start}.dmo-sub{flex-basis:100%;order:2}.dmo-hero-actions .dmo-search{width:100%;min-width:0}.dmo-header>.dmo-btn{order:4}.dmo-body{padding:12px}.dmo-tabs{overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;padding:0 2px 8px;gap:2px}.dmo-tabs .dmo-nav{width:auto;white-space:nowrap;flex:none}.dmo-tabs>div{flex:none;margin-top:0!important;border-top:0!important;padding-top:0!important}.dmo-main{min-height:0}.dmo-card{padding:14px}.dmo-tl-when{width:auto;min-width:52px}}
 @media (prefers-reduced-motion:reduce){.dmo-root *,.dmo-root *::before,.dmo-root *::after{scroll-behavior:auto!important;transition-duration:0s!important;animation-duration:0s!important;animation-iteration-count:1!important}}
 `;
 
@@ -1236,118 +1243,14 @@ window.__ModuleLoader__.load({
 			element.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
 		}
 
-		function IndexTables({ text, onNavigate }) {
+		function IndexNotes({ text, onNavigate }) {
 			const { sections } = splitSections(text);
-			// Block registry: heading prefix → block identity (tone + icon + kind).
-			// Order here is the order the page renders, NOT the file order, so the
-			// four structural blocks stay together and the prose blocks sink.
-			const BLOCKS = [
-				{ re: /^功能模块索引/, key: 'functions', name: '功能域', icon: '⬡', tone: 'a', hint: '可复跑的操作，一层一个文件' },
-				{ re: /^创新优化思想索引/, key: 'insights', name: '创新优化思想', icon: '✦', tone: 'b', hint: '可重套的原则，回链来源功能域' },
-				{ re: /^道层/, key: 'dao', name: '道', icon: '☯', tone: 'c', hint: '最抽象命题，由 ≥5 条法萃取' },
-				{ re: /^能力台账/, key: 'capabilities', name: '能力台账', icon: '⚒', tone: 'd', hint: '外部工具 / MCP / CLI' },
-				{ re: /^技能台账/, key: 'skills', name: '技能库', icon: '⌘', tone: 'd', hint: '结晶成宿主目录包的操作程序' },
-				{ re: /^决策共识/, key: 'consensus', name: '决策共识 / 规范', icon: '§', tone: 'e', hint: '跨功能、约束级——违反即出事故' },
-				{ re: /^环境常量/, key: 'env', name: '环境常量', icon: '⚑', tone: 'e', hint: '易忘的机器事实（路径、开关）' },
-			];
-			const blocks = [];
-			for (const b of BLOCKS) {
-				const sec = sections.find((s) => b.re.test(s.heading));
-				if (!sec) continue;
-				const tables = subTablesOf(sec);
-				// Counting rule: a block's "how many items" must reflect what the block
-				// actually holds, and MEMORY.md uses three shapes for the same idea —
-				// table rows, bullet lines, and PROSE that carries inline links (道层 is
-				// one quoted paragraph with `[name](dao/x.md)` inside it). Counting only
-				// bullets reported 道 as 0 while the nav badge said 2 — the block said
-				// the opposite of the truth. So: table rows > bullet lines > md links.
-				let rows = 0;
-				if (tables.length) {
-					for (const t of tables) rows += Math.max(0, t.rows.length - 1);
-				} else {
-					const bullets = sec.body.split('\n').filter((l) => /^\s*[-*]\s+\S/.test(l)).length;
-					const links = new Set((sec.body.match(/\]\([^)]+\.md\)/g) ?? []).map((m) => m.slice(1)));
-					rows = bullets || links.size;
-				}
-				blocks.push({ ...b, sec, tables, rows });
-			}
-			if (!blocks.length) return null;
-			const total = blocks.reduce((n, b) => n + b.rows, 0);
-			return h(
-				'div',
-				{ style: { display: 'flex', flexDirection: 'column', gap: 12 }, 'data-dmo': 'index-blocks' },
-				// Summary strip: what the whole index holds, one number per block.
-				h(
-					'div',
-					{ className: 'dmo-idx-summary', 'data-dmo': 'index-summary' },
-					h('span', { className: 'dmo-idx-total' }, [h('b', { key: 'n' }, String(total)), h('span', { key: 'u' }, ' 条索引项')]),
-					blocks.map((b) =>
-						h(
-							'button',
-							{ key: `s${b.key}`, type: 'button', className: `dmo-idx-pill tone-${b.tone}`, onClick: () => { const block = document.getElementById(`dmo-idx-${b.key}`); block?.focus({ preventScroll: true }); scrollToSection(block); }, title: b.hint, 'data-dmo': `index-pill-${b.key}` },
-							h('span', { className: 'dmo-idx-pill-ico' }, b.icon),
-							b.name,
-							h('span', { className: 'dmo-idx-pill-n' }, String(b.rows)),
-						),
-					),
-				),
-				blocks.map((b) =>
-					h(
-						'div',
-						{ key: b.key, id: `dmo-idx-${b.key}`, tabIndex: -1, role: 'region', 'aria-label': b.name, className: `dmo-idx-block tone-${b.tone}`, 'data-dmo': `index-block-${b.key}` },
-						h(
-							'div',
-							{ className: 'dmo-idx-block-head' },
-							h('span', { className: 'dmo-idx-block-ico' }, b.icon),
-							h('h3', { className: 'dmo-idx-block-title' }, b.name),
-							h('span', { className: 'dmo-idx-block-n' }, `${b.rows} 条`),
-							h('span', { className: 'dmo-idx-block-hint' }, b.hint),
-						),
-						b.tables.length
-							? h(
-									'div',
-									{ className: 'dmo-idx-block-body' },
-									b.tables.map((t, ti) => {
-										const rows = t.rows.slice();
-										const head = rows.shift() ?? [];
-										return h(
-											'section',
-											{ key: `t${ti}` },
-											// Only show a sub-title when the parent section was split.
-											b.tables.length > 1 && t.title !== b.sec.heading
-												? h('div', { className: 'dmo-idx-sub' }, t.title.replace(`${b.sec.heading} · `, ''))
-												: null,
-											h(
-												'table',
-												{ className: 'dmo-table dmo-idx-table' },
-												[
-													h('thead', { key: 'h' }, h('tr', null, head.map((c, x) => h('th', { key: x }, plain(c))))),
-													h(
-														'tbody',
-														{ key: 'b' },
-														rows.map((cells, y) => {
-															const href = cells.map((c) => /\]\(([^)]+\.md)\)/.exec(c)?.[1]).find(Boolean);
-															const target = href ? resolveHref(href, '') : null;
-															return h(
-																'tr',
-																{
-																	key: y, className: target ? 'dmo-idx-row' : undefined,
-																	onClick: target && onNavigate ? () => onNavigate(target) : undefined,
-																	title: target ? `打开 ${target.name}` : undefined,
-																},
-																cells.map((c, x) => h('td', { key: x, className: x === 0 ? 'dmo-idx-name' : undefined }, inline(c, `r${y}-${x}`, '', onNavigate))),
-															);
-														}),
-													),
-												],
-											),
-										);
-									}),
-								)
-							: h('div', { className: 'dmo-idx-block-body' }, h(MarkdownBody, { text: b.sec.body, zone: '', onNavigate })),
-					),
-				),
-			);
+			const notes = sections.filter(({ heading }) => /^(决策共识|环境常量|细节指针)/.test(heading));
+			if (!notes.length) return h('p', { className: 'dmo-measure-x' }, '暂无补充内容。');
+			return h('div', { 'data-dmo': 'index-notes', style: { display: 'grid', gap: 12 } },
+				notes.map(({ heading, body }, i) => h(Card, { key: i, 'data-dmo': 'index-note' },
+					h('h3', { className: 'dmo-h2' }, heading),
+					h(MarkdownBody, { text: body, zone: '', onNavigate }))));
 		}
 
 		// ---------------------------------------------------------------------
@@ -1491,16 +1394,10 @@ window.__ModuleLoader__.load({
 							),
 						)
 					: null,
-				kind === 'index' ? h(IndexTables, { text: text ?? '', onNavigate }) : null,
-				preamble && kind !== 'index'
+				preamble
 					? h(Card, { tight: true }, h(MarkdownBody, { text: preamble, zone: view.zone, onNavigate }))
 					: null,
-				// The index page is FULLY rendered by IndexTables (every block, tables and
-				// prose alike). Rendering the non-table sections again here duplicated the
-				// consensus/env blocks and left them outside their blocks' styling.
-				kind === 'index'
-					? null
-					: h(
+				h(
 							'div',
 							{ style: { display: 'flex', flexDirection: 'column', gap: 6 } },
 							shown.map(({ s, i }) => h(Section, { key: `${s.heading}-${i}`, index: i, section: s, open: Boolean(open[i]), onToggle: (x) => setOpen((m) => ({ ...m, [x]: !m[x] })), zone: view.zone, onNavigate, registerRef, preserveOrder: Boolean(view.candidate) })),
@@ -1556,7 +1453,7 @@ window.__ModuleLoader__.load({
 			return result('采集结果未知');
 		}
 
-		function buildArchitecture({ counts, usage, capture, env, health, sag, cycleCoverage, runtimeSnapshot, patrolDelivery, edgeStatus, liveFlow, inbox }) {
+		function buildArchitecture({ counts, usage, capture, env, health, sag, edgeStatus, liveFlow, inbox }) {
 			const c = counts ?? {};
 			const n = knownCount;
 			// 五个层：真实数量 + 该层在当前体系里的角色。role 是静态说明，
@@ -1600,9 +1497,6 @@ window.__ModuleLoader__.load({
 			];
 			return {
 				layers,
-				cycleCoverage,
-				runtimeSnapshot,
-				patrolDelivery,
 				activeLayers,
 				loop,
 				loopClosed,
@@ -1690,9 +1584,9 @@ window.__ModuleLoader__.load({
 			}
 			return `记忆管理收件箱 · 全部 R3 工单 · 开放 ${counts.open} · 已认领 ${counts.acknowledged} · 已解决 ${counts.resolved}`;
 		}
-		function Architecture({ model, onZone, live, lastEventAt, flowAt, flowFeed, fallback, refreshLoading, refreshError, refreshKnown }) {
+		function Architecture({ model, onZone, viewRef, live, lastEventAt, flowAt, flowFeed, fallback, refreshLoading, refreshError, refreshKnown }) {
 			const m = model ?? buildArchitecture({});
-			const [expanded, setExpanded] = useState(false);
+			const [expanded, setExpanded] = useState(viewRef?.current.expanded ?? false);
 			const [expiryTick, setExpiryTick] = useState(0);
 			useEffect(() => {
 				const now = Date.now();
@@ -1724,7 +1618,10 @@ window.__ModuleLoader__.load({
 				// the arrows cannot show current work. It is NOT proof that nothing ran.
 				flowFeed: flowFeed === 'unavailable' || (flowFeed === 'available' && Number.isFinite(flowAt) && Date.now() - flowAt >= FLOW_FRESH_MS) ? 'unavailable' : flowFeed === 'available' ? 'available' : null,
 			};
-			return renderArchitecture(view, onZone, expanded, setExpanded);
+			return renderArchitecture(view, onZone, expanded, (value) => {
+				if (viewRef) viewRef.current.expanded = value;
+				setExpanded(value);
+			});
 		}
 
 		/**
@@ -1753,118 +1650,50 @@ window.__ModuleLoader__.load({
 			skills: { kind: 'zone', zone: 'skills' },
 			files: { kind: 'zone', zone: 'functions' },
 			inbox: { kind: 'inbox' },
-			// The index node is the MEMORY.md registry. Its page is a zone view with an
-			// EMPTY zone name (the panel's existing convention: zone '' === index), not
-			// a `kind:'index'` view — that kind belongs to the Reader, not the router.
-			index: { kind: 'zone', zone: '' },
 			// src / sag / ctx / gate / sig are structure, not destinations.
 		};
 
-		function cycleEvidence(coverage) {
-			const report = coverage?.status === 'available' && coverage.report && typeof coverage.report === 'object' && !Array.isArray(coverage.report) ? coverage.report : null;
-			const missing = report ? [
-				['执行结果', report.micro_execution?.outcome],
-				['跨步骤关联', report.cross_step_correlation],
-			].filter(([, evidence]) => evidence?.status !== 'observed').map(([name]) => name) : [];
-			const verdict = !report ? '闭环未验证（无可读周检报告）' : missing.length
-				? `闭环未验证：缺 ${missing.join('、')} 的可观测证据`
-				: '已观察到执行结果与跨步骤关联；完整闭环仍未验证';
-			return { report, missing, verdict };
-		}
-
-		function CycleCoverage({ coverage, patrolDelivery, evidence }) {
-			const deliveryLabels = {
-				starting: '正在启动', unavailable: '投递服务不可用', unknown: '未知：数据缺失或无法读取',
-				unsupported_report: '报告格式不受支持', no_candidates: '没有待投递的候选',
-				delivered: '已写入收件箱，不代表已读或已确认', retrying: '投递失败，正在重试',
-			};
-			const deliveryStatus = Object.hasOwn(deliveryLabels, patrolDelivery?.status) ? deliveryLabels[patrolDelivery.status] : deliveryLabels.unknown;
-			const status = coverage?.status;
-			const { report, verdict } = evidence;
-			const statusLabels = { observed: '已观察到历史证据', unknown: '未知', error: '读取错误', incomplete: '证据不完整' };
-			const reasonLabels = {
-				runtime_snapshot_does_not_establish_outcome: '运行快照只记录当时的状态，还缺少这次执行的结果。',
-				no_shared_cycle_identity_established: '各步骤缺少共同的任务标识，无法确认它们属于同一次工作。',
-			};
-			const rows = [
-				['定时投递', report?.micro_execution?.schedule_delivery],
-				['执行结果', report?.micro_execution?.outcome],
-				['记忆蒸馏', report?.memory?.distillation],
-				['记忆索引', report?.memory?.index],
-				['记忆召回', report?.memory?.recall],
-				['治理决策', report?.governance?.decisions],
-				['跨步骤关联', report?.cross_step_correlation],
-			];
-			const message = status === 'unavailable' ? '周检服务不可用，无法读取覆盖报告。'
-				: status === 'missing' ? '最近一次周检没有覆盖报告。'
-				: status === 'available' && report && typeof report === 'object' && !Array.isArray(report) ? null
-				: '覆盖报告状态未知或无法读取。';
-			return h(Card, { 'data-dmo': 'cycle-coverage' },
-				h('div', { className: 'dmo-eyebrow' }, '自动周检 · 闭环证据覆盖'),
-				h('div', { className: 'dmo-inset', 'data-dmo': 'patrol-delivery' },
-					h('div', { className: 'dmo-measure-l' }, '周检候选投递'),
-					h('div', { className: 'dmo-measure-x' }, `状态：${deliveryStatus}`),
-					typeof patrolDelivery?.reason === 'string' ? h('div', { className: 'dmo-measure-x' }, `原因：${patrolDelivery.reason}`) : null,
-					typeof patrolDelivery?.error === 'string' ? h('div', { className: 'dmo-measure-x' }, `错误：${patrolDelivery.error}`) : null,
-					typeof patrolDelivery?.reportId === 'string' ? h('div', { className: 'dmo-measure-x' }, `报告 ID：${patrolDelivery.reportId}`) : null,
-				),
-				h('div', { className: 'dmo-measure-x' }, `周检时间：${typeof coverage?.at === 'string' ? coverage.at : '未知'} · ${coverage?.ok === false ? '周检失败' : coverage?.ok === true ? '周检报告执行成功' : '周检结果未知'}`),
-				h('div', { className: 'dmo-measure-x', 'data-dmo': 'cycle-loop-verdict', 'data-cycle-evidence': 'verdict', tabIndex: -1 }, verdict),
-				h('div', { className: 'dmo-measure-x' }, '各项是历史观测，单项证据不证明同一工作完成闭环。'),
-				message ? h('div', { className: 'dmo-inset' }, message) : rows.map(([name, evidence]) => {
-					const state = typeof evidence?.status === 'string' ? evidence.status : 'unknown';
-					return h('div', { key: name, className: 'dmo-inset', style: { marginTop: 8 }, 'data-cycle-evidence': name, tabIndex: -1, role: 'group', 'aria-label': name },
-						h('div', { className: 'dmo-measure-l' }, name),
-						h('div', { className: 'dmo-measure-x' }, `状态：${statusLabels[state] ?? state}`),
-						typeof evidence?.reason === 'string' ? h('div', { className: 'dmo-measure-x' }, `原因：${Object.hasOwn(reasonLabels, evidence.reason) ? `${reasonLabels[evidence.reason]}（${evidence.reason}）` : evidence.reason}`) : null,
-						typeof evidence?.scope === 'string' ? h('div', { className: 'dmo-measure-x' }, `范围：${evidence.scope}`) : null,
-						typeof evidence?.observed === 'boolean' ? h('div', { className: 'dmo-measure-x' }, `历史证据已观察：${evidence.observed ? '是' : '否'}`) : null,
-						typeof evidence?.tracked_function_write_observed === 'boolean' ? h('div', { className: 'dmo-measure-x' }, `已观察到受追踪的功能域写入：${evidence.tracked_function_write_observed ? '是' : '否'}`) : null,
-						typeof evidence?.note === 'string' ? h('div', { className: 'dmo-measure-x' }, evidence.note) : null,
-					);
-				}),
-			);
-		}
-
-		function renderArchitecture(m, onZone, expanded = false, setExpanded) {
-			const evidence = cycleEvidence(m.cycleCoverage);
-			const evidenceButton = (target, label) => h('button', {
-				key: target, type: 'button', className: 'dmo-btn', 'aria-label': `查看周检证据：${label}`,
-				onClick: (event) => {
-					const row = event.currentTarget.closest('[data-dmo="architecture"]').querySelector(`[data-cycle-evidence="${target}"]`);
-					row?.focus({ preventScroll: true });
-					row?.scrollIntoView({ block: 'center' });
-				},
-			}, label);
+		function renderArchitecture(m, onZone, expanded, setExpanded) {
 			const pushStatus = m.liveMode ? '推送连接正常' : '推送连接不可用 · 轮询（30s）';
 			const refreshStatus = m.refreshError ? '数据刷新失败' : m.refreshLoading ? '数据刷新中' : !m.refreshKnown ? '数据刷新状态未知' : '';
 			const capture = captureEdge(m.capture);
 			const W = 1160;
 			const H = 812;
-			const flowProps = (key) => {
-				const { phase, at, expired } = flowState(m.liveFlow, key);
-				const status = { active: '进行中', finished: '已观察到完成事件', failed: '失败', unknown: expired ? '活动已过期' : '暂无近期观测' }[phase];
-				const description = `${FLOW_LABELS[key]} · ${m.flowFeed === 'unavailable' ? '活动数据不可用' : status}`;
-				return { key: `${key}-${phase}-${at}`, children: h('title', null, description), 'aria-label': description, 'data-dmo': `flow-edge-${key}`, className: `dmo-edge flow-${phase} ${phase === 'active' ? 'business' : phase === 'finished' ? 'warn' : phase === 'failed' ? 'danger' : 'muted dashed'}`, markerEnd: `url(#dmo-ah-${phase === 'active' ? 'b' : phase === 'finished' ? 'w' : phase === 'failed' ? 'd' : 'm'})` };
+			const edge = (key, d) => {
+				const { phase, at } = flowState(m.liveFlow, key);
+				const [tone, marker] = key === 'e1' ? [capture.tone, capture.marker] : key === 'e8' ? ['muted', 'm']
+					: { active: ['business', 'b'], finished: ['warn', 'w'], failed: ['danger', 'd'], unknown: ['muted dashed', 'm'] }[phase];
+				const id = key === 'e8' ? 'static-edge-e8' : `flow-edge-${key}`;
+				const eventKey = `${key}-${phase}-${at}`;
+				const pulse = key === 'e1' ? (capture.tone.includes('flow-active') ? 'active' : capture.tone.includes('flow-finished') ? 'finished' : null) : phase;
+				return h('g', { key, className: 'dmo-edge-track' },
+					h('path', { key: eventKey, d, 'data-dmo': id,
+						'aria-label': key === 'e1' ? `捕获 · ${capture.label} · ${capture.detail}` : undefined,
+						className: `dmo-edge ${key === 'e1' || key === 'e8' ? '' : `flow-${phase} `}${tone}`, markerEnd: `url(#dmo-ah-${marker})` }),
+					(pulse === 'active' || pulse === 'finished') && h('path', { key: `${eventKey}-${pulse}-${key === 'e1' ? m.capture?.lastOutcomeAt : ''}`, d, className: `dmo-flow-pulse ${pulse}`, 'aria-hidden': true }));
 			};
 
 			const node = (key, { x, y, w, h: bh, name, count, unit, role, tier, accent }) => {
 				const cx = x + w / 2;
-				// Clickable ONLY when the node has a real destination. A node with no
-				// page must not look or behave like a link — that is what produced the
-				// blank page and the dead-end feel (2026-11-16).
 				const target = ARCH_NODE_TARGET[key];
-				const canClick = Boolean(onZone) && Boolean(target);
+				const canOpen = Boolean(onZone && target);
 				return h(
 					'g',
 					{
-						key, className: `dmo-node${canClick ? ' clickable' : ''}${accent ? ' accent' : ''}`,
+						key, className: `dmo-node${canOpen ? ' clickable' : ''}${accent ? ' accent' : ''}`,
 						'data-dmo': `arch-node-${key}`,
-						'onClick': canClick ? () => onZone(target) : undefined,
-						'onKeyDown': canClick ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onZone(target); } } : undefined,
-						...(canClick ? { role: 'button', tabIndex: 0, 'aria-label': `打开${name}` } : {}),
+						...(canOpen ? {
+							role: 'button', tabIndex: 0, 'aria-label': `打开${name}`, 'aria-description': '双击打开，也可按回车或空格打开。',
+							onDoubleClick: () => onZone(target),
+							onKeyDown: (event) => {
+								if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) {
+									event.preventDefault();
+									onZone(target);
+								}
+							},
+						} : {}),
 					},
-					h('title', null, `${name}${tier ? `（${tier}）` : ''}：${role ?? ''}`),
+					role && h('desc', null, role),
 					h('rect', { x, y, width: w, height: bh, rx: 10, className: 'dmo-node-box' }),
 					tier ? h('text', { x: x + 10, y: y + 15, className: 'dmo-node-tier', textAnchor: 'start' }, tier) : null,
 					h('text', { x: cx, y: y + (tier ? 33 : 24), className: 'dmo-node-name', textAnchor: 'middle' }, name),
@@ -1917,9 +1746,6 @@ window.__ModuleLoader__.load({
 					{ className: 'dmo-page-head' },
 					h('h2', { className: 'dmo-page-title' }, '实时架构'),
 					h('span', { className: 'dmo-page-sub' }, `${displayCount(m.activeLayers)} / ${m.layers.length} 层有内容`),
-					h('span', { className: 'dmo-page-sub', 'data-dmo': 'arch-closure' }, evidence.missing.length
-						? ['闭环未验证 · 缺少周检证据 ', ...evidence.missing.map((name) => evidenceButton(name, name))]
-						: evidenceButton('verdict', evidence.verdict)),
 					h(
 						'span',
 						{ className: 'dmo-page-tools' },
@@ -1945,11 +1771,16 @@ window.__ModuleLoader__.load({
 				h(
 					'div',
 					{ className: `dmo-card dmo-arch-canvas${expanded ? ' expanded' : ''}`, 'data-dmo': 'arch-canvas' },
-					h('div', { className: 'dmo-arch-tools' }, h('button', { type: 'button', className: 'dmo-btn', 'aria-pressed': expanded, 'aria-label': '放大架构图', onClick: () => setExpanded?.(!expanded) }, expanded ? '恢复紧凑视图' : '放大全图')),
+					h('div', { className: 'dmo-arch-tools' },
+						h('div', { id: 'dmo-arch-hint', className: 'dmo-arch-hint', 'data-dmo': 'arch-hint' },
+							h('strong', null, '双击模块跳转'),
+							h('span', null, '有底色的模块可以打开。也可按 Tab 聚焦模块，再按回车。'),
+							h('span', null, '流动的连线表示有活动经过。')),
+						h('button', { type: 'button', className: 'dmo-btn', 'aria-pressed': expanded, 'aria-label': '放大架构图', onClick: () => setExpanded(!expanded) }, expanded ? '恢复紧凑视图' : '放大全图')),
 					// The diagram itself.
 					h(
 						'svg',
-						{ viewBox: `0 0 ${W} ${H}`, className: 'dmo-arch-svg', role: 'group', 'aria-label': '心智系统架构与数据流' },
+						{ viewBox: `0 0 ${W} ${H}`, className: 'dmo-arch-svg', role: 'group', 'aria-label': '心智系统架构与数据流', 'aria-describedby': 'dmo-arch-hint' },
 						h('defs', null, [
 							h('marker', { key: 'mb', id: 'dmo-ah-b', viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: '5', markerHeight: '5', orient: 'auto-start-reverse' }, h('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: 'var(--dsw-alias-state-business-primary)' })),
 							h('marker', { key: 'mo', id: 'dmo-ah-ok', viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: '5', markerHeight: '5', orient: 'auto-start-reverse' }, h('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: 'var(--dsw-alias-state-success-primary)' })),
@@ -1960,21 +1791,21 @@ window.__ModuleLoader__.load({
 						// ---- edges first so nodes paint on top ----
 						h('g', { key: 'edges', className: 'dmo-edges' }, [
 							// 写入：来源 → 每日原始
-							h('path', { key: 'e1', 'data-dmo': 'flow-edge-e1', 'aria-label': `捕获 · ${capture.label} · ${capture.detail}`, d: 'M180 82 L180 120 L125 120 L125 148', className: `dmo-edge ${capture.tone}`, markerEnd: `url(#dmo-ah-${capture.marker})` }, h('title', null, capture.detail)),
+							edge('e1', 'M180 82 L180 120 L125 120 L125 148'),
 							label('l1', 152, 112, `捕获 · ${capture.label}`),
 							// 蒸馏链
-							h('path', { key: 'e2', d: 'M210 189 L248 189', ...flowProps('e2') }),
-							h('path', { key: 'e3', d: 'M410 189 L448 189', ...flowProps('e3') }),
-							h('path', { key: 'e4', d: 'M610 189 L648 189', ...flowProps('e4') }),
+							edge('e2', 'M210 189 L248 189'),
+							edge('e3', 'M410 189 L448 189'),
+							edge('e4', 'M610 189 L648 189'),
 							label('l2', 229, 181, 'write'),
 							label('l3', 429, 181, 'insight'),
 							label('l4', 629, 181, 'dao'),
 							// Only functions and insights are accepted by memory_index.
-							h('path', { key: 'e6', d: 'M330 228 L330 294', ...flowProps('e6') }),
-							h('path', { key: 'e7', d: 'M530 228 L530 294', ...flowProps('e7') }),
-							h('path', { key: 'e8', 'data-dmo': 'static-edge-e8', d: 'M715 228 L715 294', className: 'dmo-edge muted', markerEnd: 'url(#dmo-ah-m)' }, h('title', null, '道的索引行由手工登记，此线表示静态关系。')),
+							edge('e6', 'M330 228 L330 294'),
+							edge('e7', 'M530 228 L530 294'),
+							edge('e8', 'M715 228 L715 294'),
 							label('l8', 750, 268, '手工登记'),
-							h('path', { key: 'e9', d: 'M840 200 L800 200 L800 294', ...flowProps('e9') }),
+							edge('e9', 'M840 200 L800 200 L800 294'),
 							label('l6', 430, 268, '功能域 / 思想索引调用'),
 							label('l9', 820, 192, '指针'),
 							// Skill ladder (2026-11-30): LIVE where the plugin can observe its
@@ -1991,26 +1822,27 @@ window.__ModuleLoader__.load({
 							//       far-right margin (x=1132, right of every box which ends at
 							//       1112), then back into the session row.
 							//   e18 retirement: stays on the right margin below e17.
-							h('path', { key: 'e16', d: 'M330 150 L330 132 L1000 132 L1000 150', ...flowProps('e16') }),
+							edge('e16', 'M330 150 L330 132 L1000 132 L1000 150'),
 							label('l16', 690, 126, '结晶 · 功能域 → 技能包'),
-							h('path', { key: 'e17', d: 'M1112 189 L1132 189 L1132 467 L1080 467', ...flowProps('e17') }),
-							label('l17', 1136, 330, '转正'),
-							label('l18', 1136, 404, '退役'),
+							edge('e17', 'M1112 189 L1132 189 L1132 467 L1080 467'),
+							label('l17', 1110, 330, '转正'),
+							edge('e18', 'M1112 172 L1152 172 L1152 488 L1080 488'),
+							label('l18', 1130, 413, '退役'),
 							// 索引 → 召回准入 / 会话
-							h('path', { d: 'M520 366 L520 430', ...flowProps('e10') }),
-							h('path', { key: 'e11', d: 'M170 366 L170 430', ...flowProps('e11') }),
+							edge('e10', 'M520 366 L520 430'),
+							edge('e11', 'M170 366 L170 430'),
 							label('l10', 552, 402, '召回读取索引'),
 							label('l11', 150, 402, '索引读取调用'),
 							// 准入 → 会话（左向）
-							h('path', { key: 'e12', d: 'M390 460 L312 460', ...flowProps('e12') }),
+							edge('e12', 'M390 460 L312 460'),
 							label('l12', 351, 452, '召回插入步骤'),
 							// 信号 → 准入（左向）
-							h('path', { d: 'M730 484 L652 484', ...flowProps('e13') }),
+							edge('e13', 'M730 484 L652 484'),
 							label('l13', 691, 476, '使用数据匹配'),
 							// 会话 → 信号：走底部回流弧（第四段，闭环）
-							h('path', { key: 'e14', d: 'M175 504 L175 540 L905 540 L905 504', ...flowProps('e14') }),
+							edge('e14', 'M175 504 L175 540 L905 540 L905 504'),
 							label('l14', 540, 532, '使用信号记录调用'),
-							h('path', { key: 'e15', d: 'M800 51 L320 51', ...flowProps('e15') }),
+							edge('e15', 'M800 51 L320 51'),
 							label('l15', 560, 40, 'SAG 搜索调用 · 返回方向'),
 						]),
 						// ---- nodes ----
@@ -2040,19 +1872,19 @@ window.__ModuleLoader__.load({
 						h('g', { key: 'maintenance', 'data-dmo': 'maintenance-flow', 'aria-label': '读取记忆与处置问题' }, [
 							h('text', { key: 'heading', x: 40, y: 610, className: 'dmo-node-tier' }, '问题处置与复检'),
 							h('text', { x: 300, y: 610, key: 'r3-status', 'data-dmo': 'r3-ticket-status', className: 'dmo-edge-label' }, r3TicketSummary(m.inbox)),
-							h('path', { d: 'M230 654 L300 654', ...flowProps('health-file-read') }),
+							edge('health-file-read', 'M230 654 L300 654'),
 							label('health-read', 265, 646, '扫描'),
-							h('path', { d: 'M430 649 L640 649', ...flowProps('issue-posted') }),
+							edge('issue-posted', 'M430 649 L640 649'),
 							label('post', 535, 641, '投递'),
-							h('path', { d: 'M430 673 L640 673', ...flowProps('issue-rechecked') }),
+							edge('issue-rechecked', 'M430 673 L640 673'),
 							label('recheck', 535, 666, recheckLabel('issue-rechecked', '复检写回', '已写回核销结果')),
-							h('path', { d: 'M640 692 L430 692', ...flowProps('issue-recheck-input') }),
+							edge('issue-recheck-input', 'M640 692 L430 692'),
 							label('recheck-input', 535, 686, recheckLabel('issue-recheck-input', 'R3 工单', '已进入复检')),
-							h('path', { d: 'M760 649 L850 649', ...flowProps('issue-read') }),
+							edge('issue-read', 'M760 649 L850 649'),
 							label('read-issue', 805, 641, '按指纹读取'),
-							h('path', { d: 'M850 673 L760 673', ...flowProps('issue-disposition') }),
+							edge('issue-disposition', 'M850 673 L760 673'),
 							label('update', 805, 666, '记录处置'),
-							h('path', { d: 'M135 694 L135 727 L965 727 L965 694', ...flowProps('memory-body-read') }),
+							edge('memory-body-read', 'M135 694 L135 727 L965 727 L965 694'),
 							label('read-body', 550, 719, '读取原文'),
 							node('files', { x: 40, y: 628, w: 190, h: 66, name: '记忆文件', role: '会话读取 · 体检扫描' }),
 							node('health', { x: 300, y: 628, w: 130, h: 66, name: '体检与复检', role: '按工单回读 R3 摘要' }),
@@ -2110,10 +1942,6 @@ window.__ModuleLoader__.load({
 							: null,
 					),
 				),
-				// Runtime snapshot card intentionally removed from the architecture page:
-				// a live service snapshot is not a data-loop fact and duplicated a status
-				// that already lives elsewhere. Cycle coverage below carries the loop evidence.
-				h(CycleCoverage, { coverage: m.cycleCoverage, patrolDelivery: m.patrolDelivery, evidence }),
 				// Second recall channel: three facts, three rows. They fail independently
 				// (no key / service down / key rejected) and each has its own fix, so a
 				// single "unavailable" line would hide which one is broken.
@@ -2728,9 +2556,12 @@ window.__ModuleLoader__.load({
 		 * `sel` is navigation state owned by the parent (the same reasoning as the
 		 * library tab: a local useState would be untestable under the UI shim).
 		 */
-		function SkillBundleView({ data, name, onBack, sel, onSel, fixtures, fromSearch }) {
+		function SkillBundleView({ data, name, onBack, onNavigate, sel, onSel, fixtures, fromSearch, tick, refresh, skillAction, busy, actMsg }) {
 			const d = data?.data;
 			const files = d?.files ?? [];
+			const reviewing = d?.kind === 'memory' && d?.status === 'candidate';
+			const review = useApi(reviewing ? `${API}/skill-review?name=${enc(name)}&v=${tick}` : null, fixtures);
+			const report = review.data?.name === name ? review.data : null;
 			const fileUrl = sel ? `${API}/skillfile?name=${enc(name)}&file=${enc(sel)}` : null;
 			const fileRes = useApi(fileUrl, fixtures);
 			return h(
@@ -2743,6 +2574,24 @@ window.__ModuleLoader__.load({
 					h('span', { className: 'grow' }),
 					h('span', { className: 'dmo-meta' }, '存储内容 · 只读'),
 				),
+				reviewing && h('section', { className: 'dmo-card', 'data-dmo': 'skill-review' },
+					h('h3', { className: 'dmo-h2' }, '候选版本审阅'),
+					h(Btn, { sm: true, onClick: refresh }, '刷新验收结果'),
+					review.error ? h('p', { role: 'alert' }, '读取审阅结果失败：' + review.error) : !report ? h('p', null, '正在读取验收证据…') : h('div', null,
+						h('p', null, '版本：' + (report.version || '未知')),
+						h('p', null, '模型是否遵循技能：未知。面板决定仅适用于所示版本。'),
+						report.sourceEvidence.map(source => h('p', { key: source.source }, source.source + ' · ' + source.artifact)),
+						report.blockers.map(reason => h('p', { key: reason }, '发布受限：' + reason)),
+						!report.tasks.length && h('p', null, '当前版本尚无宿主预登记的验收任务。'),
+						report.tasks.map(task => h('div', { key: task.taskRef },
+							h('p', null, '验收任务 ' + task.taskRef + ' · ' + task.status + (task.reason ? ' · ' + task.reason : '')),
+							task.status !== 'pass' && h('code', null, 'runtime_run(' + JSON.stringify({ taskRef: task.taskRef }) + ')'),
+							task.status === 'pass' && h('p', null, '执行记录：' + task.attemptId))),
+						!report.publishedAlias && report.tasks.length > 0 && !report.blockers.length && report.tasks.every(t => t.status === 'pass') && h(Btn, { sm: true, disabled: Boolean(busy || review.loading || review.error), onClick: () => {
+							if (window.confirm('发布此版本的只读技能？\n' + name + '\n' + report.version)) void skillAction({ action: 'publish-reviewed', name, version: report.version, taskRef: report.tasks[0].taskRef, attemptId: report.tasks[0].attemptId, reviewId: report.reviewId });
+						} }, '批准并发布此版本'),
+						report.publishedAlias && h('p', null, '宿主技能名：' + report.publishedAlias)),
+					actMsg && h('p', { role: 'status' }, actMsg)),
 				h(
 					'div',
 					{ style: { display: 'flex', gap: 10, alignItems: 'flex-start' } },
@@ -2773,7 +2622,7 @@ window.__ModuleLoader__.load({
 									{ className: 'dmo-card' },
 									h('h3', { className: 'dmo-h2', style: { margin: '0 0 6px' } }, name),
 									d?.description ? h('div', { className: 'dmo-row-sum', style: { marginBottom: 6 } }, d.description) : null,
-									h(MarkdownBody, { text: d?.text ?? '', zone: undefined, onNavigate: () => {} }),
+									h(MarkdownBody, { text: report?.content ?? d?.text ?? '', zone: undefined, onNavigate }),
 								)
 							: fileRes.loading
 								? h('div', { className: 'dmo-empty' }, '读取文件…')
@@ -2903,11 +2752,32 @@ window.__ModuleLoader__.load({
 		function InboxPane({ res, statusFilter, setStatusFilter, onStateChange }) {
 			const data = res.data;
 			const allItems = data?.items ?? [];
-			const items = statusFilter === 'pending' ? allItems.filter(item => item.status === 'open' || item.status === 'acknowledged')
+			let items = statusFilter === 'pending' ? allItems.filter(item => item.status === 'open' || item.status === 'acknowledged')
 				: statusFilter ? allItems.filter(item => item.status === statusFilter) : allItems;
+			if (statusFilter === 'pending') {
+				const rank = { error: 0, warn: 1, info: 2 };
+				const known = items.filter((item) => Object.hasOwn(rank, item.severity));
+				known.sort((a, b) => rank[a.severity] - rank[b.severity]);
+				for (const severity of Object.keys(rank)) {
+					const valid = known.filter((item) => item.severity === severity && Number.isFinite(item.times) && item.times >= 0).sort((a, b) => b.times - a.times);
+					let index = 0;
+					for (let i = 0; i < known.length; i++) if (known[i].severity === severity && Number.isFinite(known[i].times) && known[i].times >= 0) known[i] = valid[index++];
+				}
+				let index = 0;
+				items = items.map((item) => Object.hasOwn(rank, item.severity) ? known[index++] : item);
+			}
 			const counts = data?.counts ?? { open: 0, acknowledged: 0, resolved: 0 };
 			const [busy, setBusy] = useState(null);
 			const [writeError, setWriteError] = useState('');
+			const paneRef = useRef(null);
+			const scrollSnapshot = useRef(null);
+			useEffect(() => {
+				const snapshot = scrollSnapshot.current;
+				if (snapshot && data !== snapshot.data) {
+					if (snapshot.container.isConnected) snapshot.container.scrollTop = snapshot.top;
+					scrollSnapshot.current = null;
+				}
+			}, [data]);
 			// 二次确认：正在等确认的 fingerprint。删除不可逆，误点代价大，
 			// 故第一次点只把按钮变成"确认删除"，第二次点才真删。
 			const [confirming, setConfirming] = useState(null);
@@ -2924,6 +2794,8 @@ window.__ModuleLoader__.load({
 				})
 					.then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
 					.then(() => {
+						const container = paneRef.current?.closest('.dmo-main');
+						if (container) scrollSnapshot.current = { container, top: container.scrollTop, data };
 						setConfirming(null);
 						onStateChange?.();
 					})
@@ -2964,7 +2836,7 @@ window.__ModuleLoader__.load({
 				const which = statusFilter ? filters.find((s) => s.key === statusFilter)?.label : '全部';
 				return h(
 					'div',
-					{ style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+					{ ref: paneRef, style: { display: 'flex', flexDirection: 'column', gap: 10 } },
 					head,
 					h(
 						'div',
@@ -3049,10 +2921,15 @@ window.__ModuleLoader__.load({
 						h('span', { className: 'dmo-meta' }, agoText(item.lastSeenAt)),
 					),
 					h('div', { style: { padding: '0 14px 10px' } }, item.message),
-					item.hint || item.note ? h('details', { className: 'dmo-meta', style: { padding: '0 14px 8px' } },
-						h('summary', null, item.note ? '处置记录' : '处理提示'),
+					h('details', { className: 'dmo-meta', style: { padding: '0 14px 8px' } },
+						h('summary', null, '查看详情'),
+						item.from ? h('div', null, `来源：${item.from}`) : null,
+						item.location ? h('div', null, `位置：${item.location}`) : null,
+						item.receivedAt ? h('div', null, `首次收到：${item.receivedAt}`) : null,
+						item.lastSeenAt ? h('div', null, `最近记录：${item.lastSeenAt}（可能包含处置时间）`) : null,
+						item.lastHandledAt ? h('div', null, `最近处置：${item.lastHandledAt}`) : null,
 						item.note ? h('p', null, item.note) : null,
-						item.hint ? h('div', null, item.hint) : null) : null,
+						item.hint ? h('div', null, item.hint) : null),
 					h(
 						'div',
 						{ className: 'dmo-meta', style: { padding: '0 14px 12px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
@@ -3064,7 +2941,7 @@ window.__ModuleLoader__.load({
 				);
 			});
 
-			return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } }, head, writeError ? h('div', { className: 'dmo-card tight', role: 'alert' }, writeError) : null, ...rows);
+			return h('div', { ref: paneRef, style: { display: 'flex', flexDirection: 'column', gap: 10 } }, head, writeError ? h('div', { className: 'dmo-card tight', role: 'alert' }, writeError) : null, ...rows);
 		}
 
 		function SearchPane({ res, q, zone, setZone, onOpen }) {
@@ -3161,7 +3038,11 @@ window.__ModuleLoader__.load({
 		function MemoryPanel(props) {
 			// ── 1. state ───────────────────────────────────────────────────────
 			const fixtures = props?.__apiFixtures;
-			const [view, setView] = useState(props?.initialView?.kind === 'overview' ? { kind: 'arch' } : (props?.initialView ?? { kind: 'arch' }));
+			const [view, setView] = useState(() => {
+				const initial = props?.initialView;
+				if (initial?.zone === '' || initial?.kind === 'index') return { kind: 'arch', showIndex: true, searchOrigin: initial.searchOrigin };
+				return !initial || initial.kind === 'overview' ? { kind: 'arch' } : initial;
+			});
 			const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
 			const [sort, setSort] = useState('time');
 			const [filter, setFilter] = useState('');
@@ -3182,6 +3063,7 @@ window.__ModuleLoader__.load({
 			const [reloadMsg, setReloadMsg] = useState('');
 			const searchRef = useRef(null);
 			const mainRef = useRef(null);
+			const architectureViewRef = useRef({ expanded: false });
 			const SSE_BOX = useRef({ lastEventAt: null, flow: null, flowAt: null, flowFeed: null }).current;
 
 			// ── 2. remote reads (one useApi per source; url=null means idle) ───
@@ -3350,6 +3232,13 @@ window.__ModuleLoader__.load({
 			// health chips silently.
 			const health = ws ? { initialized: ws.initialized, failCount: ws.failCount, warnCount: ws.warnCount, results: ws.results ?? ws.problems ?? null } : null;
 			const indexText = indexFile.data?.text ?? '';
+			const indexSectionRef = useRef(null);
+			useEffect(() => {
+				const section = indexSectionRef.current;
+				if (!view.showIndex || !section) return;
+				section.focus({ preventScroll: true });
+				scrollToSection(section);
+			}, [view, live, Boolean(ws)]);
 			const tables = parseIndexTables(indexText);
 			const lists = { functions: funcs.data?.files ?? [], insights: insights.data?.files ?? [], dao: daos.data?.files ?? [], capabilities: caps.data?.files ?? [], skills: skills.data?.files ?? [], daily: dailies.data?.files ?? [] };
 			// 月/周折叠方案（2026-11）：/list?zone=daily 额外返回月归档（YYYY-MM.md）。
@@ -3471,27 +3360,39 @@ window.__ModuleLoader__.load({
 			timeline.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)));
 			timeline = timeline.slice(0, 12);
 
-			const openFile = (zone, name, searchOrigin) => {
-				if (zone === 'skills' && typeof name === 'string' && name.includes('/')) {
-					setView({ kind: 'bundle', name: name.split('/')[0], tab: 'memory', searchOrigin });
+			const rememberOrigin = () => ({ view, scrollTop: mainRef.current?.scrollTop ?? 0 });
+			const openFile = (zone, name, searchOrigin, fromIndex = false) => {
+				const returnTo = searchOrigin ? null : rememberOrigin();
+				if (returnTo && fromIndex && returnTo.view.kind === 'arch') returnTo.view = { ...returnTo.view, showIndex: true };
+				if (zone === '' || zone === 'index') {
+					setView({ kind: 'arch', showIndex: true, searchOrigin, returnTo });
+				} else if (zone === 'skills' && typeof name === 'string' && name.includes('/')) {
+					setView({ kind: 'bundle', name: name.split('/')[0], tab: 'memory', searchOrigin, fromIndex, returnTo });
 				} else {
-					setView({ kind: 'file', zone: zone ?? '', name: name ?? null, searchOrigin });
+					setView({ kind: 'file', zone, name: name ?? null, searchOrigin, fromIndex, returnTo });
 				}
 				setQuery('');
 				setLive('');
 			};
 			// resolveHref may return { zone: 'bundle' } (a skill row pointing at a
 			// host bundle); that opens the bundle view, everything else the reader.
-			const navigate = (target) => {
+			const navigate = (target, fromIndex = false) => {
 				if (target.zone === 'bundle') {
-					setView({ kind: 'bundle', name: target.name, tab: 'memory' });
+					const returnTo = rememberOrigin();
+					if (fromIndex && returnTo.view.kind === 'arch') returnTo.view = { ...returnTo.view, showIndex: true };
+					setView({ kind: 'bundle', name: target.name, tab: 'memory', fromIndex, returnTo });
 					setQuery('');
 					setLive('');
 					return;
 				}
-				openFile(target.zone, target.name);
+				openFile(target.zone, target.name, undefined, fromIndex);
 			};
 			const back = () => {
+				if (view.returnTo) {
+					restoreScroll.current = view.returnTo;
+					setView(view.returnTo.view);
+					return;
+				}
 				if (view.searchOrigin) {
 					const { query, zone, previous } = view.searchOrigin;
 					setView(previous);
@@ -3501,6 +3402,7 @@ window.__ModuleLoader__.load({
 					searchRef.current?.focus();
 					return;
 				}
+				if (view.fromIndex) { setView({ kind: 'arch', showIndex: true }); return; }
 				if (view.kind === 'candidate') { setDaoView('candidates'); setView({ kind: 'zone', zone: 'dao' }); }
 				else if (view.kind === 'file' && view.zone) setView({ kind: 'zone', zone: view.zone });
 				else if (view.kind === 'bundle') setView({ kind: 'zone', zone: 'skills', tab: view.tab === 'host' ? 'host' : 'memory' });
@@ -3508,21 +3410,33 @@ window.__ModuleLoader__.load({
 			};
 
 			const opened = view.kind === 'file' ? view : null;
-			const fileUrl = !opened ? null : opened.zone === '' ? null : `${API}/file?zone=${opened.zone}&name=${enc(opened.name)}`;
+			const fileUrl = !opened ? null : `${API}/file?zone=${opened.zone}&name=${enc(opened.name)}`;
 			const fileRes = useApi(fileUrl, fixtures);
-			const fileMeta = !opened ? null : opened.zone === '' ? null : (lists[opened.zone] ?? []).find((f) => f.name === opened.name) ?? null;
-			const fileText = opened ? (opened.zone === '' ? indexText : fileRes.data?.text ?? null) : null;
+			const restoreScroll = useRef(null);
+			useEffect(() => {
+				if (restoreScroll.current === null || !mainRef.current) return;
+				if (restoreScroll.current.view !== view) { restoreScroll.current = null; return; }
+				// Wait until the destination has content before restoring a clamped scroll position.
+				if (view.kind === 'file' && !fileRes.error && (fileRes.url !== fileUrl || fileRes.loading)) return;
+				if (view.kind === 'bundle' && !bundleSkill.error && (bundleSkill.url !== `${API}/skill?name=${enc(view.name)}` || bundleSkill.loading)) return;
+				if (view.kind === 'zone' && view.zone === 'skills' && !skillLib.error && (skillLib.url !== `${API}/skills?v=${tick}` || skillLib.loading)) return;
+				if (view.kind === 'candidate' && !candidateDetail.error && (candidateDetail.loading || candidateDetail.data?.text === undefined)) return;
+				mainRef.current.scrollTop = restoreScroll.current.scrollTop;
+				restoreScroll.current = null;
+			}, [view, fileRes, bundleSkill, skillLib, candidateDetail, tick]);
+			const fileMeta = !opened ? null : (lists[opened.zone] ?? []).find((f) => f.name === opened.name) ?? null;
+			const fileText = opened ? fileRes.data?.text ?? null : null;
 			// zone → reader kind. The trailing fallback used to be 'daily', so ANY zone
 			// not listed in the chain (dao/ when it was added) silently rendered as a
 			// daily log: wrong reader, wrong section grouping, wrong empty-state copy.
 			// Derived from ZONE_DIR so a new zone cannot fall through to the wrong
 			// reader again.
-			const kindOfZone = (z) => (z === '' ? 'index' : Object.prototype.hasOwnProperty.call(ZONE_DIR, z) ? z : 'daily');
+			const kindOfZone = (z) => (Object.prototype.hasOwnProperty.call(ZONE_DIR, z) ? z : 'daily');
 			const kind = !opened ? null : kindOfZone(opened.zone);
 
 			// Model settings belong to the architecture destination now: there is no
 			// separate runtime page, so the rail must not imply one.
-			const activeKey = view.kind === 'jev-settings' ? 'arch' : view.kind === 'arch' ? 'arch' : view.kind === 'inbox' ? 'inbox' : view.kind === 'insights' ? 'insights-agent' : view.kind === 'candidate' ? 'dao' : view.kind === 'zone' ? view.zone : view.kind === 'bundle' ? 'skills' : view.zone === '' ? 'index' : view.zone;
+			const activeKey = view.kind === 'jev-settings' ? 'arch' : view.kind === 'arch' ? 'arch' : view.kind === 'inbox' ? 'inbox' : view.kind === 'insights' ? 'insights-agent' : view.kind === 'candidate' ? 'dao' : view.kind === 'zone' ? view.zone : view.kind === 'bundle' ? 'skills' : view.zone;
 
 			const onKeyDown = (e) => {
 				const tag = e.target?.tagName;
@@ -3536,7 +3450,7 @@ window.__ModuleLoader__.load({
 					if (query || live) {
 						setQuery('');
 						setLive('');
-					} else if (view.kind !== 'arch') back();
+					} else if (view.kind !== 'arch' || view.searchOrigin) back();
 					return;
 				}
 				if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !typing && mainRef.current) {
@@ -3562,7 +3476,8 @@ window.__ModuleLoader__.load({
 			// 架构图独用一个 view.kind：它不是"分区列表"，是跨层的结构视图。
 			else if (view.kind === 'arch')
 				main = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } }, h(Architecture, {
-					model: buildArchitecture({ counts, inbox: inboxRes.error ? null : inboxRes.data, usage: overview.data?.[0]?.usage, capture: overview.data?.[0]?.capture, env: overview.data?.[0]?.env, health, sag: overview.data?.[0]?.sag, cycleCoverage: overview.data?.[0]?.cycleCoverage, runtimeSnapshot: overview.data?.[0]?.runtimeSnapshot, patrolDelivery: overview.data?.[0]?.patrolDelivery, edgeStatus: overview.data?.[0]?.edgeStatus, liveFlow: SSE_BOX.flowAt !== null && Date.now() - SSE_BOX.flowAt < FLOW_FRESH_MS ? SSE_BOX.flow : undefined }),
+					viewRef: architectureViewRef,
+					model: buildArchitecture({ counts, inbox: inboxRes.error ? null : inboxRes.data, usage: overview.data?.[0]?.usage, capture: overview.data?.[0]?.capture, env: overview.data?.[0]?.env, health, sag: overview.data?.[0]?.sag, edgeStatus: overview.data?.[0]?.edgeStatus, liveFlow: SSE_BOX.flowAt !== null && Date.now() - SSE_BOX.flowAt < FLOW_FRESH_MS ? SSE_BOX.flow : undefined }),
 					// Freshness is read here (not stored in a hook) so the badge always
 					// reflects the channel's real state at render time.
 					live: sseFreshness(SSE_BOX).live,
@@ -3575,8 +3490,13 @@ window.__ModuleLoader__.load({
 					refreshKnown: Array.isArray(overview.data) && overview.data.length > 0,
 					// The node passes its resolved TARGET (not a bare key), so a node
 					// without a destination can never navigate anywhere.
-					onZone: (target) => setView(target),
-				}), h(Diagnostics, { onInbox: () => { setInboxFilter('pending'); setView({ kind: 'inbox' }); }, health, timeline, onOpen: openFile, open: diagnosticsOpen, onToggle: setDiagnosticsOpen }));
+					onZone: (target) => { setFilter(''); setTierFilter(''); setView(target); },
+				}), h('section', { ref: indexSectionRef, tabIndex: -1, 'aria-label': '记忆索引', 'data-dmo': 'arch-index' },
+					h('div', { className: 'dmo-page-head' }, h('h2', { className: 'dmo-page-title' }, '记忆索引'),
+						view.searchOrigin && h(Btn, { sm: true, onClick: back }, '← 返回搜索结果')),
+					indexText ? h(IndexNotes, { text: indexText, onNavigate: (target) => navigate(target, true) })
+						: h('p', { className: 'dmo-measure-x', role: 'status' }, indexFile.error ? '记忆索引暂时无法读取。' : indexFile.loading ? '正在读取记忆索引…' : '暂无索引内容。')),
+				h(Diagnostics, { onInbox: () => { setInboxFilter('pending'); setView({ kind: 'inbox' }); }, health, timeline, onOpen: openFile, open: diagnosticsOpen, onToggle: setDiagnosticsOpen }));
 			else if (view.kind === 'zone' && view.zone === 'skills')
 				main = h(SkillLibrary, {
 					data: skillLib.data, loading: skillLib.loading, error: skillLib.error,
@@ -3584,8 +3504,8 @@ window.__ModuleLoader__.load({
 					// The toggle is navigation: switching sides is a setView, not a
 					// local useState — so both halves are reachable in a render test.
 					onTab: (t) => setView({ kind: 'zone', zone: 'skills', tab: t }),
-					onOpenMemory: (name) => setView({ kind: 'bundle', name, tab: 'memory' }),
-					onOpenHost: (name) => setView({ kind: 'bundle', name, tab: 'host' }),
+					onOpenMemory: (name) => setView({ kind: 'bundle', name, tab: 'memory', returnTo: rememberOrigin() }),
+					onOpenHost: (name) => setView({ kind: 'bundle', name, tab: 'host', returnTo: rememberOrigin() }),
 					onToggle: (name, next) => { void skillAction({ action: next, name }); },
 					onDelete: (name) => { if (window.confirm(`删除技能「${name}」？整个目录包与索引行都会被移除，只能从 .history/ 或 git 找回旧正文。`)) void skillAction({ action: 'delete', name }); },
 					actMsg,
@@ -3593,14 +3513,8 @@ window.__ModuleLoader__.load({
 					filter, setFilter,
 					tierFilter, setTierFilter,
 				});
-			else if (view.kind === 'bundle') main = h(SkillBundleView, { data: bundleSkill, name: view.name, onBack: back, sel: view.file ?? null, onSel: (f) => setView({ ...view, file: f }), fixtures, fromSearch: Boolean(view.searchOrigin) });
+			else if (view.kind === 'bundle') main = h(SkillBundleView, { data: bundleSkill, tick, refresh: () => setTick(n => n + 1), skillAction, busy: toggleBusy, actMsg, name: view.name, onBack: back, onNavigate: navigate, sel: view.file ?? null, onSel: (f) => setView({ ...view, file: f }), fixtures, fromSearch: Boolean(view.searchOrigin) });
 			else if (view.kind === 'zone') {
-				// INDEX PAGE: zone '' is the MEMORY.md registry (its own renderer, and
-				// the one place the panel shows index blocks). It has no /list source,
-				// so it must be handled BEFORE the zone lookups or it looks unknown.
-				if (view.zone === '') {
-					main = h(Reader, { view: { zone: '', name: 'MEMORY.md' }, text: indexText, meta: fileMeta, kind: 'index', root: ws.root, onBack: back, onNavigate: navigate });
-				} else {
 				const zoneRes = { functions: funcs, insights, dao: daos, capabilities: caps, daily: dailies }[view.zone];
 				if (zoneRes?.error) main = h('div', { className: 'dmo-empty', role: 'alert' }, `读取分区失败：${zoneRes.error} `, h(Btn, { tone: 'outline', onClick: () => setTick((n) => n + 1) }, '重试'));
 				else if (zoneRes?.loading && !zoneRes.data) main = h('div', { className: 'dmo-empty' }, '正在读取分区…');
@@ -3615,8 +3529,7 @@ window.__ModuleLoader__.load({
 						h(Btn, { tone: 'outline', onClick: () => setView({ kind: 'arch' }) }, '返回架构'),
 					);
 				}
-				else main = h(ZoneList, { zone: view.zone, rows: rowsOf(view.zone), sort, setSort, filter, setFilter, onOpen: openFile, daoView, setDaoView, candidates: candRes.data?.candidates ?? [], candidateState: candRes, onOpenCandidate: (name) => setView({ kind: 'candidate', name }), onRetry: () => setTick((n) => n + 1), candidateAction, candBusy, actMsg, onDeleteDao: deleteDao, openArchive: archiveOpenName, onToggleArchive: (name) => setArchiveOpenName((cur) => (cur === name ? null : name)), archiveDays });
-				}
+				else main = h(ZoneList, { zone: view.zone, rows: rowsOf(view.zone), sort, setSort, filter, setFilter, onOpen: openFile, daoView, setDaoView, candidates: candRes.data?.candidates ?? [], candidateState: candRes, onOpenCandidate: (name) => setView({ kind: 'candidate', name, returnTo: rememberOrigin() }), onRetry: () => setTick((n) => n + 1), candidateAction, candBusy, actMsg, onDeleteDao: deleteDao, openArchive: archiveOpenName, onToggleArchive: (name) => setArchiveOpenName((cur) => (cur === name ? null : name)), archiveDays });
 			}
 			else if (view.kind === 'candidate') {
 				if (candidateDetail.error) main = h('div', { className: 'dmo-empty', role: 'alert' }, `候选正文读取失败：${candidateDetail.error} `, h(Btn, { tone: 'outline', onClick: () => setTick((n) => n + 1) }, '重试'), h(Btn, { onClick: back }, '返回'));
@@ -3624,7 +3537,7 @@ window.__ModuleLoader__.load({
 				else main = h('div', { className: 'dmo-empty' }, '正在读取候选正文…');
 			}
 			else if (fileText) main = h(Reader, { view, text: fileText, meta: fileMeta, kind, root: ws.root, onBack: back, onNavigate: navigate });
-			else main = h('div', { className: 'dmo-empty' }, fileRes.loading ? '读取文件…' : fileRes.error ? `读取失败：${fileRes.error}` : '文件为空。', view.searchOrigin ? h(Btn, { onClick: back }, '← 返回搜索结果') : null);
+			else main = h('div', { className: 'dmo-empty' }, fileRes.loading ? '读取文件…' : fileRes.error ? `读取失败：${fileRes.error}` : '文件为空。', h(Btn, { onClick: back }, view.searchOrigin ? '← 返回搜索结果' : view.fromIndex ? '← 返回记忆索引' : '← 返回'));
 
 			const searchIcon = h(
 				'svg',
@@ -3659,7 +3572,8 @@ window.__ModuleLoader__.load({
 							{ className: 'dmo-statusbar', 'data-dmo': 'statusbar' },
 							h('span', { className: knownCount(ws?.failCount) === null ? 'dmo-dot' : ws.failCount > 0 ? 'dmo-dot fail' : 'dmo-dot ok' }, h('i'), knownCount(ws?.failCount) === null ? 'FAIL 未知' : ws.failCount > 0 ? `FAIL ${ws.failCount}` : '无 FAIL'),
 							h('span', { className: knownCount(ws?.warnCount) === null ? 'dmo-dot' : ws.warnCount > 0 ? 'dmo-dot warn' : 'dmo-dot ok' }, h('i'), knownCount(ws?.warnCount) === null ? 'WARN 未知' : ws.warnCount > 0 ? `WARN ${ws.warnCount}` : '无警告'),
-							h('span', { className: 'dmo-dot' }, h('i'), `${displayCount(counts.functions)} 功能 / ${displayCount(counts.insights)} 思想 / ${displayCount(counts.dao)} 道`),
+							h('button', { type: 'button', className: 'dmo-btn', 'data-dmo': 'header-inbox', onClick: () => { setFilter(''); setQuery(''); setLive(''); setInboxFilter('open'); setView({ kind: 'inbox' }); } },
+								`收件箱 · 未处理 ${displayCount(inboxRes.error ? null : inboxRes.data?.counts?.open)}`),
 						),
 						h(
 							'div',
@@ -3728,9 +3642,7 @@ window.__ModuleLoader__.load({
 							// 不该让它一直亮着。
 							const inboxOpen = inboxRes.data?.counts?.open;
 							const count =
-								n.key === 'index'
-									? null
-									: n.key === 'inbox'
+								n.key === 'inbox'
 										? inboxOpen
 										: n.key === 'arch'
 											? null
@@ -3742,7 +3654,7 @@ window.__ModuleLoader__.load({
 								{
 									key: n.key, type: 'button', 'data-dmo': 'nav-item',
 									className: `dmo-nav${activeKey === n.key ? ' active' : ''}`,
-									onClick: () => { setFilter(''); setQuery(''); setLive(''); if (n.key === 'arch') setView({ kind: n.key }); else if (n.key === 'inbox') setView({ kind: 'inbox' }); else if (n.key === 'insights-agent') setView({ kind: 'insights' }); else if (n.key === 'index') openFile('', null); else setView({ kind: 'zone', zone: n.key }); },
+									onClick: () => { setFilter(''); setTierFilter(''); setQuery(''); setLive(''); if (n.key === 'arch') setView({ kind: n.key }); else if (n.key === 'inbox') setView({ kind: 'inbox' }); else if (n.key === 'insights-agent') setView({ kind: 'insights' }); else setView({ kind: 'zone', zone: n.key }); },
 								},
 								h('span', { className: 'ico' }, n.icon),
 								n.label,

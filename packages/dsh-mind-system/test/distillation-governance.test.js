@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
@@ -65,13 +68,23 @@ test('a reviewed draft needs independent runtime and CLIS evidence; a later veri
 
   const tools = new Map(), services = new Map(), hooks = new Map();
   const noop = () => {};
+  const requireHost = createRequire(path.join(process.env.DSH_INSTALL_DIR, 'package.json'));
+  const { SkillRegistry } = await import(pathToFileURL(requireHost.resolve('@deepseek-ai/dsh-skill')).href);
+  await host.ctx.plugin(SkillRegistry).await();
+  services.set('skills', host.ctx.get('skills'));
+  let panelHandler;
+  const panel = { webServer: { register(route) { panelHandler = route.handler; return noop; } },
+    effect: fn => fn(), connection: { requestRejection() {}, browserPeer: { id: 'fixture-browser' },
+      admit: () => ({ peer: { id: 'fixture-browser' } }) } };
   const ctx = { tools: { register(tool) { tools.set(tool.name, tool); return noop; } },
     get: key => services.get(key), provide: (key, value) => services.set(key, value),
-    on(name, fn) { hooks.set(name, fn); return noop; }, inject(_keys, fn) { fn({}); },
+    on(name, fn) { hooks.set(name, fn); return noop; }, inject(_keys, fn) { fn(panel); },
     systemPrompt: { getSectionOrder: () => 0, section: () => noop } };
   applyClis(ctx);
   runtimeFiber = host.ctx.plugin(runtime.plugin, { enabled: true, workspaceRoot: host.storage,
-    stateDir: path.join(host.storage, 'runtime'), distillationGoals: goals, distillationExplorations });
+    stateDir: path.join(host.storage, 'runtime'), distillationGoals: goals, distillationExplorations,
+    skillRoot: skills, skillTasks: [{ taskRef: 'verify-buffer-sort', name: 'sort-buffer-lines',
+      input: ' b \na\na', expectedOutputSha256: createHash('sha256').update('a\na\nb').digest('hex') }] });
   await runtimeFiber.await();
   const agent = await host.agent('distillation-verifier');
   const valveOptions = { storageDir: path.join(host.storage, 'valves'),
@@ -79,6 +92,7 @@ test('a reviewed draft needs independent runtime and CLIS evidence; a later veri
     getDistillationReview: () => services.get('clisDistillationReview') };
   valves = createValves(valveOptions);
   services.set('valves', valves);
+  services.set('executionSkillEvidence', host.ctx.get('executionSkillEvidence'));
   let sagExcerpt = 'Buffer delay needs to be measured.';
   dispose = applyMemory(ctx, { memoryRoot, skillRoot: skills, dshRoot: process.env.DSH_INSTALL_DIR }, {
     sagSearch: async () => ({ ok: true, results: [{ path: path.join(memoryRoot, 'functions', 'buffer.md'), content: sagExcerpt }] }),
@@ -199,6 +213,46 @@ test('a reviewed draft needs independent runtime and CLIS evidence; a later veri
   await assert.rejects(publish(), /exploration_task_unverified/);
   await writeFile(discoveryOutput, 'a\nb\n');
   await publish();
+  const skill = tools.get('memory_skill');
+  const candidateName = 'sort-buffer-lines';
+  const revise = program => skill.execute({ action: 'crystallize', name: candidateName, program,
+    summary: 'Sort buffered text while retaining repeated rows.', when: 'Use when buffered records need a stable line order.',
+    procedure: ['Trim whitespace from every row.', 'Sort all rows while preserving duplicate values.'],
+    verification: 'Compare the sorted text with the expected output, including duplicate rows.',
+    sources: ['functions/buffer.md'] }, {});
+  const assess = async () => JSON.parse((await skill.execute({ action: 'review', name: candidateName }, {})).content);
+  const runSkill = () => host.execute('runtime_run', { agent, arguments: { taskRef: 'verify-buffer-sort' } });
+  await revise(['trim-lines']);
+  const firstRun = await runSkill();
+  const firstReview = await assess();
+  await revise(['trim-lines', 'sort-lines']);
+  const pendingReview = await assess();
+  assert.notEqual(pendingReview.version, firstReview.version);
+  const secondRun = await runSkill();
+  const secondReview = await assess();
+  assert.equal(secondReview.version, pendingReview.version);
+  assert.deepEqual(secondReview.blockers, []);
+  assert.ok(firstReview.blockers.length > 0);
+  assert.equal(firstRun.value.status, 'fail');
+  assert.equal(firstRun.value.output, 'b\na\na');
+  assert.equal(secondRun.value.status, 'pass');
+  assert.equal(secondRun.value.output, 'a\na\nb');
+  assert.equal(secondRun.value.version, secondReview.version);
+  assert.notEqual(firstRun.value.attemptId, secondRun.value.attemptId);
+  const http = createServer(panelHandler);
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { http.closeAllConnections(); http.close(resolve); }));
+  const postReview = (reviewed, attemptId) => fetch(`http://127.0.0.1:${http.address().port}/api/memory-org/skill-action`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'publish-reviewed',
+      name: candidateName, version: reviewed.version, reviewId: reviewed.reviewId, taskRef: 'verify-buffer-sort', attemptId }) });
+  assert.equal((await postReview(firstReview, firstRun.value.attemptId)).status, 409);
+  const response = await postReview(secondReview, secondRun.value.attemptId);
+  const publication = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(publication));
+  const published = () => host.ctx.get('skills').get(publication.alias);
+  const delivered = await published();
+  assert.equal(delivered.provider, 'dsh-memory-manager');
+  assert.match(delivered.content ?? delivered.body, /sort-lines/);
   let turn = 0;
   const recall = async (text = 'buffer delay') => {
     const message = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] };
@@ -255,6 +309,7 @@ test('a reviewed draft needs independent runtime and CLIS evidence; a later veri
   changeEvidence = false;
   await writeFile(failedOutput, 'a\nb\n');
   assert.equal((await challenge(failure.taskId)).note, 'distillation_paused');
+  assert.ok(!(await published()), 'A suspended source must stop delivery of the published skill.');
   valves.dispose();
   valves = createValves(valveOptions);
   services.set('valves', valves);

@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync, linkSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createHost } from './helpers/host.js';
+import { plugin } from '../src/host-plugin.js';
+
+const hash = text => createHash('sha256').update(text).digest('hex');
+const program = steps => `Instructions\n\n\`\`\`dsh-skill-v1\n${JSON.stringify(steps)}\n\`\`\`\n`;
+
+test('native task consumes exact version, independently accepts this attempt, and preserves historical snapshots', async t => {
+  const host = await createHost(t);
+  const name = 'normalize-lines';
+  const dir = join(host.root, 'skills', name);
+  mkdirSync(join(dir, 'scripts'), { recursive: true });
+  const file = join(dir, 'SKILL.md');
+  const original = program(['trim-lines', 'sort-lines', 'unique-lines']);
+  writeFileSync(file, original);
+  const script = 'throw new Error("This resource must never run");';
+  const resource = join(dir, 'scripts', 'untrusted.js');
+  writeFileSync(resource, script);
+  const files = [['SKILL.md', Buffer.byteLength(original), hash(original)], ['scripts/untrusted.js', script.length, hash(script)]];
+  const version = hash(JSON.stringify(files));
+  const task = { taskRef: 'check-lines', name, input: ' b \na\nb', expectedOutputSha256: hash('a\nb') };
+  const pinned = { ...task, taskRef: 'pinned-check', version };
+  const config = { enabled: true, stateDir: host.root, workspaceRoot: host.storage, skillTasks: [task, pinned] };
+  const mount = async () => { const fiber = host.ctx.plugin(plugin, config); await fiber.await(); return fiber; };
+  let fiber = await mount();
+  const service = () => host.ctx.get('executionSkillEvidence');
+  const agent = await host.agent('skill-caller');
+  const run = (taskRef, extra) => host.execute('runtime_run', { agent, arguments: { taskRef, ...extra } });
+  const inspect = request => service().inspectTask(request);
+  const { taskRef } = task;
+  try {
+    assert.deepEqual(service().snapshot({ name }), { status: 'available', name, version, files, entrySha256: hash(original) });
+    assert.deepEqual(service().listTasks({ name, version }).tasks.map(x => x.taskRef), [taskRef, pinned.taskRef]);
+    assert.equal(inspect({ taskRef }).status, 'unknown');
+    assert.equal((await run(taskRef, { status: 'pass' })).isError, true);
+    const pass = (await run(taskRef)).value;
+    assert.equal(pass.output, 'a\nb');
+    assert.equal(pass.status, 'pass');
+    assert.equal(inspect({ taskRef, version }).attemptId, pass.attemptId);
+    assert.equal(inspect({ taskRef }).principleAttribution, 'unknown');
+    await fiber.dispose();
+    fiber = await mount();
+    assert.equal(inspect({ taskRef, version }).attemptId, pass.attemptId);
+    writeFileSync(resource, `${script}\n`);
+    assert.equal(inspect({ taskRef }).status, 'unknown');
+    assert.equal((await run(pinned.taskRef)).isError, true);
+    writeFileSync(file, program(['trim-lines', 'unique-lines']));
+    const fail = (await run(taskRef)).value;
+    assert.notEqual(fail.version, version);
+    assert.notEqual(fail.attemptId, pass.attemptId);
+    assert.equal(fail.output, 'b\na');
+    assert.equal(fail.status, 'fail');
+    assert.equal(inspect({ taskRef }).attemptId, fail.attemptId);
+    assert.equal(inspect({ taskRef, version, attemptId: pass.attemptId }).status, 'pass');
+    assert.equal(inspect({ taskRef, version, attemptId: fail.attemptId }).status, 'unknown');
+    writeFileSync(file, program(['shell']));
+    assert.equal((await run(taskRef)).isError, true);
+    assert.equal(inspect({ taskRef }).procedureConsumed, false);
+    const db = new DatabaseSync(join(host.root, 'runtime.sqlite'));
+    try {
+      assert.equal(db.prepare('SELECT count(*) AS n FROM skill_task_attempts').get().n, 2);
+      db.prepare('UPDATE skill_bundle_snapshots SET contents_json = ? WHERE version = ?').run('[]', version);
+      assert.equal(inspect({ taskRef, version }).status, 'unknown');
+      writeFileSync(file, original);
+      writeFileSync(resource, script);
+      assert.equal((await run(pinned.taskRef)).isError, true);
+      assert.equal(db.prepare('SELECT count(*) AS n FROM skill_task_attempts').get().n, 2);
+    } finally { db.close(); }
+    linkSync(resource, join(dir, 'second.js'));
+    assert.equal(service().snapshot({ name }).status, 'unknown');
+    assert.equal((await run(taskRef)).isError, true);
+    assert.equal(service().snapshot({ name: '../outside' }).status, 'unknown');
+    symlinkSync(host.storage, join(host.root, 'skills', 'linked-skill'), 'junction');
+    assert.equal(service().snapshot({ name: 'linked-skill' }).status, 'unknown');
+  } finally { await fiber.dispose(); }
+});

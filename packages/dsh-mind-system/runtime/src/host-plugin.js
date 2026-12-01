@@ -32,6 +32,7 @@ import { RuntimeScheduler } from './scheduler.js';
 import { startMainlineSourceWatch } from './mainline-source-watch.js';
 import { MAINLINE_BUILD, registerMainlineBuild } from './mainline-build.js';
 import { createExecutionRuntimePlugin } from './plugin.js';
+import { createSkillTasks } from './skill-tasks.js';
 import { createPatternResolver } from './pattern-resolver.js';
 import { createRecipeRegistry } from './recipe-factory.js';
 import { createExecuteTool, createLibraryTool, createKnowledgeTool, createPatternTool, describePrimitivesTool }
@@ -516,6 +517,10 @@ export async function apply(ctx, config = {}) {
     inspectMainlineLearning = runMainlineBuild?.inspectLearning;
     if (runMainlineBuild) lastSourceRun = store.getLatestSourceBuild(realpathSync(config.mainlineBuildRoot));
     if (runMainlineBuild) tasks[MAINLINE_BUILD] = () => ({ runMainlineBuild });
+    const skillEvidence = createSkillTasks({ store, tasks, entries: config?.skillTasks,
+      root: config?.skillRoot ?? (process.env.DSH_HOME ? join(process.env.DSH_HOME, 'skills') : null) });
+    const disposeSkillEvidence = ctx.provide?.('executionSkillEvidence', skillEvidence);
+    if (typeof disposeSkillEvidence === 'function') mountedDisposers.push(disposeSkillEvidence);
     registeredTasks = Object.keys(tasks).sort();
     base.tasks = registeredTasks.length;
 

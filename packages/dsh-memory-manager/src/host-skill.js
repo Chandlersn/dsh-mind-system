@@ -15,6 +15,7 @@
  * the host's invocation policy.
  */
 import { readdir, readFile } from 'node:fs/promises';
+import { publishedSkills, sourcesStillApproved } from './skill-publication.js';
 import * as path from 'node:path';
 
 /** Host grammar mirror: dsh-skill SKILL_NAME (drift-guarded in harness-test). */
@@ -83,7 +84,7 @@ export function skillAppliesToProject(fields, projectKey) {
  * or `undefined` when the host exposes no skill registry (the plugin keeps
  * running on its own recall — this seam must never be load-bearing).
  */
-export function registerMemorySkillBridge(ctx, { skillsDir }) {
+export function registerMemorySkillBridge(ctx, { skillsDir, memoryRoot }) {
 	let registry;
 	try {
 		registry = typeof ctx.get === 'function' ? ctx.get('skills') : undefined;
@@ -122,12 +123,15 @@ export function registerMemorySkillBridge(ctx, { skillsDir }) {
 		return out;
 	};
 
+	const reviewedSummary = row => ({ name: row.alias, description: row.description, invocation: { modelInvocable: true, userInvocable: true }, provider: PROVIDER_NAME, source: 'custom', resourceBase: { kind: 'opaque', description: 'Reviewed text-only skill publication' } });
+	const inScope = (row, options) => !row.project || (options?.cwd && path.basename(options.cwd) === row.project);
 	const provider = {
 		name: PROVIDER_NAME,
 		async list(options) {
 			options?.signal?.throwIfAborted?.();
 			const found = await readPublishable();
-			return found.map(({ file, dirName, fields, body }) => ({
+			const reviewed = publishedSkills(dir).filter(row => inScope(row, options)).map(row => ({ ...reviewedSummary(row), rank: MEMORY_SKILL_RANK, locator: { publication: row.alias } }));
+			return reviewed.concat(found.map(({ file, dirName, fields, body }) => ({
 				name: dirName,
 				description: fields.description,
 				path: file,
@@ -138,10 +142,16 @@ export function registerMemorySkillBridge(ctx, { skillsDir }) {
 				locator: file,
 				_body: body,
 				_summary: fields.description,
-			}));
+			})));
 		},
 		async get(candidate, options) {
 			options?.signal?.throwIfAborted?.();
+			if (candidate.locator?.publication === candidate.name && typeof candidate.name === 'string') {
+				const [row] = publishedSkills(dir, candidate.name);
+				if (!row || !inScope(row, options)) return undefined;
+				const { fields, body } = parseSkillText(row.content);
+				return await sourcesStillApproved(ctx, memoryRoot, fields, row) ? { ...reviewedSummary(row), content: body } : undefined;
+			}
 			// Reload from disk: the catalog caches nothing about bodies (host rule:
 			// "definitions are never cached"), and a retire between list and get
 			// must not still be loadable.

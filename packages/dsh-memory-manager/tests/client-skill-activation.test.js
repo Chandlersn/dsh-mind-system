@@ -47,6 +47,25 @@ function textOf(node) {
 	return expand(node.props?.children).filter((item) => typeof item === 'string').join(' ');
 }
 
+test('candidate detail offers the exact reviewed publication only after every task passed', () => {
+	const name = 'candidate';
+	const report = { name, version: 'a'.repeat(64), reviewId: 'b'.repeat(64), sourceEvidence: [], blockers: [], tasks: [{ taskRef: 'registered', status: 'pass', attemptId: 'attempt-2' }], content: 'Reviewed body' };
+	function detail() {
+		const ok = data => ({ data, loading: false, error: null });
+		return expand(React.createElement(Panel, { initialView: { kind: 'bundle', name }, __apiFixtures: {
+			'/api/memory-org/overview?v=0': ok([{ root: 'fixture', initialized: true, results: [] }]),
+			'/api/memory-org/skill?name=candidate': ok({ name, kind: 'memory', status: 'candidate', text: 'Current candidate', files: [] }),
+			'/api/memory-org/skill-review?name=candidate&v=0': ok(report),
+		} }));
+	}
+	assert.equal(byMark(detail(), 'skill-review').length, 1);
+	const button = () => detail().find(n => n.type === 'button' && textOf(n).includes('批准并发布'));
+	assert.ok(button());
+	report.tasks.push({ taskRef: 'second', status: 'fail', reason: 'sha256_mismatch' });
+	assert.equal(button(), undefined);
+	assert.ok(detail().some(n => typeof n === 'string' && n.includes('runtime_run(')));
+});
+
 const DETAIL = '宿主尚无绑定技能版本和任务的独立执行验收证据';
 const baseSkills = () => ({
 	memory: [

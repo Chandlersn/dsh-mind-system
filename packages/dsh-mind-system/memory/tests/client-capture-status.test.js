@@ -45,7 +45,7 @@ test('architecture is the default and accepts the legacy overview entry', () => 
     const nav = tree.filter((n) => n?.props?.['data-dmo'] === 'nav-item');
     assert.ok(nav.some((n) => expand(n.props.children).includes('架构')));
     assert.ok(!nav.some((n) => expand(n.props.children).includes('总览')));
-    assert.ok(nav.some((n) => expand(n.props.children).includes('索引')));
+    assert.ok(tree.some((n) => n?.props?.['data-dmo'] === 'arch-index' && n.props['aria-label'] === '记忆索引'));
   }
 });
 

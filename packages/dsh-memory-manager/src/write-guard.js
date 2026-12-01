@@ -59,7 +59,7 @@ const DAILY_RE = /^\d{4}-\d{2}-\d{2}\.md(?![\s\S])/;
 const LEDGER_RE = /^[^/\\]+\.jsonl$/i;
 
 /** 采集插件私有协议文件（精确文件名；大小写按 Windows 文件名语义匹配）。 */
-const CAPTURE_METADATA_RE = /^(?:\.capture-mutex\.sqlite(?:-(?:journal|wal|shm))?|\.daily-capture\.pending)(?![\s\S])/i;
+const CAPTURE_METADATA_RE = /^(?:\.(?:capture-mutex|skill-generations)\.sqlite(?:-(?:journal|wal|shm))?|\.daily-capture\.pending)(?![\s\S])/i;
 
 /**
  * 把 FsTarget 还原成可比较的绝对路径。

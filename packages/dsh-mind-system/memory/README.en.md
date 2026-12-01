@@ -92,7 +92,8 @@ Use this per-area workflow when a conclusion needs task-level acceptance before 
 
 - Automatic user-message capture defaults off. Screen and redact material when editing a daily note directly. A readable note does not authenticate its author. Automatic monthly archiving is suspended. Existing archives remain readable.
 - Recall has relevance, time and text budgets. Open the named source when you need to cite a decision. Retrievals, usage counts and review responses show what was retrieved, recorded or answered. Adoption and task outcomes require independent evidence.
-- Skill candidates can be created and inspected. New activation requires independent execution evidence bound to the task and skill version. Valid activation requests currently return `verified_skill_execution_unavailable`.
+- Markdown skills can be created, read and revised. For line-oriented text tasks, `memory_skill(crystallize)` accepts a `program` using `trim-lines`, `sort-lines` and `unique-lines` in execution order. Omit `unique-lines` when duplicates must be preserved.
+- Register a `taskRef`, candidate `name`, test `input` and `expectedOutputSha256` in the runtime's `skillTasks` configuration. Run `runtime_run({taskRef})`, then inspect the version's results and outstanding publication requirements with `memory_skill({action:'review',name})`. Run the registered cases again after revising the program. Each verdict covers its registered input and expected output.
 - Checks and inventory cover what the plugin can read. Counts marked unknown are lower bounds. Inventory omits runtime SQLite/WAL files and system caches. Teams with retention or audit requirements need separate backup and verification arrangements.
 
 [Tool and configuration source](server.js) · [Package tests](https://github.com/Chandlersn/dsh-mind-system/tree/main/packages/dsh-memory-manager/tests) · [MIT license](LICENSE)

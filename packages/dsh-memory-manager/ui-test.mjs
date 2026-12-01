@@ -169,7 +169,7 @@ const indexText = [
 	'',
 	'## 细节指针（跨功能的详细论证存放处）',
 	'',
-	'- ',
+	'- [补充记录](insights/可观测性先于修 bug.md)',
 ].join('\n');
 const fixtures = {
 	// 候选公理（2026-11-10 用户要求）：道层面板要能筛出待决策候选并给确认/删除按钮。
@@ -440,80 +440,23 @@ const clickByText = (nodes, text) => nodes.find((node) => node.type === 'button'
 	ok(insEmpty.includes('还没有洞察笔记') && !insEmpty.includes('THREW'), 'empty insights list renders without crashing');
 }
 
-// Weekly evidence is rendered from the overview payload without inferring a cycle.
+// Weekly report data may still arrive from the server after the UI is removed.
 {
-	const arch = (cycleCoverage, runtimeSnapshot, patrolDelivery) => serialize(FakeReact.createElement(MemoryPanel, {
-		__apiFixtures: { ...fixtures, '/api/memory-org/overview?v=0': { data: [{ ...fixtures['/api/memory-org/overview?v=0'].data[0], cycleCoverage, runtimeSnapshot, patrolDelivery }], loading: false, error: null } },
-		initialView: { kind: 'arch' },
-	}));
-	for (const [state, label] of [
-		['starting', '正在启动'], ['unavailable', '投递服务不可用'], ['unknown', '未知：数据缺失或无法读取'],
-		['unsupported_report', '报告格式不受支持'], ['no_candidates', '没有待投递的候选'],
-		['delivered', '已写入收件箱，不代表已读或已确认'], ['retrying', '投递失败，正在重试'],
-	]) {
-		const rendered = arch({ status: 'unavailable' }, undefined, { status: state, reason: 'reason-code', error: 'delivery-error', reportId: 'report-123' });
-		const delivery = rendered.slice(rendered.indexOf('data-dmo="patrol-delivery"'), rendered.indexOf('周检时间：'));
-		ok([label, 'reason-code', 'delivery-error', 'report-123'].every((text) => delivery.includes(text)), `patrol delivery ${state} and details are rendered`);
-	}
-	for (const delivery of [undefined, null, {}, { status: 'future_state' }]) {
-		ok(arch({ status: 'missing' }, undefined, delivery).includes('未知：数据缺失或无法读取'), 'missing or unrecognized patrol delivery remains unknown');
-	}
-	ok(arch({ status: 'unavailable' }).includes('周检服务不可用'), 'unavailable weekly service is visible');
-	ok(arch({ status: 'unknown' }).includes('覆盖报告状态未知或无法读取'), 'unknown weekly report is visible');
-	const missing = arch({ status: 'missing', at: '2026-11-19T00:00:00Z', ok: false });
-	ok(missing.includes('最近一次周检没有覆盖报告') && missing.includes('周检失败') && missing.includes('2026-11-19T00:00:00Z'), 'missing report retains failed weekly result and timestamp');
-	const available = arch({ status: 'available', at: '2026-11-19T00:00:00Z', ok: false, report: {
-		micro_execution: { schedule_delivery: { status: 'unknown', reason: 'no_delivery_source_connected' }, outcome: { status: 'error', reason: 'EACCES' } },
-		memory: { distillation: { status: 'unknown', reason: 'generic_tracked_write_does_not_identify_distillation', tracked_function_write_observed: true }, index: { status: 'observed', scope: 'index_file_only' }, recall: { status: 'incomplete', observed: true, reason: 'invalid_records' } },
-		governance: { decisions: { status: 'observed' } },
-		cross_step_correlation: { status: 'unknown', reason: 'no_shared_cycle_identity_established', note: 'Individual observations do not establish a cycle.' },
-	} });
-	ok(['定时投递', '执行结果', '记忆蒸馏', '记忆索引', '记忆召回', '治理决策', '跨步骤关联'].every((s) => available.includes(s)), 'available report renders all evidence stages');
-	ok(['no_delivery_source_connected', 'EACCES', 'generic_tracked_write_does_not_identify_distillation', 'index_file_only', 'invalid_records', 'no_shared_cycle_identity_established'].every((s) => available.includes(s)), 'report retains reasons, scope and errors');
-	ok(available.includes('周检失败') && available.includes('已观察到历史证据') && available.includes('单项证据不证明同一工作完成闭环') && available.includes('受追踪的功能域写入：是'), 'observations and tracked writes do not claim cycle proof');
-	ok(arch({ status: 'available', report: {} }).includes('状态：未知'), 'missing evidence fields remain unknown');
-	// 2026-11-24 (boss): the architecture page shows NO runtime snapshot —
-	// neither the live one nor the one stored inside the weekly report. Keep
-	// these as negative regressions (task/attempt/timestamp/truncation ids must
-	// stay absent) while proving loop evidence and weekly status remain visible.
-	const snapshot = (runtime_snapshot) => arch({ status: 'available', report: { micro_execution: { runtime_snapshot } } });
-	const loopAndWeekly = (html) => html.includes('data-dmo="cycle-coverage"')
-		&& html.includes('data-dmo="cycle-loop-verdict"') && html.includes('闭环未验证')
-		&& html.includes('周检时间：') && html.includes('定时投递')
-		&& html.includes('记忆召回') && html.includes('跨步骤关联');
-	const ready = snapshot({ state: 'ready', runs: [{ taskId: 'task-one', status: 'running', reason: 'waiting', createdAt: 'created-time', updatedAt: 'updated-time', unresolved: { count: 2, first: { attemptId: 'attempt-one', status: 'pending' } }, registered: true }], truncated: true, registeredTasks: { taskIds: ['task-one', 'task-two'], truncated: false } });
-	ok(!ready.includes('data-dmo="runtime-snapshot"') && !['task-one', 'task-two', 'attempt-one', 'created-time', 'updated-time', 'waiting', 'pending', '运行记录截断', '已注册任务截断'].some((s) => ready.includes(s)) && loopAndWeekly(ready), 'runtime snapshot task evidence is not rendered; loop evidence and weekly status remain');
-	const numericTime = snapshot({ state: 'ready', runs: [{ taskId: 'dated', createdAt: 0, updatedAt: 1000 }], truncated: false, registeredTasks: { taskIds: [], truncated: false } });
-	ok(!numericTime.includes('dated') && !numericTime.includes('1970-01-01T00:00:00.000Z') && loopAndWeekly(numericTime), 'runtime snapshot timestamps are not rendered on the architecture page');
-	const empty = snapshot({ state: 'ready', runs: [], truncated: false, registeredTasks: { taskIds: [], truncated: false } });
-	ok(!empty.includes('快照中无运行记录') && !empty.includes('已注册任务：快照中无') && !empty.includes('任务已完成') && loopAndWeekly(empty), 'empty runtime snapshot leaves no card and infers no completion');
-	const unavailable = snapshot({ state: 'unavailable' });
-	ok(!unavailable.includes('状态：不可用') && !unavailable.includes('状态：已禁用') && !unavailable.includes('状态：读取错误') && loopAndWeekly(unavailable), 'runtime snapshot state labels are not rendered on the architecture page');
-	const partial = snapshot({ state: 'partial', runs: [{ taskId: 'partial-task', unresolved: { count: 0, first: null }, registered: false }], truncated: false, registeredTasks: { taskIds: [], truncated: true } });
-	ok(!partial.includes('partial-task') && !partial.includes('已注册任务截断：已截断') && !partial.includes('任务已完成') && loopAndWeekly(partial), 'partial snapshot identifiers stay hidden without inferring completion');
-	const bounded = snapshot({ state: 'ready', runs: Array.from({ length: 51 }, (_, i) => ({ taskId: `run-${i}` })), truncated: false, registeredTasks: { taskIds: Array.from({ length: 51 }, (_, i) => `registered-${i}`), truncated: false } });
-	ok(!bounded.includes('run-50') && !bounded.includes('registered-50') && !bounded.includes('运行记录截断') && !bounded.includes('已注册任务截断') && loopAndWeekly(bounded), 'no runtime task list renders, so no truncation label appears');
-	const weekly = { status: 'available', at: 'weekly-date', report: { micro_execution: { runtime_snapshot: { state: 'unavailable', runs: [{ taskId: 'weekly-task' }] } } } };
-	const noCurrent = arch(weekly);
-	ok(!noCurrent.includes('data-dmo="current-runtime"') && !noCurrent.includes('当前运行时快照'), 'architecture page no longer renders a current runtime snapshot card');
-	const withCurrent = arch(weekly, { state: 'ready', runs: [{ taskId: 'current-task', updatedAt: 'current-date', unresolved: { count: 1, first: { attemptId: 'current-attempt', status: 'started' } } }], truncated: true, registeredTasks: { taskIds: ['current-task'], truncated: false } });
-	ok(!withCurrent.includes('current-task') && !withCurrent.includes('current-attempt') && withCurrent.includes('weekly-date'), 'current runtime task evidence stays hidden while weekly status survives');
-	const historical = withCurrent.slice(withCurrent.indexOf('data-dmo="cycle-coverage"'));
-	ok(!historical.includes('weekly-task') && !historical.includes('current-task') && !historical.includes('周检历史运行时快照') && historical.includes('周检时间：weekly-date'), 'weekly report runtime snapshot identifiers are not rendered');
-	ok(historical.includes('data-dmo="cycle-loop-verdict"') && historical.includes('闭环未验证'), 'loop verdict is stated from evidence, not from patrol success');
-	ok(!historical.includes('任务已完成') && !historical.includes('停滞'), 'evidence does not assert success or a stall');
+ const base = fixtures['/api/memory-org/overview?v=0'].data[0];
+ const html = serialize(FakeReact.createElement(MemoryPanel, { initialView: { kind: 'arch' }, __apiFixtures: {
+  ...fixtures, '/api/memory-org/overview?v=0': { data: [{ ...base,
+   cycleCoverage: { status: 'available', at: 'weekly-date', report: { micro_execution: { runtime_snapshot: { runs: [{ taskId: 'weekly-task' }] } } } },
+   patrolDelivery: { status: 'delivered', reportId: 'weekly-report-id' },
+   runtimeSnapshot: { state: 'ready', runs: [{ taskId: 'current-task' }] },
+  }], loading: false, error: null },
+ } }));
+ ok(!/cycle-coverage|arch-closure|weekly-date|weekly-report-id|weekly-task|current-task/.test(html), 'legacy weekly and runtime payloads do not render');
 }
 
 // --- architecture and diagnostics -------------------------------------------
 const overview = render({ kind: 'overview' });
-// Ten destinations: architecture, index, six zones, inbox and agent insights.
-// 「道」是 5.29.6 加的（能写不能看等于半个功能）；「架构」是 2026-11-16 加的
-// （用户要求：真实架构 + 数据流 + 闭环，不是插图）。
-// 断言写成"每一项都在"而不是只数个数：数量变了要能说清多了哪一项。
-// 执行运行时 was removed (2026-12-01): model settings became a toolbar button,
-// so the rail has ten destinations and the list below is the guard that it does
-// not quietly come back.
-const NAV_KEYS = ['arch', 'index', 'functions', 'insights', 'dao', 'capabilities', 'skills', 'daily', 'inbox', 'insights-agent'];
+// The index belongs to the architecture page.
+const NAV_KEYS = ['arch', 'functions', 'insights', 'dao', 'capabilities', 'skills', 'daily', 'inbox', 'insights-agent'];
 ok(count(overview, 'data-dmo="nav-item"') === NAV_KEYS.length, `rail has ${NAV_KEYS.length} destinations (${count(overview, 'data-dmo="nav-item"')})`);
 ok(overview.includes('功能') && overview.includes('思想') && overview.includes('每日') && overview.includes('索引') && overview.includes('能力') && overview.includes('技能') && overview.includes('道') && overview.includes('架构'), 'rail labels for every zone (including 道 and 架构)');
 ok(overview.includes('data-dmo="arch-canvas"') && !overview.includes('data-dmo="growth-card"'), 'architecture replaces duplicate overview stock cards');
@@ -525,7 +468,8 @@ ok(overview.includes('2 功能 · 1 思想 · 0 道 · 0 能力 · 1 技能 · 4
 // Consensus + environment constants (5.28.0): the two prose blocks of MEMORY.md
 // that the index tables do not carry are surfaced on the overview.
 const indexPage = render({ kind: 'file', zone: '', name: null });
-ok(indexPage.includes('决策共识') && indexPage.includes('环境常量'), 'the index surfaces consensus and environment constants');
+ok(indexPage.includes('data-dmo="arch-canvas"') && indexPage.indexOf('data-dmo="arch-index"') > indexPage.indexOf('data-dmo="arch-canvas"'), 'a legacy index entry reveals the index below the live diagram');
+ok(overview.includes('决策共识') && overview.includes('环境常量'), 'architecture includes both prose blocks from the index');
 ok(indexPage.includes('索引行摘要只说「这是什么」') && indexPage.includes('C:/x/memory'), 'index prose renders from MEMORY.md');
 ok(!overview.includes('data-dmo="env-card"'), 'diagnostics omit the separate environment card');
 ok(['diagnostic-tools', 'review-notes', 'capture-status', 'usage-diagnostics', 'preview-input'].every(id => !overview.includes(`data-dmo="${id}"`)), 'architecture omits all removed diagnostic tools');
@@ -933,35 +877,25 @@ ok(fnRead.includes('当前状态摘要'), 'head summary stays visible above the 
 ok(fnRead.includes('返回') && fnRead.includes('展开全部') && fnRead.includes('复制路径'), 'reader toolbar complete');
 ok(count(fnRead, 'clickable') > 4, 'rows and chips are interactive');
 
-// --- reader: index renders navigation tables instead of raw text ------------
+// The architecture only embeds supplementary index notes.
 const idxRead = render({ kind: 'file', zone: '', name: null });
-ok(count(idxRead, 'dmo-idx-row') === 4, `index renders 4 clickable navigation rows (${count(idxRead, 'dmo-idx-row')})`);
-ok(idxRead.includes('alpha 已稳定') && idxRead.includes('gamma 的思想内涵'), 'both index tables render');
-// A theme slug with a space (「可观测性先于修 bug」) is a legal filename: its
-// link must render as a button, not degrade to raw `[text](href)` text —
-// the old [^)\s] href pattern made the path appear twice and read as a dupe.
-ok(idxRead.includes('带空格的主题名也必须渲染成链接。'), 'spaced theme row renders its summary');
-ok(count(idxRead, 'title="insights/可观测性先于修 bug.md"') >= 1, 'spaced theme link renders as a button (not raw markdown)');
-ok(!/\[insights\/[^\]]*\]\(insights\//.test(idxRead), 'no raw markdown link survives inside the index tables');
-ok(count(idxRead, 'data-dmo="section"') === 0, 'index tables are not duplicated as section cards');
-// 索引页改版（2026-11-16）：MEMORY.md 的七个小节各自成块（功能/思想/道/能力/
-// 技能/共识/环境常量），所以「共识与环境常量」现在**作为区块出现在索引页**。
-// 原来那条"索引不重复总览"的断言因此换了口径：验证的不再是"不出现"，而是
-// "以独立区块出现、带条数、且不与表格块混淆"。
-ok(idxRead.includes('决策共识') && idxRead.includes('环境常量'), 'consensus + env constants render as their own index blocks');
-ok(count(idxRead, 'data-dmo="index-block-') === 7, `the index splits into seven blocks (${count(idxRead, 'data-dmo="index-block-')})`);
-ok(idxRead.includes('data-dmo="index-summary"'), 'the index leads with a per-block summary strip');
-ok(idxRead.includes('data-dmo="index-pill-dao"') && idxRead.includes('data-dmo="index-block-dao"'), '道 is a block of its own (bullet list, not a table)');
-// 道层在真实 MEMORY.md 里是**引用块散文 + 内联链接**，不是 bullet 列表。
-// 只数 bullet 会报 0 条，而导航徽标同时显示有内容——区块与事实相反是硬伤。
-// 这里钉住：散文块按 `.md` 链接计数，道块不能是 0。
+const notes = idxRead.slice(idxRead.indexOf('data-dmo="arch-index"'));
+ok(count(notes, 'data-dmo="index-note"') === 3, 'consensus, environment constants and detail pointers are rendered');
+ok(['决策共识','环境常量','细节指针'].every(label => notes.includes(label)), 'all supplementary sections are visible');
+ok(!/dmo-idx-row|功能模块索引|创新优化思想索引|道层（|能力台账 细节子目录|技能台账/.test(notes), 'the five detailed lookup tables and sections are omitted');
 {
-	const daoBlock = /data-dmo="index-block-dao"[\s\S]*?dmo-idx-block-n">([^<]+)</.exec(idxRead);
-	ok(Boolean(daoBlock), 'the dao block renders a count');
-	ok(daoBlock && !/^0\b/.test(daoBlock[1].trim()), `dao count is not zero for a prose block with links (${daoBlock?.[1]})`);
+	const embedded = panelWithState({ kind: 'arch' }, fixtures);
+	const link = embedded.nodes.find(node => node.type === 'button' && node.props?.title === 'insights/可观测性先于修 bug.md');
+	ok(Boolean(link), 'the embedded index includes the linked memory record');
+	link?.props.onClick({ stopPropagation() {} });
+	const opened = embedded.changes.find(change => change.value?.kind === 'file')?.value;
+	ok(opened?.zone === 'insights' && opened?.fromIndex === true, 'the embedded link opens its original record');
+	if (opened) {
+		const reader = panelWithState(opened, { ...fixtures, [`/api/memory-org/file?zone=insights&name=${encodeURIComponent(opened.name)}`]: { data: { text: '# Linked record' } } });
+		reader.nodes.find(node => node.type === 'button' && textOf(node).includes('返回'))?.props.onClick();
+		ok(reader.changes.some(change => change.value?.kind === 'arch' && change.value.showIndex), 'return from the linked record goes back to the embedded index');
+	}
 }
-ok(idxRead.includes('细节指针'), 'the detail-pointer section still renders on the index');
-ok(idxRead.includes('clickable'), 'index rows open their target file in-panel');
 
 // --- sub-tables: a zone section split by `### 索引·<域>` ----------------------
 // Once a zone grows past ~40 rows the server writes `### 索引·<域>` sub-tables
@@ -1253,9 +1187,9 @@ ok(T.relTime(new Date(Date.now() - 3600_000).toISOString()) === '1 小时前', '
 	ok(archHtml.includes('dmo-arch-svg') && archHtml.includes('<svg'), 'the diagram is an SVG drawing, not a row of cards');
 	ok((archHtml.match(/marker-end=/g) ?? []).length >= 10, `edges carry arrowheads (${(archHtml.match(/marker-end=/g) ?? []).length})`);
 	ok(archHtml.includes('dmo-edge'), 'edges are stroked paths');
-	ok(archHtml.includes('闭环未验证') && !archHtml.includes('闭环已闭合') && !archHtml.includes('此处断开'), 'populated historical data never claims a verified loop');
+	ok(!archHtml.includes('arch-closure') && !archHtml.includes('闭环已闭合'), 'populated historical data never claims a verified loop');
 	const openHtml = serialize(FakeReact.createElement(T.Architecture, { model: empty }));
-	ok(openHtml.includes('闭环未验证') && !openHtml.includes('此处断开'), 'missing data does not claim a broken loop');
+	ok(!openHtml.includes('arch-closure') && !openHtml.includes('此处断开'), 'missing data does not claim a broken loop');
 	ok(openHtml.includes('体检状态未知') && openHtml.includes('采集状态未知') && !openHtml.includes('体检正常') && !openHtml.includes('采集未启用'), 'missing health and capture render as unknown');
 	const missingNode = elements(FakeReact.createElement(T.Architecture, { model: empty })).find((node) => node.props?.['data-dmo'] === 'arch-node-daily');
 	const zeroNode = elements(FakeReact.createElement(T.Architecture, { model: zero })).find((node) => node.props?.['data-dmo'] === 'arch-node-daily');
@@ -1310,7 +1244,7 @@ ok(T.relTime(new Date(Date.now() - 3600_000).toISOString()) === '1 小时前', '
 	const authUnknown = T.buildArchitecture({ ...base, sag: { configured: true, online: true, authorized: null } });
 	const authUnknownHtml = serialize(FakeReact.createElement(T.Architecture, { model: authUnknown }));
 	ok(authUnknown.sag.authorized === null && authUnknownHtml.includes('在线 · 鉴权未知') && !authUnknownHtml.includes('被拒：重新签发 key'), 'unknown authorization stays unknown without a rejection claim');
-	const authUnknownEdge = elements(FakeReact.createElement(T.Architecture, { model: authUnknown })).find((node) => node.type === 'path' && node.props?.d === 'M800 51 L320 51');
+	const authUnknownEdge = elements(FakeReact.createElement(T.Architecture, { model: authUnknown })).find((node) => node.props?.['data-dmo'] === 'flow-edge-e15');
 	ok(authUnknownEdge?.props.className.includes('muted') && authUnknownEdge.props.markerEnd === 'url(#dmo-ah-m)', 'unknown authorization has a neutral edge and arrowhead');
 
 	// 3) service down
@@ -1424,25 +1358,40 @@ ok(T.relTime(new Date(Date.now() - 3600_000).toISOString()) === '1 小时前', '
 	// These are LIVE edges: crystallization/activation are this plugin's own tool
 	// writes, so they must render as flow edges (and degrade to unknown without an
 	// observation) rather than a permanently static dashed line.
-	for (const key of ['e16', 'e17']) {
+	for (const key of ['e16', 'e17', 'e18']) {
 		ok(html.includes(`flow-edge-${key}`), `${key} is a live flow edge, not a static decoration`);
 	}
 	ok(/flow-unknown[^>]*flow-edge-e16|flow-edge-e16[^>]*flow-unknown/.test(html), 'the crystallization edge is unknown until a real write is observed');
-	// index has a page too (the MEMORY.md registry at zone '').
-	ok(/role="button"/.test(nodeTags.index), 'the index node links to the MEMORY.md registry');
+	ok(typeof nodeTags.index === 'string' && !/role="button"|clickable/.test(nodeTags.index), 'the index is drawn as a static node');
 	ok(/role="button"/.test(nodeTags.inbox), 'the issue inbox opens its real panel');
 
-	// Structural nodes: no button role, no clickable class — nothing to dead-end on.
-	for (const key of ['src', 'sag', 'ctx', 'gate', 'sig']) {
-		ok(nodeTags[key] !== undefined, `${key} node renders`);
-		ok(!/role="button"/.test(nodeTags[key]), `${key} is structural and must not pose as a link`);
-		ok(!/clickable/.test(nodeTags[key]), `${key} must not look clickable`);
-	}
-
 	const seen = [];
-	const nodes = elements(FakeReact.createElement(T.Architecture, { model, onZone: (target) => seen.push(target) }));
-	nodes.find((n) => n.props?.['data-dmo'] === 'arch-node-inbox')?.props.onClick();
-	ok(seen[0]?.kind === 'inbox', 'the diagram navigates to the issue inbox');
+	const now = Date.now();
+	const activity = (phase) => ({ phase, at: now, expiresAt: now + 10000 });
+	const activeModel = { ...model, liveFlow: { edges: { e15: activity('active'), e16: activity('finished'), e17: activity('failed') } } };
+	const renderDiagram = (flowAt) => elements(FakeReact.createElement(T.Architecture, { model: activeModel, flowAt, flowFeed: 'available', onZone: (target) => seen.push(target) }));
+	const byDmo = (nodes, id) => nodes.find((n) => n.props?.['data-dmo'] === id);
+	const nodes = renderDiagram(now);
+	const hint = byDmo(nodes, 'arch-hint');
+	ok(textOf(hint).includes('双击模块跳转') && textOf(hint).includes('Tab 聚焦'), 'the diagram explains double-click and keyboard navigation');
+	ok(nodes.some(node => node.type === 'svg' && node.props['aria-describedby'] === hint?.props.id), 'the diagram references its visible interaction help');
+	const inboxNode = byDmo(nodes, 'arch-node-inbox');
+	ok(!inboxNode.props.onClick && !inboxNode.props['aria-pressed'], 'a single click has no selection action');
+	inboxNode.props.onDoubleClick();
+	ok(seen[0]?.kind === 'inbox', 'double-click opens the issue inbox directly');
+	byDmo(nodes, 'arch-node-functions').props.onKeyDown({ key: 'Enter', preventDefault() {} });
+	ok(seen[1]?.zone === 'functions', 'keyboard activation opens the same destination');
+	const indexNode = byDmo(nodes, 'arch-node-index')?.props;
+	ok(indexNode && !indexNode.onDoubleClick && !indexNode.onKeyDown && indexNode.tabIndex === undefined, 'the index node has no pointer or keyboard navigation');
+	ok(!byDmo(nodes, 'arch-node-gate').props.onDoubleClick && seen.length === 2, 'structural nodes have no navigation');
+	ok(!byDmo(nodes, 'arch-detail'), 'the graph has no detail panel');
+	const tracks = nodes.filter((node) => node.props?.className === 'dmo-edge-track');
+	ok(tracks.length > 0 && tracks.every(({ props }) => !props.onClick && !props.onDoubleClick && !props.onKeyDown && props.tabIndex === undefined), 'every flow track is passive');
+	const pulseOf = (graph, key) => elements(graph.find((node) => node.props?.className === 'dmo-edge-track' && byDmo(elements(node), `flow-edge-${key}`)))
+		.find((node) => node.props?.className?.startsWith('dmo-flow-pulse'));
+	ok(pulseOf(nodes, 'e15')?.props.className === 'dmo-flow-pulse active', 'active flow draws a separate moving pulse');
+	ok(pulseOf(nodes, 'e16')?.props.className === 'dmo-flow-pulse finished', 'finished flow draws a transient pulse');
+	ok(!pulseOf(nodes, 'e17') && !pulseOf(renderDiagram(now - 120001), 'e15'), 'failed and stale flow have no moving pulse');
 	for (const key of ['memory-body-read', 'health-file-read', 'issue-posted', 'issue-read', 'issue-disposition', 'issue-recheck-input', 'issue-rechecked']) {
 		const edge = nodes.find((n) => n.props?.['data-dmo'] === `flow-edge-${key}`);
 		ok(edge?.props.className.includes('flow-unknown'), `${key} stays unknown without an observation`);

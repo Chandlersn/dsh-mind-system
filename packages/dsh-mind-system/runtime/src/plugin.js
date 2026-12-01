@@ -202,6 +202,12 @@ export function createExecutionRuntimePlugin({ store, recipes, tasks, validateAr
       if (!exec?.agent) fail('authority_unavailable', 'A task-level tool needs the calling agent.');
       const prepared = await factory({ agent: exec.agent });
       if (!prepared || typeof prepared !== 'object') fail('task_not_registered', 'The native task factory returned no task.');
+      if (prepared.runSkillTask) {
+        if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, 'taskRef')) {
+          fail('invalid_contract', 'Only taskRef is accepted for a skill task.');
+        }
+        return prepared.runSkillTask(exec.signal);
+      }
       if (prepared.runMainlineBuild) {
         if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, 'taskRef')) {
           fail('invalid_contract', 'Only taskRef is accepted for the mainline build.');

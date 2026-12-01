@@ -71,70 +71,9 @@ test('architecture page hides both current and historical runtime snapshots', ()
   assert.equal(snapshotNodes(fixture).length, 0);
   const visible = render(fixture).map(textOf).join(' ');
   assert.doesNotMatch(visible, /current-task|weekly-task|weekly-registered|运行时快照/);
-  assert.ok(nodeByDmo(fixture, 'cycle-loop-verdict'), 'the loop evidence remains visible');
-});
-
-test('loop verdict is derived from real evidence, never from patrol success alone', () => {
-  const unknown = nodeByDmo(baseFixture({}, {}, {}), 'cycle-loop-verdict');
-  assert.match(textOf(unknown), /闭环未验证.*执行结果.*跨步骤关联/);
-  const observed = nodeByDmo(baseFixture({}, {}, {
-    micro_execution: { outcome: { status: 'observed' } },
-    cross_step_correlation: { status: 'observed' },
-  }), 'cycle-loop-verdict');
-  assert.match(textOf(observed), /已观察到执行结果与跨步骤关联；完整闭环仍未验证/);
-  const incomplete = nodeByDmo(baseFixture({}, {}, {
-    micro_execution: { outcome: { status: 'observed' }, schedule_delivery: { status: 'incomplete' } },
-    memory: { recall: { status: 'incomplete', observed: true } },
-    governance: { decisions: { status: 'unknown' } },
-    cross_step_correlation: { status: 'observed' },
-  }), 'cycle-loop-verdict');
-  assert.doesNotMatch(textOf(incomplete), /闭环证据已观察到/);
-  assert.match(textOf(incomplete), /完整闭环仍未验证/);
-});
-
-test('architecture keeps a clear unverified loop verdict without repetitive panels', () => {
-  const fixture = baseFixture({}, {}, {});
-  const nodes = render(fixture);
-  const text = nodes.map(textOf).join(' ');
-  assert.match(text, /闭环未验证/);
-  for (const key of ['arch-graph-evidence', 'arch-loop', 'flow-activity']) {
-    assert.equal(nodes.some((node) => node.props['data-dmo'] === key), false);
+  for (const key of ['cycle-coverage', 'cycle-loop-verdict', 'arch-closure', 'arch-graph-evidence', 'arch-loop']) {
+    assert.equal(nodeByDmo(fixture, key), undefined, key);
   }
-});
-test('header gaps navigate to the matching rendered evidence rows', () => {
-  const fixture = baseFixture({}, {}, {});
-  function check(expected, targets = expected) {
-    const nodes = render(fixture);
-    const header = nodes.find((node) => node.props['data-dmo'] === 'arch-closure');
-    const buttons = expand(header.props.children).filter((node) => node.type === 'button');
-    assert.deepEqual(buttons.map(textOf), expected);
-    for (const [i, button] of buttons.entries()) {
-      const calls = [];
-      const row = nodes.find((node) => node.props['data-cycle-evidence'] === targets[i]);
-      assert.equal(row.props.tabIndex, -1);
-      button.props.onClick({ currentTarget: { closest(selector) {
-        assert.equal(selector, '[data-dmo="architecture"]');
-        return { querySelector(selector) {
-          assert.equal(selector, `[data-cycle-evidence="${row.props['data-cycle-evidence']}"]`);
-          return { focus() { calls.push('focus'); }, scrollIntoView() { calls.push('scroll'); } };
-        } };
-      } } });
-      assert.deepEqual(calls, ['focus', 'scroll']);
-    }
-  }
-  fixture.cycleCoverage.report.micro_execution.outcome = { status: 'unknown', reason: 'runtime_snapshot_does_not_establish_outcome' };
-  fixture.cycleCoverage.report.cross_step_correlation = { status: 'unknown', reason: 'no_shared_cycle_identity_established' };
-  const rows = render(fixture);
-  const detail = (name) => textOf(rows.find((node) => node.props['data-cycle-evidence'] === name));
-  assert.match(detail('执行结果'), /还缺少这次执行的结果.*runtime_snapshot_does_not_establish_outcome/);
-  assert.match(detail('跨步骤关联'), /各步骤缺少共同的任务标识.*no_shared_cycle_identity_established/);
-  check(['执行结果', '跨步骤关联']);
-  fixture.cycleCoverage.report.micro_execution.outcome = { status: 'observed' };
-  check(['跨步骤关联']);
-  fixture.cycleCoverage.report.cross_step_correlation = { status: 'observed' };
-  check(['已观察到执行结果与跨步骤关联；完整闭环仍未验证'], ['verdict']);
-  fixture.cycleCoverage.status = 'unavailable';
-  check(['闭环未验证（无可读周检报告）'], ['verdict']);
 });
 
 test('one transport badge preserves push fallback and refresh failures', () => {
@@ -321,11 +260,10 @@ test('finished edges remain distinct for 30 seconds, including reduced motion', 
     Date.now = () => now + 30000;
     assert.match(render(fixture, null).find(n => n.props['data-dmo'] === 'flow-edge-e12').props.className, /flow-unknown/);
     assert.match(sourceText, /\.dmo-edge\.warn\{[^}]*\}\s*\.dmo-edge\.flow-finished\{stroke-dasharray:5 5\}/);
-    assert.match(sourceText, /\.dmo-edge\.flow-active\{[^}]*stroke-dasharray:8 6;[^}]*animation:dmo-flow 0\.7s linear infinite/);
-    assert.match(sourceText, /\.dmo-edge\.flow-finished\{[^}]*animation:dmo-finished \.8s ease-out 1/);
-    assert.match(sourceText, /@keyframes dmo-flow\{to\{stroke-dashoffset:-14\}\}/);
-    assert.match(sourceText, /@keyframes dmo-finished\{to\{stroke-dashoffset:-20\}\}/);
-    assert.match(sourceText, /@media \(prefers-reduced-motion:reduce\)\{\.dmo-edge\.flow-active,\.dmo-edge\.flow-finished\{animation:none\}\}/);
+    assert.match(sourceText, /\.dmo-flow-pulse\.active\{[^}]*animation:dmo-flow [\d.]+s linear infinite/);
+    assert.match(sourceText, /\.dmo-flow-pulse\.finished\{[^}]*animation:dmo-finished [\d.]+s linear both/);
+    assert.match(sourceText, /@keyframes dmo-finished\{[^\n]*100%\{stroke-dashoffset:-\d+;opacity:0\}/);
+    assert.match(sourceText, /@media\s*\(prefers-reduced-motion:reduce\)\{\.dmo-flow-pulse\{display:none\}/);
     assert.match(sourceText, /\.dmo-arch-canvas\{overflow-x:auto\}/);
     assert.match(sourceText, /\.dmo-arch-svg\{[^}]*max-width:900px/);
     // The legend must sit BELOW every diagram region, not between the main flow

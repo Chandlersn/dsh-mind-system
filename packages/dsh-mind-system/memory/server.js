@@ -58,6 +58,7 @@ import {
 	dropIndexRow, rowSlug,
 } from './src/markdown.js';
 import { selfReload, isReloading } from './src/reload.js';
+import { candidateReview, publishCandidate, programFence, recordCrystallization } from './src/skill-publication.js';
 import { createWriteGuard } from './src/write-guard.js';
 import { withMemoryRootTransaction } from './src/root-transaction.js';
 import { reviewState } from './src/distill-reviews.js';
@@ -3661,6 +3662,10 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
  * → retired (environment changed; file kept as history). Borrowed from MemOS's
  * skill tier, adapted to the file discipline.
  */
+function skillReviewOptions(opts, name) {
+	return { ctx: opts.ctx, root: resolveRoot(opts), dir: opts.skillRoot ? path.resolve(opts.skillRoot) : path.join(dshHome(), 'skills'), name, parse: parseSkillText, quality: checkSkillQuality, provider: opts.bridge };
+}
+
 function memorySkillTool(opts, hooks = {}) {
 	// After any write that can change what the HOST catalog should contain
 	// (crystallize / activate / retire), nudge the bridge to invalidate. A
@@ -3675,11 +3680,12 @@ function memorySkillTool(opts, hooks = {}) {
 	return defineTool({
 		name: 'memory_skill',
 		description:
-			'Crystallize a repeated operation into a callable procedure using caller-declared signals as unverified leads (the missing “use” step of the data flow: record → distill → promote → display → USE). A skill IS a host bundle under <dshHome>/skills/<kebab-name>/SKILL.md — the same directory the host `skill` tool loads and the panel shows; there is no memory-root copy. actions: candidates = which areas the usage signals nominate (pure aggregation: >=6 uses, >=1 caller-declared positive signal, correction rate <20%, not already crystallized; this does not authenticate a user or prove task success) — call it periodically and decide; crystallize = write that bundle from an area\'s proven steps (status=candidate); activate/retire = lifecycle transitions (automatic activation is unavailable until independently verified execution is bound to the skill version and task; retire when the environment changed, the file stays as history); delete = remove the bundle and its index row (git is the only archive); list/read = what skills exist / full text. A skill answers “do it exactly like THIS” — distinct from capabilities/ (“what tool exists”) and insights/ (“what principle holds”). Scope (global/project) is the only metadata beyond the bundle name; the name itself is the kebab host name. WRITING the procedure MUST follow the skill-creator skill (load it via the `skill` tool: ~/.dsh/skills/skill-creator/): Step1 concrete examples → Step2 plan reusable contents → Step3 init_skill.py → Step4 imperative-style editing → Step5 quick_validate.py + package_skill.py → Step6 real-task iteration, with its Quality Bar applied (description <=80 words with a when-to-use trigger, use/do-not-use triggers, imperative style, machine-checkable rules, no dangling links, size budgets).',
+			'Crystallize a repeated operation into a callable procedure using caller-declared signals as unverified leads (the missing “use” step of the data flow: record → distill → promote → display → USE). A skill IS a host bundle under <dshHome>/skills/<kebab-name>/SKILL.md — the same directory the host `skill` tool loads and the panel shows; there is no memory-root copy. actions: review = inspect a named candidate, its exact version, governed sources and registered runtime_run tasks. The panel can publish an eligible reviewed version under a distinct host skill name. candidates = which areas the usage signals nominate (pure aggregation: >=6 uses, >=1 caller-declared positive signal, correction rate <20%, not already crystallized; this does not authenticate a user or prove task success) — call it periodically and decide; crystallize = write that bundle from an area\'s proven steps (status=candidate); activate/retire = lifecycle transitions (automatic activation is unavailable until independently verified execution is bound to the skill version and task; retire when the environment changed, the file stays as history); delete = remove the bundle and its index row (git is the only archive); list/read = what skills exist / full text. A skill answers “do it exactly like THIS” — distinct from capabilities/ (“what tool exists”) and insights/ (“what principle holds”). Scope (global/project) is the only metadata beyond the bundle name; the name itself is the kebab host name. WRITING the procedure MUST follow the skill-creator skill (load it via the `skill` tool: ~/.dsh/skills/skill-creator/): Step1 concrete examples → Step2 plan reusable contents → Step3 init_skill.py → Step4 imperative-style editing → Step5 quick_validate.py + package_skill.py → Step6 real-task iteration, with its Quality Bar applied (description <=80 words with a when-to-use trigger, use/do-not-use triggers, imperative style, machine-checkable rules, no dangling links, size budgets).',
 		parameters: {
-			action: { type: 'string', required: true, enum: ['candidates', 'crystallize', 'activate', 'retire', 'sweep', 'feedback', 'list', 'read', 'delete'], description: 'candidates=看提名；crystallize=结晶一份技能；activate/retire=生命周期；sweep=陈旧扫描（active 长期未用转 stale，更久未用移入 skills/.archive/，从不删除；dryRun 只报告）；feedback=记录一次使用中的受挫（哪一步、哪种问题），累积后给出定向改写建议；delete=删除技能文件与索引行（该动作因并发无损删除不可用而暂停，有效请求在写入前以 safe_delete_unavailable 失败）；list/read=查。' },
+			action: { type: 'string', required: true, enum: ['candidates', 'review', 'crystallize', 'activate', 'retire', 'sweep', 'feedback', 'list', 'read', 'delete'], description: 'candidates=看提名；crystallize=结晶一份技能；activate/retire=生命周期；sweep=陈旧扫描（active 长期未用转 stale，更久未用移入 skills/.archive/，从不删除；dryRun 只报告）；feedback=记录一次使用中的受挫（哪一步、哪种问题），累积后给出定向改写建议；delete=删除技能文件与索引行（该动作因并发无损删除不可用而暂停，有效请求在写入前以 safe_delete_unavailable 失败）；list/read=查。' },
 			dryRun: { type: 'boolean', description: 'sweep 时只报告将发生的变更，不写盘、不移动目录。' },
 			changeReason: { type: 'string', description: '改写理由仅供记录；active 技能的重结晶暂不可用，直到具备可信的版本绑定验收机制。' },
+			program: { type: 'array', items: { type: 'string' }, description: 'Optional ordered operations for a host validation task: trim-lines, sort-lines, unique-lines.' },
 			feedbackKind: { type: 'string', enum: ['missing', 'ambiguous', 'drift'], description: 'feedback 用：missing=技能没覆盖到这种情况；ambiguous=照做时读不懂该怎么执行；drift=照做了但产出违反约束。' },
 			step: { type: 'integer', description: 'feedback 用：出问题的是第几步（对应「## 调用步骤」的序号）。给了就能给出"重点改第 N 步"的具体建议。' },
 			detail: { type: 'string', description: 'feedback 用：当时具体卡在哪（一句现象即可）。' },
@@ -3774,6 +3780,7 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 			},
 			render: (args, v) => {
 				if (v.action === 'read') return [{ type: 'text', text: v.content || '（空）' }];
+				if (v.action === 'review') return [{ type: 'text', text: v.content }];
 				if (v.action === 'feedback') return [{ type: 'text', text: '已记录这次受挫。同类问题累计 3 次后，candidates 会给出"重点改哪一步"的建议。' }];
 				if (v.action === 'candidates') {
 					const lines = [];
@@ -3994,6 +4001,10 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 			if (!name) throw new Error('name is required: the skill bundle directory name (kebab-case)');
 			if (!isSkillName(name)) throw new Error(`技能名必须是 kebab-case（宿主语法 ^[a-z0-9]+(-[a-z0-9]+)*$），收到：${name}`);
 			const p = bundleOf(name);
+			if (args.action === 'review') {
+				const { report } = await candidateReview(skillReviewOptions(opts, name));
+				return { action: 'review', items: [], warnings, content: JSON.stringify(report, null, 2) };
+			}
 			if (args.action === 'read') {
 				const text = await readIfExists(p);
 				if (text === undefined) throw new Error(`技能库里没有 ${name}（先 memory_skill(crystallize)，或 candidates 看提名）`);
@@ -4113,7 +4124,7 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 					verification,
 					srcLines,
 				});
-				let body = buildBody(priorStatus);
+				let body = buildBody(priorStatus) + programFence(args.program);
 				// Write the BUNDLE: <dshHome>/skills/<name>/SKILL.md. The directory is
 				// the host's discovery unit, so the tool creates exactly what the host
 				// (and the panel) reads — one storage location, no memory-root copy.
@@ -4167,6 +4178,10 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				const onDiskSkill = (await readIfExists(p)) ?? '';
 				const skillCheck = checkArtifact({ layer: '技能', content: onDiskSkill, relPath: `skills/${name}/SKILL.md` });
 				warnings.push(...selfCheckWarnings(skillCheck));
+				if (priorStatus === 'candidate' && skillCheck.ok && onDiskSkill === body) {
+					try { await recordCrystallization(skillReviewOptions(opts, name), body); }
+					catch { warnings.push('生成记录不可用；复核受管来源后重新结晶，才能发布此版本。'); }
+				}
 				return { action: 'crystallize', file: p, created, status: priorStatus, items: [item], selfCheck: skillCheck, warnings };
 			}
 			if (args.action === 'activate' || args.action === 'retire') {
@@ -7263,10 +7278,23 @@ function memoryPanelApi(opts, connection, inbox) {
 				const deletion = await deleteDaoRenameFirst(root, daoPath, path.join(delDir, `${slug}.md`), slug);
 				return json(res, deletion.status, deletion.body);
 			}
+			if (seg === 'skill-review') {
+				if (req.method !== 'GET') return json(res, 405, { error: 'GET only' });
+				const { report, content } = await candidateReview(skillReviewOptions(opts, url.searchParams.get('name')));
+				return json(res, 200, { ...report, content });
+			}
 			if (seg === 'skill-action') {
 				if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
 				const body = transactionBody;
 				const action = String(body?.action ?? '');
+				if (action === 'publish-reviewed') {
+					const admission = connection?.admit?.(req);
+					if (!connection?.browserPeer?.id || admission?.peer?.id !== connection.browserPeer.id) return json(res, 403, { error: 'browser_panel_decision_required' });
+					try {
+						const alias = await publishCandidate(skillReviewOptions(opts, body.name), body);
+						return json(res, 200, { alias, message: '已发布 ' + alias });
+					} catch (error) { return json(res, 409, { error: String(error.message) }); }
+				}
 				if (!['activate', 'retire', 'delete'].includes(action)) return json(res, 400, { error: `action must be activate|retire|delete (got ${action})` });
 				// Same hook the registered tool carries (3217's onSkillChange): the
 				// panel writes through a fresh tool instance, and without the hook
@@ -8051,6 +8079,7 @@ export function apply(ctx, config, dependencies = {}) {
 	// bundles under <dshHome>/skills. It is now a thin adapter over that store
 	// (status→published), not a second location.
 	const skillBridge = registerMemorySkillBridge(ctx, {
+		memoryRoot: resolveRoot(opts),
 		skillsDir: opts.skillRoot ? path.resolve(opts.skillRoot) : path.join(dshHome(), 'skills'),
 	});
 	// The panel's skill library reads the SAME registry the host tool resolves

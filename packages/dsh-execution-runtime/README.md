@@ -68,6 +68,30 @@ config:
 | 核对经验是否支持目标 | 在任务执行前配置 `distillationGoals`，运行结果的 `independentAcceptance` 单列宿主判据。发布受治理经验还要登记 `distillationExplorations`，逐案核对发现组与验证组。两套结果分歧时需复核；需要因果归因时另取可信宿主证据。[目标与证据核对](src/distillation-verifier.js) |
 | 使用知识库 | `runtime_knowledge` 要求知识域、对象 ID 和版本。默认未启用 `knowledge.enabled`。内置 SAG 适配器即使取得凭据，仍无法证明这三项身份，读取或带路径的写入会返回 `knowledge_identity_unsupported`。如需搜索已索引正文，使用记忆插件的 `memory_sag`。[适配器](src/knowledge-sag.js) · [记忆插件](../dsh-memory-manager/README.md) |
 
+### 验收技能中的行处理程序
+
+在宿主 `execution-runtime` 配置中预先登记输入和预期输出的 SHA-256。此例预期输出为 `a`、换行、`b`，末尾无换行。`skillRoot` 默认为 `DSH_HOME/skills`，自定义时填宿主拥有的绝对路径。
+
+```yaml
+skillTasks:
+  - taskRef: check-lines
+    name: normalize-lines
+    input: " b \na"
+    expectedOutputSha256: 7e18f737311b2dc3b2f269dd78396b0351f14fb66efa879f768cb23181883c78
+```
+
+在 `normalize-lines/SKILL.md` 中放一个以下形式的代码块。解释器按顺序执行 `trim-lines`、`sort-lines`、`unique-lines` 中的 1 至 16 个操作，接收至多 64 KiB 的 UTF-8 文本，输出以 LF 连接各行。技能目录里的脚本作为原始字节参与快照。
+
+````markdown
+```dsh-skill-v1
+["trim-lines", "sort-lines"]
+```
+````
+
+调用 `runtime_run({"taskRef":"check-lines"})`。每次执行先读取整个 bundle 并固定版本，再处理宿主登记的输入，返回实际 `output`、`attemptId` 和摘要验收结果。若只允许一个版本，在该任务配置中增加 `version`。宿主服务 `executionSkillEvidence.snapshot({name})` 提供版本和完整文件清单，`listTasks({name,version})` 列出匹配任务，`inspectTask({taskRef,version,attemptId})` 供 memory 回读同次结果。省略 `attemptId` 时选取该注册与版本的最近一次结果。变更宿主输入或预期输出将使先前注册的结果不再适用于当前注册。
+
+快照上限为 256 个目录及文件节点、12 层目录、每文件 1 MiB、合计 4 MiB。符号链接、硬链接文件、特殊文件和空目录均使快照不可用。版本摘要覆盖所有相对文件路径、长度和文件摘要。宿主注册、运行时 SQLite 库和技能根目录的操作系统所有权构成信任边界。`procedureConsumed` 仅说明该确定性解释器实际执行过所记录版本的行处理操作，模型是否遵循正文和原则归因保持未知。[程序与查询契约](src/skill-tasks.js) · [宿主入口测试](test/skill-task-host.test.js)
+
 ### 维护本仓库的自动构建
 
 若要让宿主检查这个仓库生成的合成包，把 `mainlineBuildRoot` 设置为可信源码副本的绝对路径。随后可调用 `runtime_run({"taskRef":"mainline-build"})`。用返回的 `taskId` 查各阶段结果：`already_current` 表示初检通过，`repair_verified` 表示受管产物过期或缺失，重建后复验通过。多余文件、损坏的依赖等故障需单独处理。[构建任务](src/mainline-build.js)

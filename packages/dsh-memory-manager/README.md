@@ -96,7 +96,8 @@ memory/
 
 - 默认关闭用户消息自动采集。手工写日记应先筛选和脱敏；文件的可读性不能验证作者身份。自动月归档暂停，已有月归档仍可读取。
 - 召回提示受相关性、时间和文本预算约束。需要引用某个结论时直接回读文件。搜索结果、使用计数和复核回复各自只说明被检索、记录或回复过，实际采用和任务效果需要独立证据。
-- 技能候选可以创建和查看。新候选转正缺少绑定具体版本与任务的独立执行证据，有效激活请求返回 `verified_skill_execution_unavailable`。
+- 普通 Markdown 技能仍可创建、阅读和修订。对于逐行文本处理，`memory_skill(crystallize)` 可附 `program`，由宿主按顺序执行 `trim-lines`、`sort-lines`、`unique-lines`。重复行有意义时应省略 `unique-lines`。
+- 宿主在运行时的 `skillTasks` 配置中预先登记 `taskRef`、候选 `name`、用例 `input` 和期望输出的 `expectedOutputSha256`。调用 `runtime_run({taskRef})` 后，可用 `memory_skill({action:'review',name})` 查看该版本的任务结果和缺少的发布条件。修改程序后应重新运行登记的用例。一次验收只覆盖该输入与预期输出。
 - 体检和盘点都受可读范围限制。盘点标记未知时计数是下界，而且不覆盖运行时 SQLite/WAL 和系统缓存。具备合规留存或审计要求的团队需要独立的备份和核验机制。
 
 [工具与配置源码](server.js) · [插件测试](https://github.com/Chandlersn/dsh-mind-system/tree/main/packages/dsh-memory-manager/tests) · [MIT 许可证](LICENSE)

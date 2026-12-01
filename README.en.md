@@ -37,6 +37,8 @@ Over time, recorded decisions and outcomes can become material for reuse. Memory
 - **Make an acceptance criterion reproducible.** A sorted contact list may legitimately contain duplicate lines. The runtime’s `sorted_lines` verifier checks both ordering and the number of occurrences of each line in the output file. The task ID gives the next person a way to inspect the run and its recorded result.
 - **Review a repair before reusing it.** For this repository’s automatic builds, repair outcomes are counted across distinct target snapshots for the same implementation version. Open a build in the architecture panel to inspect its check, repair and verification phases. Once the sample count and success rate meet the threshold, a rule can be proposed for review. Valves records admission decisions and their reasons.
 
+For line trimming, sorting and deduplication, the host can test a candidate's declarative program against inputs and expected outputs registered in advance. Once every registered case passes for that version and its distilled sources are approved for reuse, the skill panel can publish a version-specific name. Suspending a source stops delivery of that publication. [Task configuration](packages/dsh-execution-runtime/README.md)
+
 ## Install from source
 
 Use Node.js 22.23.0 or newer and a working [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) installation. The commands below target the `web` profile. Substitute the name of the profile you actually launch.
