@@ -5083,7 +5083,13 @@ function memoryDaoTool(opts, axiomGate) {
 			// 为什么候选必须在物理上分开：召回只认 MEMORY.md 索引行，
 			// 而索引由 memory_index 手写。放进 dao/ 就等于默认它会被人加进索引，
 			// 那就退回"agent 自己升格"的老路了。
-			if (args.status === 'candidate') {
+			// DEFAULT IS CANDIDATE (2026-12-01, user ruling: "不能绕过，必需要层层蒸馏").
+			// Omitting `status` used to write a FORMAL 道 directly, so the
+			// candidate→confirm step could be skipped by simply not mentioning it —
+			// the gate existed but was opt-in, which is not a gate. Formal now
+			// requires saying `status: 'active'` out loud.
+			const daoStatus = args.status === 'active' ? 'active' : 'candidate';
+			if (daoStatus === 'candidate') {
 				const candDir = path.join(daoDir, '_candidates');
 				await mkdir(candDir, { recursive: true });
 				const lawLinesC = existingLaws.map((s) => `- [${s}](../insights/${s}.md)`).join('\n');

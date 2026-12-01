@@ -1,7 +1,11 @@
 // Phase 1 F11 acceptance: the three real L0 write entries must refuse an
 // untrusted promotion and leave the official dao/ bytes unchanged.
 //   - memory_dao with explicit status=active
-//   - memory_dao with status omitted (defaults to active)
+//   - memory_dao with status omitted (writes a CANDIDATE, never official)
+// The omitted case no longer reaches the ticket gate at all: since 2026-12-01 a
+// missing status means "candidate", so the bypass it used to represent is gone.
+// It is kept here as the assertion that the default can never create official
+// bytes without saying status:active out loud.
 //   - panel POST /api/memory-org/axiom-action action=confirm
 // A trusted issuer is configured in the fixture; no ticket is supplied, so
 // every write must be refused with a stable f11 reason and zero side effects.
@@ -116,10 +120,15 @@ test('F11: memory_dao explicit status=active refuses without a ticket', async (t
 	assert.match(String(outcome.error?.code ?? outcome.error?.reason ?? outcome.error?.message ?? outcome.error), /f11_missing_ticket/);
 });
 
-test('F11: memory_dao with status omitted refuses without a ticket', async (t) => {
-	const outcome = await assertRefused(t, (f) => f.dao.execute(writeArgs(undefined), {}));
-	assert.equal(outcome.ok, false, 'an unticketed default write must reject');
-	assert.match(String(outcome.error?.code ?? outcome.error?.reason ?? outcome.error?.message ?? outcome.error), /f11_missing_ticket/);
+test('memory_dao with status omitted writes a CANDIDATE, never an official entry', async (t) => {
+	const f = await fixture(t);
+	const result = await f.dao.execute(writeArgs(undefined), {});
+	assert.equal(result.status, 'candidate', 'omitting status must default to the candidate layer');
+	// The formal file must not exist: the promotion step cannot be skipped by
+	// simply not mentioning status (the old default wrote official bytes).
+	await assert.rejects(readFile(path.join(f.root, 'dao', '测试道.md'), 'utf8'), { code: 'ENOENT' });
+	const cand = await readFile(path.join(f.root, 'dao', '_candidates', '测试道.md'), 'utf8');
+	assert.match(cand, /候选公理/, 'the candidate file records that it is not yet in force');
 });
 
 // Build a structurally valid ticket for the standard write candidate.

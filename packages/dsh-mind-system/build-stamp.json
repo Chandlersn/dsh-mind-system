@@ -153,7 +153,7 @@
     },
     "memory/harness-test.mjs": {
       "source": "dsh-memory-manager/harness-test.mjs",
-      "sha256": "0bbc7435ea356ef2fea137bb79b5037b05a734bbd9075cf0f84949d801bf39ce"
+      "sha256": "9d21458e9c3e81ebbe0579b3a383793815df700e11e2496b6855ad956fd6e311"
     },
     "memory/health-inbox.js": {
       "source": "dsh-memory-manager/health-inbox.js",
@@ -177,7 +177,7 @@
     },
     "memory/server.js": {
       "source": "dsh-memory-manager/server.js",
-      "sha256": "21704316d41b5411166dc58b5e9e86344f35e3375d5f3c60c92e342fbd40834c"
+      "sha256": "316903fe768dc12a96d46a902b4c78bd3e572604460f036917ae5be2ca773381"
     },
     "memory/src/activity-health-check.js": {
       "source": "dsh-memory-manager/src/activity-health-check.js",
@@ -609,7 +609,7 @@
     },
     "memory/tests/f11-entry-gate.test.js": {
       "source": "dsh-memory-manager/tests/f11-entry-gate.test.js",
-      "sha256": "b3c8eddcef6eb08cc92647147883387cff63afac5968060ac115022a8864d273"
+      "sha256": "9ecc587dee63e115c1a2fde2d33d5e9000bd8029f220c254611cb27a75aef2be"
     },
     "memory/tests/federation-check-readonly.test.js": {
       "source": "dsh-memory-manager/tests/federation-check-readonly.test.js",
