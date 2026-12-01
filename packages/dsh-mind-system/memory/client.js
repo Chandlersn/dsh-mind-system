@@ -161,7 +161,7 @@ window.__ModuleLoader__.load({
 .dmo-title{font-size:30px;line-height:38px;font-weight:680;letter-spacing:-.035em;margin:0;
   background:linear-gradient(180deg,var(--dsw-alias-label-primary),color-mix(in srgb,var(--dsw-alias-label-primary) 62%,transparent));
   -webkit-background-clip:text;background-clip:text;color:transparent}
-.dmo-sub{margin:0;max-width:62ch;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
+.dmo-sub{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
 .dmo-header-side{display:flex;flex-direction:column;align-items:flex-end;gap:10px;min-width:0}
 .dmo-statusbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;padding:6px 12px;border-radius:999px;
   border:.5px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 70%,transparent);backdrop-filter:blur(8px)}
@@ -435,7 +435,13 @@ window.__ModuleLoader__.load({
 .dmo-sec-head .caret{color:var(--dsw-alias-label-tertiary);width:10px;flex-shrink:0;font-size:10px}
 .dmo-sec-date{font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;flex-shrink:0}
 .dmo-sec-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dmo-sec-body>.dmo-md{max-width:80ch}
+/* Content follows the WINDOW (2026-12-01). Every width cap here was removed:
+   an 80ch block put the text in the left half of a wide panel, and capping the
+   paragraphs to keep a "comfortable measure" just moved that dead space inside
+   the card. Width is the window's job, not a constant's — this panel is a
+   resizable host surface, so a fixed measure always ends up wrong on some
+   screen. overflow-wrap keeps long tokens from breaking the layout instead. */
+.dmo-sec-body>.dmo-md{max-width:none}
 .dmo-idx-block,.dmo-sec{scroll-margin-block:12px}
 :is(.dmo-row,.dmo-row-btn,.dmo-tl-row,.dmo-sec-head,.dmo-idx-pill,.dmo-idx-block):focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
 @container dmo-panel (max-width:620px){.dmo-row-top{flex-wrap:wrap;gap:1px 8px}.dmo-row-meta{margin-left:0}.dmo-tl-row{flex-wrap:wrap}.dmo-tl-name{max-width:100%;flex:1}.dmo-tl-sum{flex-basis:100%}}

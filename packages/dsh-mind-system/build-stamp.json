@@ -149,7 +149,7 @@
     },
     "memory/client.js": {
       "source": "dsh-memory-manager/client.js",
-      "sha256": "715bbf1d55000965af3bf945d2b9259b78c03099312dd8cfc9199bae20b111cf"
+      "sha256": "d650f42911c0d37b6fbdaaf9e2a2161ebb871ba66ec5b4476ae18f72e75a4989"
     },
     "memory/harness-test.mjs": {
       "source": "dsh-memory-manager/harness-test.mjs",
