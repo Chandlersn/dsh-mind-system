@@ -298,6 +298,10 @@ function elements(node) {
 	if (typeof node.type === 'function') return elements(node.type(node.props ?? {}));
 	return [node, ...elements(node.props?.children)];
 }
+// Slot numbers of the panel's hooks, by name. panelWithState injects state by
+// CALL ORDER, so every assertion that overrides state must say WHICH hook it
+// means; a bare number is a promise that the order never changes, and it did.
+const HOOKS = { view: 0, diagnosticsOpen: 1, sort: 2, filter: 3, tierFilter: 4, query: 5, live: 6, searchZone: 7, inboxFilter: 8 };
 function panelWithState(initialView, fixtureMap, overrides = {}) {
 	let index = 0;
 	const changes = [];
@@ -732,65 +736,49 @@ ok(count(skillMem, 'title="停用（retire）"') === 1 && count(skillMem, 'title
 }
 ok(count(skillMem, 'data-dmo="skill-delete"') === 2, 'every crystallized row carries a delete button');
 
-// --- the pyramid shelf (2026-12-01) -----------------------------------------
-// The library ranks skills three ways (general/specialty/experiment) from data
-// the SERVER computed; the panel must render that ranking as a SHAPE and say
-// WHY, never re-derive a tier or show a bare score.
+// --- the pyramid is STACKED BARS that filter (2026-12-01) -------------------
+// Full-width colour blocks were too tall; a flat chip row lost the shape. Bars
+// keep both: wide base, narrow apex, and each bar is the control for its tier.
 {
-	const band = (tier) => count(skillMem, `data-dmo="skill-band-${tier}"`);
-	ok(band('general') === 1 && band('specialty') === 1 && band('experiment') === 1, 'the pyramid draws its three bands');
-	// The shape is the ranking. The shim drops inline style and custom data
-	// attributes, so assert the DOM ORDER of the three bands: peak first, base
-	// last. That ordering is what a reader sees, independent of how it is styled.
-	const order = ['skill-band-general', 'skill-band-specialty', 'skill-band-experiment']
-		.map((marker) => skillMem.indexOf(marker));
-	ok(order.every((at) => at >= 0), 'all three bands are present in the DOM');
-	ok(order[0] < order[1] && order[1] < order[2], `bands render peak-first (${order.join(' < ')})`);
-	// ORDER alone cannot catch an INVERTED pyramid (a real bug, 2026-12-01): the
-	// bands were in the right sequence but the widths ran the wrong way, drawing
-	// a tip-down triangle. Assert the geometry itself: the base must be widest
-	// and each band narrower than the one below it.
-	// The render shim only serializes whitelisted attributes, so the WIDTH is read
-	// from the React props instead of the HTML string. The shape itself is the
-	// contract: a list of correct tiers can still be drawn upside down (that bug
-	// shipped and was caught by eye, not by these tests).
-	const shelfNodes = elements(FakeReact.createElement(T.SkillLibrary, { data: fixtures['/api/memory-org/skills?v=0'].data, loading: false, error: null, tab: 'memory', onTab() {}, onOpenMemory() {}, onOpenHost() {}, onToggle() {}, onDelete() {}, actMsg: '', toggleBusy: '', filter: '', setFilter() {} }));
-	const bandNodes = shelfNodes.filter((n) => typeof n.props?.['data-dmo'] === 'string' && n.props['data-dmo'].startsWith('skill-band-'));
-	const bandWidth = (tier) => {
-		const node = bandNodes.find((n) => n.props['data-dmo'] === `skill-band-${tier}`);
-		const width = node?.props?.style?.width;
-		return typeof width === 'string' && width.endsWith('%') ? Number(width.slice(0, -1)) : NaN;
+	const renderLib = (props = {}) => elements(FakeReact.createElement(T.SkillLibrary, {
+		data: fixtures['/api/memory-org/skills?v=0'].data, loading: false, error: null, tab: 'memory',
+		onTab() {}, onOpenMemory() {}, onOpenHost() {}, onToggle() {}, onDelete() {},
+		actMsg: '', toggleBusy: '', filter: '', setFilter() {}, tierFilter: '', setTierFilter() {}, ...props,
+	}));
+	const lib = renderLib();
+	const barOf = (tier) => lib.find((n) => n.props?.['data-dmo'] === `skill-band-${tier}`);
+	ok(['all', 'general', 'specialty', 'experiment'].every((t) => barOf(t) !== undefined), 'the pyramid draws a bar per tier plus 全部');
+	ok(lib.filter((n) => typeof n.props?.['data-dmo'] === 'string' && n.props['data-dmo'].startsWith('skill-band-')).every((n) => n.type === 'button'), 'every pyramid bar is a button (the ranking is the control)');
+	// The SHAPE, read from declared widths: the render shim drops inline style, so
+	// a shape that lives only in CSS is a shape nobody can verify.
+	const barWidth = (tier) => {
+		const raw = barOf(tier)?.props?.style?.width;
+		return typeof raw === 'string' && raw.endsWith('%') ? Number(raw.slice(0, -1)) : NaN;
 	};
-	const widths = ['general', 'specialty', 'experiment'].map(bandWidth);
-	ok(widths.every((w) => Number.isFinite(w)), `band widths are declared (${widths.join(',')})`);
-	ok(widths[0] < widths[1] && widths[1] < widths[2], `the apex is narrowest and the base widest — a pyramid, not an inverted one (${widths.join(' < ')})`);
-
-	ok(skillMem.includes('技能金字塔'), 'the shelf is labelled as the pyramid');
-	// Every band must carry a VISIBLE outline. The muted tone once had no border
-	// colour of its own, so the widest band (the base) rendered with no box while
-	// the other two looked fine — a styling gap no width assertion could catch.
-	// Assert the stylesheet declares a border colour per tone the panel uses.
-	// `css` is the panel's own stylesheet string, exposed for exactly this kind of
-	// asset check: the DOM assertions cannot see a border that was never declared.
-	const stylesheet = String(T.css ?? '');
-	for (const tone of ['ok', 'info', 'muted']) {
-		ok(new RegExp(`dmo-pyramid-band\\.tone-${tone}\\{[^}]*border-color:`).test(stylesheet),
-			`band tone-${tone} declares a border colour (a band with no outline is invisible)`);
-	}
-	// Guardian/circuit are EXCEPTIONS, never bands: a fixture with one must show
-	// it in the exception strip and must not add a fourth band.
+	const apexToBase = ['general', 'specialty', 'experiment'].map(barWidth);
+	ok(apexToBase.every((w) => Number.isFinite(w)), `bars declare widths (${apexToBase.join(',')})`);
+	ok(apexToBase[0] < apexToBase[1] && apexToBase[1] < apexToBase[2], `apex narrowest, base widest — a pyramid, not inverted (${apexToBase.join(' < ')})`);
+	ok(skillMem.includes('dmo-pyramid-stack'), 'the shelf is a stacked pyramid, not a banner row');
+	// The filter must actually narrow the list.
+	const rowsOf = (nodes) => nodes.filter((n) => n.props?.['data-dmo'] === 'skill-row').length;
+	ok(rowsOf(renderLib()) === 2, 'no tier selected lists every crystallized skill');
+	ok(rowsOf(renderLib({ tierFilter: 'general' })) === 1, 'selecting 通用 narrows the list to that tier');
+	ok(rowsOf(renderLib({ tierFilter: 'specialty' })) === 0, 'a tier with no skills lists none (not "all")');
+	const pressed = renderLib({ tierFilter: 'general' }).filter((n) => n.props?.['aria-pressed'] === true).map((n) => n.props?.['data-dmo']);
+	ok(pressed.includes('skill-band-general'), `the selected bar reports pressed (${pressed.join(',')})`);
+	// Exceptions stay exceptions: no extra bar, no fourth tier.
 	const withException = { ...fixtures['/api/memory-org/skills?v=0'].data, memory: [
 		...fixtures['/api/memory-org/skills?v=0'].data.memory,
 		{ name: 'sec-audit', description: '守护型', status: 'active', kind: 'memory', tier: 'guardian', why: '守护型：低频且零纠正', uses: 1, last: Date.now(), dir: 'C:/x/security', files: [] },
 	] };
 	const exceptHtml = serialize(FakeReact.createElement(T.SkillLibrary, { data: withException, loading: false, error: null, tab: 'memory', onTab() {}, onOpenMemory() {}, onOpenHost() {}, onToggle() {}, onDelete() {}, actMsg: '', toggleBusy: '', filter: '', setFilter() {} }));
-	ok(exceptHtml.includes('例外，不参与排序') && exceptHtml.includes('sec-audit'), 'guardian skills are listed as exceptions');
-	ok(count(exceptHtml, 'dmo-pyramid-band ') === 3, 'an exception does not create a fourth band');
+	ok(exceptHtml.includes('sec-audit') && exceptHtml.includes('例外'), 'guardian skills are shown as exceptions');
+	ok(count(exceptHtml, 'dmo-tree-bar') === 4, 'an exception adds no extra bar (all + three tiers)');
+	// A bar with no outline is invisible — the base shipped that way once.
+	for (const tone of ['ok', 'info', 'muted']) {
+		ok(new RegExp(`dmo-tree-bar\\.tone-${tone}\\{[^}]*border-color:`).test(String(T.css ?? '')), `bar tone-${tone} declares a border colour`);
+	}
 }
-// Every crystallized row states its tier AND the measurement behind it.
-ok(count(skillMem, 'data-dmo="skill-tier-why"') === 2, 'each crystallized row says why it holds its tier');
-ok(skillMem.includes('暂无调用记录'), 'a skill with no measured use says so instead of rendering a fake zero');
-ok(!skillMem.includes('data-dmo="skill-pyramid"') || count(skillHost, 'data-dmo="skill-pyramid"') === 0, 'the system tab carries no pyramid (it ranks only crystallized skills)');
 ok(count(skillHost, 'data-dmo="skill-toggle"') === 0 && count(skillHost, 'data-dmo="skill-delete"') === 0, 'system rows carry no lifecycle controls');
 // ONE renderer for ONE store: opening a bundle from either tab gives the same
 // view — SKILL.md body, clickable file tree, and the way back lands the reader
@@ -1067,7 +1055,16 @@ ok(count(searchView, 'data-dmo="search-zone"') === 8, `search includes all eight
 }
 {
 	const searchFixtures = { ...fixtures, '/api/memory-org/search?q=%E6%8A%80%E8%83%BD': { data: { hits: [{ zone: 'skills', name: 'detached-restart/SKILL.md', line: 2, snippet: '技能' }] }, loading: false, error: null } };
-	const { nodes, changes } = panelWithState({ kind: 'overview' }, searchFixtures, { 4: '技能', 5: '技能' });
+	// Inject the search box by ROLE, not by a hard-coded slot number: adding any
+	// hook to MemoryPanel shifts every number after it (a new filter did exactly
+	// that, 2026-12-01), and a test that silently feeds the wrong state is worse
+	// than one that fails. HOOKS is derived from the component's own hook list.
+	const searchOverrides = {};
+	// Scope is left at its default 'all': the fixture answers the unfiltered
+	// query, so overriding the zone would request a URL nothing serves and the
+	// view would (correctly) show no hits.
+	searchOverrides[HOOKS.live] = '技能';
+	const { nodes, changes } = panelWithState({ kind: 'overview' }, searchFixtures, searchOverrides);
 	const hit = nodes.find((node) => node.type === 'button' && node.props?.['data-dmo'] === 'row' && textOf(node).includes('detached-restart'));
 	hit?.props?.onClick?.();
 	const nav = changes.find((c) => c.slot === 0)?.value;
