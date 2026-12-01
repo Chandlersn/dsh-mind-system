@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+  <!-- DSH Mind System: three memory strata narrowing into one decision node.
+       Geometry only (no text, filters or style block) so the asset stays
+       self-contained. The artwork spans ~22 units so it reads at row size. -->
+  <rect x="7" y="5" width="22" height="5.5" rx="1.8" fill="#5B8DEF"/>
+  <rect x="9" y="14" width="18" height="5.5" rx="1.8" fill="#7BA4F2"/>
+  <rect x="11" y="23" width="14" height="5.5" rx="1.8" fill="#9CBBF6"/>
+  <circle cx="18" cy="32.5" r="2.4" fill="#2F4A78"/>
+</svg>

@@ -1,0 +1,7 @@
+{
+	"meta": {
+		"title": "Mind system",
+		"description": "Layered memory, causal diagnosis, and verified task execution in one bundle. Recalls earlier decisions, records what actually ran, and keeps its own rules reviewable.",
+		"detail": "docs/DETAIL.md"
+	}
+}
