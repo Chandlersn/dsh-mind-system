@@ -751,9 +751,12 @@ ok(count(skillMem, 'data-dmo="skill-delete"') === 2, 'every crystallized row car
 	ok(lib.filter((n) => typeof n.props?.['data-dmo'] === 'string' && n.props['data-dmo'].startsWith('skill-band-')).every((n) => n.type === 'button'), 'every pyramid bar is a button (the ranking is the control)');
 	// The SHAPE, read from declared widths: the render shim drops inline style, so
 	// a shape that lives only in CSS is a shape nobody can verify.
+	// The width ratio is declared as DATA on the row (`data-band-width`), for the
+	// same reason the rest of this panel does it: the render shim drops inline
+	// style, so a shape that exists only in CSS cannot be verified.
 	const barWidth = (tier) => {
-		const raw = barOf(tier)?.props?.style?.width;
-		return typeof raw === 'string' && raw.endsWith('%') ? Number(raw.slice(0, -1)) : NaN;
+		const raw = barOf(tier)?.props?.['data-band-width'];
+		return typeof raw === 'number' && Number.isFinite(raw) ? raw : NaN;
 	};
 	const apexToBase = ['general', 'specialty', 'experiment'].map(barWidth);
 	ok(apexToBase.every((w) => Number.isFinite(w)), `bars declare widths (${apexToBase.join(',')})`);
@@ -773,10 +776,32 @@ ok(count(skillMem, 'data-dmo="skill-delete"') === 2, 'every crystallized row car
 	] };
 	const exceptHtml = serialize(FakeReact.createElement(T.SkillLibrary, { data: withException, loading: false, error: null, tab: 'memory', onTab() {}, onOpenMemory() {}, onOpenHost() {}, onToggle() {}, onDelete() {}, actMsg: '', toggleBusy: '', filter: '', setFilter() {} }));
 	ok(exceptHtml.includes('sec-audit') && exceptHtml.includes('例外'), 'guardian skills are shown as exceptions');
-	ok(count(exceptHtml, 'dmo-tree-bar') === 4, 'an exception adds no extra bar (all + three tiers)');
+	ok(count(exceptHtml, 'dmo-pyramid-row') === 4, 'an exception adds no extra bar (all + tiers)');
+	// Two defects found on the LIVE page, not in these tests — both worth a guard:
+	// 1) selecting a tier that matches nothing unmounted the shelf, stranding the
+	//    user with no way back to the full list;
+	// 2) counts were computed from the FILTERED list, so selecting a tier zeroed
+	//    every number, including the ones describing other tiers.
+	const emptyTier = renderLib({ tierFilter: 'specialty' });
+	ok(emptyTier.some((n) => n.props?.['data-dmo'] === 'skill-pyramid'), 'the shelf stays mounted while a filter is active');
+	ok(rowsOf(emptyTier) === 0, 'a filter with no matches shows no rows (but keeps the control)');
+	// The numbers must describe the WHOLE library. Selecting a tier used to zero
+	// every count, because they were computed from the filtered list.
+	const countOf = (nodes, tier) => {
+		const row = nodes.find((n) => n.props?.['data-dmo'] === `skill-band-${tier}`);
+		const kids = Array.isArray(row?.props?.children) ? row.props.children : [];
+		const countNode = kids.find((c) => String(c?.props?.className ?? '').includes('dmo-pyramid-count'));
+		return String(countNode?.props?.children ?? '');
+	};
+	ok(countOf(emptyTier, 'experiment') === '1', `实验 count survives a 专项 filter (${countOf(emptyTier, 'experiment')})`);
+	ok(countOf(emptyTier, 'all') === '2', `全部 total survives a 专项 filter (${countOf(emptyTier, 'all')})`);
+	// The reset row is a control, not a selection: it must not claim pressed state
+	// on load, or the default looks like an applied filter.
+	const allBar = renderLib().find((n) => n.props?.['data-dmo'] === 'skill-band-all');
+	ok(allBar && allBar.props?.['aria-pressed'] === undefined, '全部 is a reset control, never a selection');
 	// A bar with no outline is invisible — the base shipped that way once.
 	for (const tone of ['ok', 'info', 'muted']) {
-		ok(new RegExp(`dmo-tree-bar\\.tone-${tone}\\{[^}]*border-color:`).test(String(T.css ?? '')), `bar tone-${tone} declares a border colour`);
+		ok(new RegExp(`dmo-pyramid-(fill|row)\\.tone-${tone}\\{[^}]*(border-color|background):`).test(String(T.css ?? '')), `bar tone-${tone} declares a visible colour`);
 	}
 }
 ok(count(skillHost, 'data-dmo="skill-toggle"') === 0 && count(skillHost, 'data-dmo="skill-delete"') === 0, 'system rows carry no lifecycle controls');

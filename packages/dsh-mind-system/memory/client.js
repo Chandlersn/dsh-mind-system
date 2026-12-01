@@ -387,27 +387,37 @@ window.__ModuleLoader__.load({
 .dmo-row-name{min-width:0;overflow-wrap:anywhere;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:14px;line-height:22px}
 .dmo-row-meta{margin-left:auto;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);flex-shrink:0;font-variant-numeric:tabular-nums}
 .dmo-row-sum{margin-top:2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-/* Skill pyramid: STACKED BARS (2026-12-01). A real pyramid is wide at the base
-   and narrow at the apex, so the bars are centred and shrink upward; each bar is
-   itself the filter control for its tier. Compact bars rather than full-width
-   blocks: the shape is information, the height is cost. */
-.dmo-pyramid{margin:0 0 4px}
-.dmo-pyramid-stack{display:flex;flex-direction:column;align-items:center;gap:3px}
-.dmo-tree-bar{display:flex;align-items:center;gap:8px;box-sizing:border-box;padding:4px 10px;border-radius:7px;border:1px solid transparent;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 74%,transparent);color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer;transition:width .16s ease,background .16s ease,border-color .16s ease}
-.dmo-tree-bar:hover{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)}
-.dmo-tree-bar.active{border-color:var(--dsw-alias-state-business-primary);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent);color:var(--dsw-alias-label-primary)}
-.dmo-tree-bar.tone-ok{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary)) 55%,transparent)}
-.dmo-tree-bar.tone-info{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}
-/* The base is the widest band, so it needs the strongest outline or it reads as
-   empty space — it shipped without any border once and looked like a gap. */
-.dmo-tree-bar.tone-muted{border-color:color-mix(in srgb,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)) 70%,transparent)}
-.dmo-tree-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
-.dmo-tree-dot.tone-ok{background:var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary))}
-.dmo-tree-dot.tone-info{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 70%,transparent)}
-.dmo-tree-dot.tone-muted{background:color-mix(in srgb,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)) 70%,transparent)}
-.dmo-tree-label{font-weight:600;white-space:nowrap}
-.dmo-tree-count{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}
-.dmo-pyramid-exceptions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+/* Skill pyramid: a compact block, Swiss-density (2026-12-01).
+   Shape = information: a fixed-width track with a filled portion that narrows
+   toward the apex, so the ranking is legible without reading numbers. The label
+   sits OUTSIDE the fill on a shared left edge (a narrow bar cannot hold text
+   without clipping), and counts are tabular so they align down the column.
+   Every row is the filter control for its own tier. */
+.dmo-pyramid{margin:0 0 6px}
+.dmo-pyramid-stack{display:flex;flex-direction:column;gap:1px;max-width:320px;
+  padding-bottom:8px;border-bottom:1px solid color-mix(in srgb,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)) 22%,transparent)}
+.dmo-pyramid-row{display:grid;grid-template-columns:112px 112px 24px;align-items:center;gap:8px;
+  padding:3px 6px;border:0;border-radius:4px;background:transparent;cursor:pointer;
+  text-align:left;font:inherit;color:var(--dsw-alias-label-secondary);
+  transition:background .14s ease}
+.dmo-pyramid-row:hover{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 80%,transparent)}
+/* Selected tier: a left rule + tinted row, the way a filtered list usually reads.
+   A filled bar alone was ambiguous with the shape itself. */
+.dmo-pyramid-row.active{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent);
+  box-shadow:inset 2px 0 0 var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary)}
+.dmo-pyramid-track{position:relative;display:block;height:8px;border-radius:3px;
+  background:color-mix(in srgb,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)) 14%,transparent);
+  overflow:hidden;width:100%}
+.dmo-pyramid-fill{display:block;height:100%;border-radius:3px;margin-left:auto}
+.dmo-pyramid-fill.tone-ok{background:var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary))}
+.dmo-pyramid-fill.tone-info{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 72%,transparent)}
+/* The base is the widest band: without a solid fill it reads as empty space. */
+.dmo-pyramid-fill.tone-muted{background:color-mix(in srgb,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)) 62%,transparent)}
+.dmo-pyramid-label{font-size:11.5px;font-weight:600;line-height:14px;white-space:nowrap}
+.dmo-pyramid-count{font-size:11.5px;line-height:14px;text-align:right;
+  font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}
+.dmo-pyramid-row.active .dmo-pyramid-count{color:var(--dsw-alias-label-primary)}
+.dmo-pyramid-exceptions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
 .dmo-row-why{margin-top:2px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
 /* skill library rows: the row is a container (flex), the open button takes the
    remaining width, the lifecycle controls sit at the right edge. */
@@ -2550,7 +2560,10 @@ window.__ModuleLoader__.load({
 			};
 			const PYRAMID_BANDS = ['general', 'specialty', 'experiment'];
 			const tierOf = (s) => (Object.hasOwn(TIER_META, s.tier) ? s.tier : 'experiment');
-			const pyramidRows = tab === 'memory' ? shown : [];
+			// Counts come from the WHOLE library, never from the filtered list: a chip
+			// that shows "0" merely because it is the one you selected is lying about
+			// the data (seen on the live page — selecting 通用 zeroed every count).
+			const pyramidRows = tab === 'memory' ? mem : [];
 			const bandCount = (tier) => pyramidRows.filter((s) => tierOf(s) === tier).length;
 			const exceptionRows = pyramidRows.filter((s) => ['guardian', 'circuit', 'archive'].includes(tierOf(s)));
 			// A skill with no recorded use yet is not evidence of anything; say so
@@ -2563,41 +2576,52 @@ window.__ModuleLoader__.load({
 			// wrong in opposite ways — full-width colour blocks (too tall) and a flat
 			// chip row (shape lost). Bars keep the shape AND stay compact, and the bar
 			// IS the control, so the ranking is usable rather than decorative.
+			// The pyramid is a COMPACT BLOCK, not a full-width banner (2026-12-01, third
+			// pass). Earlier versions spanned the whole row and pushed the counts to the
+			// far edge, disconnected from their own tier. Here the shape lives in a
+			// fixed-width column, the label sits OUTSIDE each bar on a shared left edge
+			// (a narrow bar cannot hold a label without clipping it), and the count is
+			// monospaced and aligned — Swiss density rather than decorative blocks.
 			const activeTier = tierFilter || '';
-			const tierBar = (tier, label, count, tone, rank, widthPct) => h(
+			const bandWidth = (rank) => 100 - ((PYRAMID_BANDS.length - 1) - rank) * 18;
+			const tierRow = (tier, label, count, tone, rank, widthPct) => h(
 				'button',
 				{
 					key: tier || 'all', type: 'button',
-					className: `dmo-tree-bar tone-${tone}${activeTier === (tier || '') ? ' active' : ''}`,
-					style: { width: `${widthPct}%` },
+					// Only a TIER can be "selected". `全部` is the reset control, so it never
+					// shows the selection tint — on load that made the default look applied.
+					className: `dmo-pyramid-row tone-${tone}${tier && activeTier === tier ? ' active' : ''}`,
 					'data-dmo': `skill-band-${tier || 'all'}`,
 					'data-band-rank': rank,
 					'data-band-width': Math.round(widthPct),
-					'aria-pressed': activeTier === (tier || ''),
+					// `全部` pressed means "no tier filter", which IS the default — marking it
+					// pressed on load made the default look like a user-applied filter.
+					'aria-pressed': tier ? activeTier === tier : undefined,
 					title: tier ? `${TIER_META[tier].role}（点击只看这一层）` : '显示全部层级',
 					onClick: () => setTierFilter(activeTier === (tier || '') ? '' : (tier || '')),
 				},
-				h('span', { className: `dmo-tree-dot tone-${tone}`, 'aria-hidden': true }),
-				h('span', { className: 'dmo-tree-label' }, label),
-				h('span', { className: 'dmo-tree-count' }, `${count}`),
+				h('span', { className: 'dmo-pyramid-track', 'aria-hidden': true },
+					h('span', { className: `dmo-pyramid-fill tone-${tone}`, style: { width: `${widthPct}%` } })),
+				h('span', { className: 'dmo-pyramid-label' }, label),
+				h('span', { className: 'dmo-pyramid-count' }, String(count)),
 			);
-			// A true pyramid: the base spans the full width, each tier above narrower.
-			// Computed from band position, so the rendered order and the shape cannot
-			// disagree (an inverted formula shipped once and read as the opposite claim).
-			const bandWidth = (rank) => 100 - ((PYRAMID_BANDS.length - 1) - rank) * 18;
-const shelf = tab !== 'memory' || !pyramidRows.length ? null : h(
+			// The pyramid stays mounted even when the FILTER empties the list: it is the
+			// control that got you here, so hiding it strands the user with no way to
+			// clear the filter (found on the live page: clicking 通用 made the whole
+				// shelf vanish). Only "no crystallized skills at all" hides it.
+			const shelf = tab !== 'memory' || !mem.length ? null : h(
 				'div',
 				{ className: 'dmo-pyramid', 'data-dmo': 'skill-pyramid' },
 				h(
 					'div',
 					{ className: 'dmo-pyramid-stack', role: 'group', 'aria-label': '按技能层级筛选' },
-					// Apex first, base last: the reading order and the drawn shape agree.
-					PYRAMID_BANDS.map((tier, i) => tierBar(tier, TIER_META[tier].label, bandCount(tier), TIER_META[tier].tone, i + 1, bandWidth(i))),
-					tierBar('', '全部', pyramidRows.length, 'muted', 0, 100),
+					// Apex first so the reading order and the drawn shape agree.
+					PYRAMID_BANDS.map((tier, i) => tierRow(tier, TIER_META[tier].label, bandCount(tier), TIER_META[tier].tone, i + 1, bandWidth(i))),
+					tierRow('', '全部', pyramidRows.length, 'muted', 0, 100),
 				),
 				exceptionRows.length
 					? h('div', { className: 'dmo-pyramid-exceptions', 'data-dmo': 'skill-exceptions' },
-						h('span', { className: 'dmo-measure-l' }, '例外，不参与排序：'),
+						h('span', { className: 'dmo-measure-l' }, '例外'),
 						exceptionRows.map((s2) => h(Chip, { key: s2.name, tone: TIER_META[tierOf(s2)].tone }, `${TIER_META[tierOf(s2)].label} · ${s2.name}`)))
 					: null,
 			);
