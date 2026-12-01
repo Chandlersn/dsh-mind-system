@@ -6,6 +6,22 @@ A problem returns after the apparent fix. What did the team try last time? Did t
 
 DSH Mind System brings six components into a DeepSeek Harness profile to help an agent answer those questions across sessions. Memory can retrieve earlier decisions, CLIS and Meta Framework can help examine the problem, Execution Runtime can check a defined output, and Valves can record decisions about candidate rules. Agent Mind connects this work to the host conversation by recognizing situations and offering tool-selection guidance.
 
+![The live architecture view](packages/dsh-mind-system/assets/shot-graph.png)
+
+## Five things worth seeing
+
+**1. The architecture diagram is live, not an illustration.** Every arrow corresponds to a real observation: a tool call running, a call finished but unverified, a failure, or no recent evidence. Green is running, amber is finished-but-unverified, red is failed, dashed means a static relation or expired activity. The screenshot above is from a running instance; the numbers on each node are live counts.
+
+**2. Memory has five layers, and writes pass a gate.** Daily notes → functions → insights → dao → capability ledger, each layer consuming only the one below. An insight must cite independent sources; a dao proposition needs at least five laws plus a shape check. The gates are executable predicates: a non-conforming write is refused with the reason stated.
+
+**3. Skills rank themselves.** The library computes three tiers from call frequency × lifecycle — general, specialty, experiment — narrow at the top, wide at the base. The tier is never stored; it is recomputed from measured data, so frequently used skills float up and idle ones sink, eventually archived but never deleted. A skill with no usage is neither graded "fine" nor archived.
+
+![Skill pyramid and tier filters](packages/dsh-mind-system/assets/shot-skills.png)
+
+**4. Repeated failures become visible.** When the same problem crosses a threshold, the health check files it in the issue inbox; a repeating failure pattern prompts a check of its causal structure (one-way, loop, or duality) instead of pushing harder in the same place.
+
+**5. Acceptance is checkable, not claimed.** The runtime verifies real artifacts against a chosen predicate — ordering with duplicates preserved, required JSON fields present, byte-exact output. Passing means the artifact satisfied that predicate; it does not claim the underlying problem is solved.
+
 ## How the pieces work together
 
 Imagine a service queue that shrinks when you add workers, then grows again. You can describe that behavior in an ordinary DSH conversation. Agent Mind looks for signals in the request; the agent can retrieve earlier decisions, use CLIS to examine whether delayed feedback is plausible, and use Meta Framework to question whether queue length is the right measure. If there is a concrete output to check, a runtime task can apply a specified verifier and record the result. The result is evidence about that check, not proof that the service problem is solved.
