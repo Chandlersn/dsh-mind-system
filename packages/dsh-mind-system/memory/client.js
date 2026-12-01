@@ -387,37 +387,30 @@ window.__ModuleLoader__.load({
 .dmo-row-name{min-width:0;overflow-wrap:anywhere;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:14px;line-height:22px}
 .dmo-row-meta{margin-left:auto;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);flex-shrink:0;font-variant-numeric:tabular-nums}
 .dmo-row-sum{margin-top:2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-/* Skill pyramid: a compact block, Swiss-density (2026-12-01).
-   Shape = information: a fixed-width track with a filled portion that narrows
-   toward the apex, so the ranking is legible without reading numbers. The label
-   sits OUTSIDE the fill on a shared left edge (a narrow bar cannot hold text
-   without clipping), and counts are tabular so they align down the column.
-   Every row is the filter control for its own tier. */
+/* Skill pyramid: ONE horizontal row of filter buttons (2026-12-01).
+   Stacked bars read as a diagram but were awkward to hit; a single row is the
+   control it actually is. The hierarchy survives without the shape: colour pips
+   distinguish the tiers and the order runs apex → base → 全部. */
 .dmo-pyramid{margin:0 0 6px}
-.dmo-pyramid-stack{display:flex;flex-direction:column;gap:1px;max-width:320px;
-  padding-bottom:8px;border-bottom:1px solid color-mix(in srgb,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)) 22%,transparent)}
-.dmo-pyramid-row{display:grid;grid-template-columns:112px 112px 24px;align-items:center;gap:8px;
-  padding:3px 6px;border:0;border-radius:4px;background:transparent;cursor:pointer;
-  text-align:left;font:inherit;color:var(--dsw-alias-label-secondary);
-  transition:background .14s ease}
-.dmo-pyramid-row:hover{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 80%,transparent)}
-/* Selected tier: a left rule + tinted row, the way a filtered list usually reads.
-   A filled bar alone was ambiguous with the shape itself. */
-.dmo-pyramid-row.active{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent);
-  box-shadow:inset 2px 0 0 var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary)}
-.dmo-pyramid-track{position:relative;display:block;height:8px;border-radius:3px;
-  background:color-mix(in srgb,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)) 14%,transparent);
-  overflow:hidden;width:100%}
-.dmo-pyramid-fill{display:block;height:100%;border-radius:3px;margin-left:auto}
-.dmo-pyramid-fill.tone-ok{background:var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary))}
-.dmo-pyramid-fill.tone-info{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 72%,transparent)}
-/* The base is the widest band: without a solid fill it reads as empty space. */
-.dmo-pyramid-fill.tone-muted{background:color-mix(in srgb,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)) 62%,transparent)}
-.dmo-pyramid-label{font-size:11.5px;font-weight:600;line-height:14px;white-space:nowrap}
-.dmo-pyramid-count{font-size:11.5px;line-height:14px;text-align:right;
-  font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}
-.dmo-pyramid-row.active .dmo-pyramid-count{color:var(--dsw-alias-label-primary)}
-.dmo-pyramid-exceptions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.dmo-tier-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.dmo-tier-btn{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;
+  border:1px solid color-mix(in srgb,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)) 26%,transparent);
+  border-radius:6px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 62%,transparent);
+  color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:16px;
+  cursor:pointer;transition:background .14s ease,border-color .14s ease}
+.dmo-tier-btn:hover{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent);
+  color:var(--dsw-alias-label-primary)}
+.dmo-tier-btn.active{border-color:var(--dsw-alias-state-business-primary);
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent);
+  color:var(--dsw-alias-label-primary)}
+.dmo-tier-pip{width:7px;height:7px;border-radius:2px;flex:0 0 auto}
+.dmo-tier-pip.tone-ok{background:var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary))}
+.dmo-tier-pip.tone-info{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 78%,transparent)}
+.dmo-tier-pip.tone-muted{background:color-mix(in srgb,var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary)) 62%,transparent)}
+.dmo-tier-name{font-weight:600;white-space:nowrap}
+.dmo-tier-num{font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}
+.dmo-tier-btn.active .dmo-tier-num{color:var(--dsw-alias-label-primary)}
+.dmo-pyramid-exceptions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
 .dmo-row-why{margin-top:2px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
 /* skill library rows: the row is a container (flex), the open button takes the
    remaining width, the lifecycle controls sit at the right edge. */
@@ -2582,42 +2575,34 @@ window.__ModuleLoader__.load({
 			// fixed-width column, the label sits OUTSIDE each bar on a shared left edge
 			// (a narrow bar cannot hold a label without clipping it), and the count is
 			// monospaced and aligned — Swiss density rather than decorative blocks.
+			// One horizontal row of buttons (2026-12-01, fourth pass). The stacked
+			// pyramid read as a diagram but each tier owned a line, which made it
+			// fiddly to hit. A single row scans and clicks as one control group; the
+			// hierarchy still reads from the colour pips and the apex→base order.
 			const activeTier = tierFilter || '';
-			const bandWidth = (rank) => 100 - ((PYRAMID_BANDS.length - 1) - rank) * 18;
-			const tierRow = (tier, label, count, tone, rank, widthPct) => h(
+			const tierBtn = (tier, label, count, tone) => h(
 				'button',
 				{
 					key: tier || 'all', type: 'button',
-					// Only a TIER can be "selected". `全部` is the reset control, so it never
-					// shows the selection tint — on load that made the default look applied.
-					className: `dmo-pyramid-row tone-${tone}${tier && activeTier === tier ? ' active' : ''}`,
+					className: `dmo-tier-btn tone-${tone}${tier && activeTier === tier ? ' active' : ''}`,
 					'data-dmo': `skill-band-${tier || 'all'}`,
-					'data-band-rank': rank,
-					'data-band-width': Math.round(widthPct),
-					// `全部` pressed means "no tier filter", which IS the default — marking it
-					// pressed on load made the default look like a user-applied filter.
+					'data-band-rank': tier ? PYRAMID_BANDS.indexOf(tier) + 1 : 0,
 					'aria-pressed': tier ? activeTier === tier : undefined,
 					title: tier ? `${TIER_META[tier].role}（点击只看这一层）` : '显示全部层级',
 					onClick: () => setTierFilter(activeTier === (tier || '') ? '' : (tier || '')),
 				},
-				h('span', { className: 'dmo-pyramid-track', 'aria-hidden': true },
-					h('span', { className: `dmo-pyramid-fill tone-${tone}`, style: { width: `${widthPct}%` } })),
-				h('span', { className: 'dmo-pyramid-label' }, label),
-				h('span', { className: 'dmo-pyramid-count' }, String(count)),
+				h('span', { className: `dmo-tier-pip tone-${tone}`, 'aria-hidden': true }),
+				h('span', { className: 'dmo-tier-name' }, label),
+				h('span', { className: 'dmo-tier-num' }, String(count)),
 			);
-			// The pyramid stays mounted even when the FILTER empties the list: it is the
-			// control that got you here, so hiding it strands the user with no way to
-			// clear the filter (found on the live page: clicking 通用 made the whole
-				// shelf vanish). Only "no crystallized skills at all" hides it.
 			const shelf = tab !== 'memory' || !mem.length ? null : h(
 				'div',
 				{ className: 'dmo-pyramid', 'data-dmo': 'skill-pyramid' },
 				h(
 					'div',
-					{ className: 'dmo-pyramid-stack', role: 'group', 'aria-label': '按技能层级筛选' },
-					// Apex first so the reading order and the drawn shape agree.
-					PYRAMID_BANDS.map((tier, i) => tierRow(tier, TIER_META[tier].label, bandCount(tier), TIER_META[tier].tone, i + 1, bandWidth(i))),
-					tierRow('', '全部', pyramidRows.length, 'muted', 0, 100),
+					{ className: 'dmo-tier-row', role: 'group', 'aria-label': '按技能层级筛选' },
+					PYRAMID_BANDS.map((tier, i) => tierBtn(tier, TIER_META[tier].label, bandCount(tier), TIER_META[tier].tone)),
+					tierBtn('', '全部', pyramidRows.length, 'muted'),
 				),
 				exceptionRows.length
 					? h('div', { className: 'dmo-pyramid-exceptions', 'data-dmo': 'skill-exceptions' },

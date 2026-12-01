@@ -736,73 +736,55 @@ ok(count(skillMem, 'title="停用（retire）"') === 1 && count(skillMem, 'title
 }
 ok(count(skillMem, 'data-dmo="skill-delete"') === 2, 'every crystallized row carries a delete button');
 
-// --- the pyramid is STACKED BARS that filter (2026-12-01) -------------------
-// Full-width colour blocks were too tall; a flat chip row lost the shape. Bars
-// keep both: wide base, narrow apex, and each bar is the control for its tier.
+// --- the pyramid is ONE ROW of filter buttons (2026-12-01) ------------------
+// Fourth iteration: full-width blocks (too tall), flat chips (shape lost),
+// stacked bars (awkward to hit on separate lines). A single horizontal row is
+// what this control is; hierarchy reads from colour pips and apex→base order.
 {
 	const renderLib = (props = {}) => elements(FakeReact.createElement(T.SkillLibrary, {
 		data: fixtures['/api/memory-org/skills?v=0'].data, loading: false, error: null, tab: 'memory',
 		onTab() {}, onOpenMemory() {}, onOpenHost() {}, onToggle() {}, onDelete() {},
-		actMsg: '', toggleBusy: '', filter: '', setFilter() {}, tierFilter: '', setTierFilter() {}, ...props,
+		actMsg: '', toggleBusy: '', filter: '', setFilter() {}, tierFilter: '', setTierFilter: {}, ...props,
 	}));
 	const lib = renderLib();
 	const barOf = (tier) => lib.find((n) => n.props?.['data-dmo'] === `skill-band-${tier}`);
-	ok(['all', 'general', 'specialty', 'experiment'].every((t) => barOf(t) !== undefined), 'the pyramid draws a bar per tier plus 全部');
-	ok(lib.filter((n) => typeof n.props?.['data-dmo'] === 'string' && n.props['data-dmo'].startsWith('skill-band-')).every((n) => n.type === 'button'), 'every pyramid bar is a button (the ranking is the control)');
-	// The SHAPE, read from declared widths: the render shim drops inline style, so
-	// a shape that lives only in CSS is a shape nobody can verify.
-	// The width ratio is declared as DATA on the row (`data-band-width`), for the
-	// same reason the rest of this panel does it: the render shim drops inline
-	// style, so a shape that exists only in CSS cannot be verified.
-	const barWidth = (tier) => {
-		const raw = barOf(tier)?.props?.['data-band-width'];
-		return typeof raw === 'number' && Number.isFinite(raw) ? raw : NaN;
-	};
-	const apexToBase = ['general', 'specialty', 'experiment'].map(barWidth);
-	ok(apexToBase.every((w) => Number.isFinite(w)), `bars declare widths (${apexToBase.join(',')})`);
-	ok(apexToBase[0] < apexToBase[1] && apexToBase[1] < apexToBase[2], `apex narrowest, base widest — a pyramid, not inverted (${apexToBase.join(' < ')})`);
-	ok(skillMem.includes('dmo-pyramid-stack'), 'the shelf is a stacked pyramid, not a banner row');
+	ok(['all', 'general', 'specialty', 'experiment'].every((t) => barOf(t) !== undefined), 'the pyramid draws a button per tier plus 全部');
+	ok(['all', 'general', 'specialty', 'experiment'].every((t) => barOf(t).type === 'button'), 'every tier control is a button');
+	ok(skillMem.includes('dmo-tier-row'), 'the controls sit in one horizontal row');
+	// Apex → base → 全部, left to right: the order still carries the ranking.
+	ok(skillMem.indexOf('skill-band-general') < skillMem.indexOf('skill-band-specialty')
+		&& skillMem.indexOf('skill-band-specialty') < skillMem.indexOf('skill-band-experiment'), 'the row reads apex → base');
 	// The filter must actually narrow the list.
 	const rowsOf = (nodes) => nodes.filter((n) => n.props?.['data-dmo'] === 'skill-row').length;
 	ok(rowsOf(renderLib()) === 2, 'no tier selected lists every crystallized skill');
 	ok(rowsOf(renderLib({ tierFilter: 'general' })) === 1, 'selecting 通用 narrows the list to that tier');
 	ok(rowsOf(renderLib({ tierFilter: 'specialty' })) === 0, 'a tier with no skills lists none (not "all")');
 	const pressed = renderLib({ tierFilter: 'general' }).filter((n) => n.props?.['aria-pressed'] === true).map((n) => n.props?.['data-dmo']);
-	ok(pressed.includes('skill-band-general'), `the selected bar reports pressed (${pressed.join(',')})`);
-	// Exceptions stay exceptions: no extra bar, no fourth tier.
+	ok(pressed.includes('skill-band-general'), `the selected tier reports pressed (${pressed.join(',')})`);
+	// Selecting a tier must NOT unmount the control row (a live-page bug: clicking
+	// an empty tier made the whole shelf vanish, leaving no way to clear it).
+	ok(renderLib({ tierFilter: 'specialty' }).some((n) => n.props?.['data-dmo'] === 'skill-pyramid'), 'the row stays mounted while a filter is active');
+	// Counts describe the WHOLE library, not the filtered view (another live bug:
+	// selecting a tier zeroed every number, including the other tiers').
+	const countOf = (nodes, tier) => {
+		const row = nodes.find((n) => n.props?.['data-dmo'] === `skill-band-${tier}`);
+		const kids = Array.isArray(row?.props?.children) ? row.props.children : [];
+		const num = kids.find((c) => String(c?.props?.className ?? '').includes('dmo-tier-num'));
+		return String(num?.props?.children ?? '');
+	};
+	const filtered = renderLib({ tierFilter: 'specialty' });
+	ok(countOf(filtered, 'experiment') === '1', `实验 count survives a 专项 filter (${countOf(filtered, 'experiment')})`);
+	ok(countOf(filtered, 'all') === '2', `全部 total survives a 专项 filter (${countOf(filtered, 'all')})`);
+	// 全部 is the reset control, never a selection on load.
+	ok(barOf('all')?.props?.['aria-pressed'] === undefined, '全部 is a reset control, never a selection');
+	// Exceptions stay exceptions: no extra button.
 	const withException = { ...fixtures['/api/memory-org/skills?v=0'].data, memory: [
 		...fixtures['/api/memory-org/skills?v=0'].data.memory,
 		{ name: 'sec-audit', description: '守护型', status: 'active', kind: 'memory', tier: 'guardian', why: '守护型：低频且零纠正', uses: 1, last: Date.now(), dir: 'C:/x/security', files: [] },
 	] };
 	const exceptHtml = serialize(FakeReact.createElement(T.SkillLibrary, { data: withException, loading: false, error: null, tab: 'memory', onTab() {}, onOpenMemory() {}, onOpenHost() {}, onToggle() {}, onDelete() {}, actMsg: '', toggleBusy: '', filter: '', setFilter() {} }));
 	ok(exceptHtml.includes('sec-audit') && exceptHtml.includes('例外'), 'guardian skills are shown as exceptions');
-	ok(count(exceptHtml, 'dmo-pyramid-row') === 4, 'an exception adds no extra bar (all + tiers)');
-	// Two defects found on the LIVE page, not in these tests — both worth a guard:
-	// 1) selecting a tier that matches nothing unmounted the shelf, stranding the
-	//    user with no way back to the full list;
-	// 2) counts were computed from the FILTERED list, so selecting a tier zeroed
-	//    every number, including the ones describing other tiers.
-	const emptyTier = renderLib({ tierFilter: 'specialty' });
-	ok(emptyTier.some((n) => n.props?.['data-dmo'] === 'skill-pyramid'), 'the shelf stays mounted while a filter is active');
-	ok(rowsOf(emptyTier) === 0, 'a filter with no matches shows no rows (but keeps the control)');
-	// The numbers must describe the WHOLE library. Selecting a tier used to zero
-	// every count, because they were computed from the filtered list.
-	const countOf = (nodes, tier) => {
-		const row = nodes.find((n) => n.props?.['data-dmo'] === `skill-band-${tier}`);
-		const kids = Array.isArray(row?.props?.children) ? row.props.children : [];
-		const countNode = kids.find((c) => String(c?.props?.className ?? '').includes('dmo-pyramid-count'));
-		return String(countNode?.props?.children ?? '');
-	};
-	ok(countOf(emptyTier, 'experiment') === '1', `实验 count survives a 专项 filter (${countOf(emptyTier, 'experiment')})`);
-	ok(countOf(emptyTier, 'all') === '2', `全部 total survives a 专项 filter (${countOf(emptyTier, 'all')})`);
-	// The reset row is a control, not a selection: it must not claim pressed state
-	// on load, or the default looks like an applied filter.
-	const allBar = renderLib().find((n) => n.props?.['data-dmo'] === 'skill-band-all');
-	ok(allBar && allBar.props?.['aria-pressed'] === undefined, '全部 is a reset control, never a selection');
-	// A bar with no outline is invisible — the base shipped that way once.
-	for (const tone of ['ok', 'info', 'muted']) {
-		ok(new RegExp(`dmo-pyramid-(fill|row)\\.tone-${tone}\\{[^}]*(border-color|background):`).test(String(T.css ?? '')), `bar tone-${tone} declares a visible colour`);
-	}
+	ok(count(exceptHtml, 'dmo-tier-btn') === 4, 'an exception adds no extra button (all + three tiers)');
 }
 ok(count(skillHost, 'data-dmo="skill-toggle"') === 0 && count(skillHost, 'data-dmo="skill-delete"') === 0, 'system rows carry no lifecycle controls');
 // ONE renderer for ONE store: opening a bundle from either tab gives the same
