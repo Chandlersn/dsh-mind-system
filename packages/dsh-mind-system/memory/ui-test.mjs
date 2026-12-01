@@ -1345,6 +1345,18 @@ ok(T.relTime(new Date(Date.now() - 3600_000).toISOString()) === '1 小时前', '
 		.filter((n) => n.type === 'line' && typeof n.props?.className === 'string' && n.props.className.includes('dmo-edge'));
 	ok(legendSwatches.length === 5 && legendSwatches.some(n => n.props.className === 'dmo-edge muted') && legendSwatches.some(n => n.props.className === 'dmo-edge muted dashed'), 'the legend distinguishes static relations from unknown live activity');
 
+	// Visibility is a CONTRACT, not a taste: an outline built from a near-
+	// transparent token made every layer look like open space (measured
+	// rgb(0 0 0 / 0.10) before the fix). The shim cannot compute colours, so the
+	// declarations themselves are asserted.
+	{
+		const css = String(T.css ?? '');
+		ok(/dmo-node-box\{[^}]*stroke:color-mix\(in srgb,var\(--dsw-alias-label-secondary\)/.test(css),
+			'layer boxes outline with a readable colour, not a near-transparent token');
+		ok(/dmo-node-box\{[^}]*stroke-width:1\.4/.test(css), 'layer box outlines survive at 1x (>=1.4px)');
+		ok(/\.dmo-edge\.muted\{[^}]*label-secondary/.test(css), 'static/unknown arrows use a readable stroke');
+	}
+
 	// CARD PROP FORWARDING (real-host bug, 2026-11-16): Card used to accept only
 	// {children, tight, className} and silently drop everything else, so every
 	// `data-dmo` tag on a card vanished from the DOM. The serializer showed the

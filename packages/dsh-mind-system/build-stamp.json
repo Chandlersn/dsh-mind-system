@@ -149,7 +149,7 @@
     },
     "memory/client.js": {
       "source": "dsh-memory-manager/client.js",
-      "sha256": "320756bf04e9be510bebebbb7bcc40d1f9d2c6c2fa9f6dfa5ce1a6f81b3b36fa"
+      "sha256": "524943b10787d6cecd4de3c2af27530b639b9d588d8245f79f2abfe70881646c"
     },
     "memory/harness-test.mjs": {
       "source": "dsh-memory-manager/harness-test.mjs",
@@ -1121,7 +1121,7 @@
     },
     "memory/ui-test.mjs": {
       "source": "dsh-memory-manager/ui-test.mjs",
-      "sha256": "33ebb809821cea74bbe43569db144a05394b8585afd05a368cdbfb89a37ff19c"
+      "sha256": "a59dce567b7abc4f02a0832dfc079708fc068ea8779d24f78daf4ebbfb2afc15"
     },
     "meta/README.md": {
       "source": "dsh-meta-framework/README.md",

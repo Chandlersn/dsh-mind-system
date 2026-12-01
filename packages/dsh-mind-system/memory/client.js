@@ -210,10 +210,15 @@ window.__ModuleLoader__.load({
 .dmo-arch-canvas.expanded .dmo-arch-svg{min-width:1000px;max-width:1280px}
 .dmo-arch-tools{position:sticky;left:0;display:flex;justify-content:flex-end;margin-bottom:2px}
 .dmo-arch-tools .dmo-btn{height:30px;border:1px solid var(--dsw-alias-border-l3)}
-.dmo-node.clickable:focus-visible .dmo-node-box,.dmo-node.clickable:hover .dmo-node-box{stroke-width:2.5}
+.dmo-node.clickable:focus-visible .dmo-node-box,.dmo-node.clickable:hover .dmo-node-box{stroke-width:2}
 .dmo-node.clickable:focus-visible .dmo-node-box{stroke:var(--dsw-alias-state-business-primary)}
 .dmo-node .dmo-node-box{fill:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 72%,transparent);
-  stroke:color-mix(in srgb,var(--dsw-alias-border-l3) 85%,transparent);stroke-width:1;transition:stroke .16s ease,fill .16s ease}
+  /* A box outline must be VISIBLE (2026-12-01). The border-l3 token resolved to
+     near-transparent black on the light theme (measured: rgb(0 0 0 / 0.10)), so
+     every layer box read as an open area rather than a region. Derived from the
+     label colour instead, at a strength that survives at 1x. */
+  stroke:color-mix(in srgb,var(--dsw-alias-label-secondary) 55%,transparent);
+  stroke-width:1.4;transition:stroke .16s ease,fill .16s ease}
 .dmo-node.clickable{cursor:pointer}
 .dmo-node.clickable:hover .dmo-node-box{stroke:color-mix(in srgb,var(--dsw-alias-state-business-primary) 70%,transparent);
   fill:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent)}
@@ -238,7 +243,12 @@ window.__ModuleLoader__.load({
    warning tone so it never reads as either working or dead. */
 .dmo-edge.warn{stroke:var(--dsw-alias-state-warning-primary,var(--dsw-alias-state-business-primary));stroke-dasharray:5 4}
 .dmo-edge.flow-finished{stroke-dasharray:5 5}
-.dmo-edge.muted{stroke:var(--dsw-alias-label-tertiary);stroke-width:2}
+/* Static and unknown-flow edges were the faintest thing on the canvas: the
+   tertiary LABEL colour is tuned for small text, not for a 2px line on white
+   (measured ~3.5:1). Arrows carry meaning here, so they use the secondary label
+   colour and a slightly heavier stroke — still visually subordinate to a live
+   business edge, but readable at 1x. */
+.dmo-edge.muted{stroke:var(--dsw-alias-label-secondary);stroke-width:2}
 .dmo-edge.dashed{stroke-dasharray:5 4}
 .dmo-edge-label{font-size:9.5px;fill:var(--dsw-alias-label-tertiary)}
 /* ---- index page: block-separated data view (2026-11-16) --------------------
