@@ -53,6 +53,83 @@ test('the bridge review distinguishes discovery from new cases and requires diff
   }), /unique ID, evidence reference/);
 });
 
+test('delivery review distinguishes a changed decision, a retained decision and a regression', () => {
+  const hypotheses = [{ id: 'catalog', axis: 'directory listing' }, { id: 'approval', axis: 'current approval' }];
+  const frame = { observer: 'delivery endpoint', criterion: 'returned the requested revision' };
+  const sample = (id, phase, observed_outcome, approval) => ({ id, phase, source_state: 'listed',
+    observed_outcome, predictions: { catalog: 'deliver', approval }, evidence_ref: `test:${id}` });
+  const cases = [sample('active', 'discovery', 'deliver', 'deliver'), sample('paused', 'discovery', 'deny', 'deny'),
+    sample('fresh-active', 'validation', 'deliver', 'deliver'), sample('fresh-paused', 'validation', 'deny', 'deny')];
+  const run = (rows, extra = {}) => reviewBridgeHypotheses({ hypotheses, cases: rows, frame, baseline_id: 'catalog', ...extra });
+  const report = run(cases);
+  assert.equal(report.status, 'candidate_supported');
+  assert.deepEqual(report.judgement_frame, frame);
+  assert.equal(report.projection.status, 'counterexample_observed');
+  assert.deepEqual(report.projection.witness.cases.map(row => row.evidence_ref), ['test:active', 'test:paused']);
+  assert.equal(report.behavior_comparison.basis, 'reported_predictions');
+  assert.equal(report.behavior_comparison.disagreements[0].classification, 'baseline_counterexample');
+  assert.equal(report.behavior_comparison.agreements[0].classification, 'retained');
+  assert.equal(run(cases, { baseline_id: 'approval' }).behavior_comparison, null);
+  const regression = run([...cases, sample('unexpected-denial', 'validation', 'deliver', 'deny')]);
+  assert.equal(regression.reason, 'validation_mismatch');
+  assert.equal(regression.behavior_comparison.regression, 'observed');
+  const sparse = run([cases[0]], { frame: undefined, baseline_id: undefined });
+  assert.equal(sparse.projection.status, 'no_counterexample_observed');
+  assert.equal(sparse.judgement_frame, null);
+  assert.equal(sparse.behavior_comparison, null);
+  assert.throws(() => run(cases, { baseline_id: 'absent' }), TypeError);
+  assert.throws(() => run(cases, { frame: { observer: 'endpoint' } }), TypeError);
+});
+
+test('frame and baseline comparison break a projection tie that alone stays inconclusive', () => {
+  const hypotheses = [{ id: 'old', axis: 'old rule' }, { id: 'new', axis: 'new rule' }];
+  const frame = { observer: 'delivery endpoint', criterion: 'matched observed outcome' };
+  const sample = (id, phase, outcome, old, fresh) => ({ id, phase, source_state: 'listed',
+    observed_outcome: outcome, evidence_ref: `gate:${id}`, predictions: { old, new: fresh } });
+  // Both rules fit discovery: projection alone cannot choose between them.
+  const discovery = [
+    sample('d1', 'discovery', 'deny', 'deny', 'deny'),
+    sample('d2', 'discovery', 'deliver', 'deliver', 'deliver'),
+  ];
+  // Held-out cases: the new rule corrects two baseline mistakes and never regresses.
+  const validation = [
+    sample('v1', 'validation', 'deny', 'deliver', 'deny'),
+    sample('v2', 'validation', 'deliver', 'deny', 'deliver'),
+  ];
+  const plain = reviewBridgeHypotheses({ hypotheses, cases: [...discovery, ...validation] });
+  assert.equal(plain.status, 'inconclusive', 'without a frame the tie must remain');
+  assert.equal(plain.reason, 'multiple_discovery_matches');
+  assert.equal(plain.behavior_comparison, null);
+
+  const framed = reviewBridgeHypotheses({ hypotheses, cases: [...discovery, ...validation], frame, baseline_id: 'old' });
+  assert.equal(framed.basis, 'caller_declared_with_frame', 'frame must change the reported basis');
+  assert.equal(framed.status, 'candidate_supported', 'frame-enabled comparison breaks the tie');
+  assert.equal(framed.candidate_id, 'new');
+  assert.equal(framed.tie_broken_by, 'held_out_baseline_comparison');
+  assert.equal(framed.behavior_comparison.regression, 'not_observed');
+  // Self-comparison cannot break a tie: no meaningful baseline contrast.
+  const self = reviewBridgeHypotheses({ hypotheses, cases: [...discovery, ...validation], frame, baseline_id: 'new' });
+  assert.equal(self.status, 'inconclusive');
+  assert.equal(self.behavior_comparison, null);
+});
+
+test('frame and baseline do not rewrite a uniquely supported discovery', () => {
+  const hypotheses = [{ id: 'old', axis: 'old rule' }, { id: 'new', axis: 'new rule' }];
+  const frame = { observer: 'delivery endpoint', criterion: 'matched observed outcome' };
+  const sample = (id, phase, outcome, old, fresh) => ({ id, phase, source_state: 'listed',
+    observed_outcome: outcome, evidence_ref: `keep:${id}`, predictions: { old, new: fresh } });
+  const discovery = [
+    sample('d1', 'discovery', 'deny', 'deliver', 'deny'),
+    sample('d2', 'discovery', 'deliver', 'deliver', 'deliver'),
+  ];
+  const validation = [sample('v1', 'validation', 'deliver', 'deny', 'deliver')];
+  const framed = reviewBridgeHypotheses({ hypotheses, cases: [...discovery, ...validation], frame, baseline_id: 'old' });
+  assert.equal(framed.status, 'candidate_supported');
+  assert.equal(framed.candidate_id, 'new');
+  assert.equal(framed.tie_broken_by, undefined, 'no tie was broken');
+  assert.equal(framed.behavior_comparison.regression, 'not_observed');
+});
+
 test('public strategy exports agree and distinguish on-path from off-path leverage', () => {
   assert.equal(check, strategyExport);
   assert.equal(check, standalone);

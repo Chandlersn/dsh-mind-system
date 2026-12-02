@@ -9,6 +9,10 @@ const MAX_EVENTS = 1024;
 const MAX_TEXT = 1024 * 1024;
 const ACTIONS = new Set(['write', 'edit', 'memory_write']);
 const RELEVANT = new Set(['tool/call', 'tool/result', 'user/message', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch']);
+// Only these calls can become growth evidence: recalls, changes, cycle control
+// and bound review questions. Ordinary tool traffic must not consume the
+// bounded ledger, or a long session permanently blocks its own review.
+const EVIDENCE_TOOLS = new Set(['memory_cycle', 'memory_read', 'memory_write', 'write', 'edit', 'ask_user_question']);
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value, max = 512) => typeof value === 'string' && value.length > 0 && value.length <= max ? value : null;
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -203,6 +207,10 @@ function startCall(state, event) {
   const data = event.data;
   const callId = text(data.callId), name = text(data.name, 128);
   if (!callId || !name) return degrade(state, 'malformed_call');
+  // An unrelated call cannot enter a checkpoint (tool.js only accepts the
+  // evidence tools below), so keeping its identity would only exhaust the
+  // bounded ledger. The event hash in eventRefs still binds its later result.
+  if (!EVIDENCE_TOOLS.has(name)) return;
   if (state.calls.some(call => call.callId === callId)) return degrade(state, 'duplicate_call_id');
   const args = safeArgs(name, data.arguments);
   const begin = name === 'memory_cycle' && args?.action === 'begin';

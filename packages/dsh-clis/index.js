@@ -2176,8 +2176,16 @@ function registerTools(ctx, healthSources = () => [], eventOutbox) {
   toolRuntime(ctx).register(
     defineTool({
       name: "clis_bridge_explore",
-      description: "Compare proposed intermediate axes using caller-supplied observations. Record discovery and validation separately. Use the result as evidence for review.",
+      description: "Compare each hypothesis's predictions with caller-supplied case outcomes. Review discovery cases separately and compare predictions against the baseline on held-out cases when supplied. Actual intervention effects remain unknown.",
       parameters: {
+        frame: {
+          type: "object", additionalProperties: false, description: "Who observes the cases and how outcomes are judged.",
+          properties: {
+            observer: { type: "string", required: true },
+            criterion: { type: "string", required: true }
+          }
+        },
+        baseline_id: { type: "string", description: "ID of an existing hypothesis to use as the baseline." },
         hypotheses: {
           type: "array", required: true, description: "Two to four competing hypotheses.",
           items: { type: "object", additionalProperties: false, properties: {

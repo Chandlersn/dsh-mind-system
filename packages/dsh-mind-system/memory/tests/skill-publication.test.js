@@ -47,5 +47,10 @@ test('review binds source approval, generation, all tasks and immutable entry pr
   assert.ok((await review()).blockers.includes('crystallize_with_current_approved_sources_required'));
   const candidate = (await host.list({})).find(c => c.name === alias);
   assert.equal((await host.get(candidate, {})).content, parseSkillText(content).body);
-  accepted = false; assert.equal(await host.get(candidate, {}), undefined);
+  accepted = false;
+  assert.equal(await host.get(candidate, {}), undefined);
+  assert.equal((await host.list({})).some(c => c.name === alias), false);
+  accepted = true;
+  assert.equal((await host.list({})).some(c => c.name === alias), true);
+  assert.equal((await host.get(candidate, {})).content, parseSkillText(content).body);
 });

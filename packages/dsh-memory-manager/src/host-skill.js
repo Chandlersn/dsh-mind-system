@@ -130,7 +130,13 @@ export function registerMemorySkillBridge(ctx, { skillsDir, memoryRoot }) {
 		async list(options) {
 			options?.signal?.throwIfAborted?.();
 			const found = await readPublishable();
-			const reviewed = publishedSkills(dir).filter(row => inScope(row, options)).map(row => ({ ...reviewedSummary(row), rank: MEMORY_SKILL_RANK, locator: { publication: row.alias } }));
+			const reviewed = [];
+			for (const row of publishedSkills(dir)) {
+				if (!inScope(row, options)) continue;
+				const { fields } = parseSkillText(row.content);
+				if (!await sourcesStillApproved(ctx, memoryRoot, fields, row)) continue;
+				reviewed.push({ ...reviewedSummary(row), rank: MEMORY_SKILL_RANK, locator: { publication: row.alias } });
+			}
 			return reviewed.concat(found.map(({ file, dirName, fields, body }) => ({
 				name: dirName,
 				description: fields.description,

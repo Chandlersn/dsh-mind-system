@@ -36,21 +36,63 @@ function explorationPlan(causalType, from, to, intermediate) {
     review_tool: 'clis_bridge_explore',
     instructions: [
       '给出 2–4 个可观测的中间维度假设，为同一上游状态下结果不同的案例逐一写出预测。',
-      '在另一组尚未用于选择假设的案例上记录预测与观测，优先使用已有记录或隔离样本。',
+      '可用 frame.observer 和 frame.criterion 声明观察者和判断标准，用 baseline_id 指定已登记的基线假设。',
+      '在独立的 validation 案例上比较候选与基线的预测，记录分歧的反例、回退及预测一致的保留用例，并注明观测和证据引用。',
+      '用全部案例检查同一 source_state 是否对应不同结果。未观察到反例时，投影的充分性仍未知。比较结果仅描述所报告的预测。',
     ],
   };
 }
 
 const boundedText = (value, limit) => axis(value) && value.length <= limit && value === value.trim();
 
+function observation({ id, evidence_ref, observed_outcome, phase }) {
+  return { id, evidence_ref, observed_outcome, phase };
+}
+
+function projectionWitness(cases) {
+  const firstBySource = new Map();
+  for (const item of cases) {
+    const first = firstBySource.get(item.source_state);
+    if (!first) firstBySource.set(item.source_state, item);
+    else if (first.observed_outcome !== item.observed_outcome) {
+      return { source_state: item.source_state, cases: [observation(first), observation(item)] };
+    }
+  }
+  return null;
+}
+
+function comparePredictions(validation, candidate_id, baseline_id) {
+  const disagreements = [];
+  const agreements = [];
+  for (const item of validation) {
+    const candidate_prediction = item.predictions[candidate_id];
+    const baseline_prediction = item.predictions[baseline_id];
+    const candidateMatches = candidate_prediction === item.observed_outcome;
+    const baselineMatches = baseline_prediction === item.observed_outcome;
+    let classification = 'both_mismatch';
+    if (candidateMatches) classification = baselineMatches ? 'retained' : 'baseline_counterexample';
+    else if (baselineMatches) classification = 'regression';
+    const group = candidate_prediction === baseline_prediction ? agreements : disagreements;
+    group.push({ ...observation(item), candidate_prediction, baseline_prediction, classification });
+  }
+  let regression = 'unknown';
+  if (validation.length) regression = disagreements.some(row => row.classification === 'regression')
+    ? 'observed' : 'not_observed';
+  return { basis: 'reported_predictions', candidate_id, baseline_id, disagreements, agreements, regression };
+}
+
 /** Compare caller-declared predictions with discovery and held-out observations. */
-export function reviewBridgeHypotheses({ hypotheses, cases } = {}) {
+export function reviewBridgeHypotheses({ hypotheses, cases, frame, baseline_id } = {}) {
   if (!Array.isArray(hypotheses) || hypotheses.length < 2 || hypotheses.length > 4
       || !hypotheses.every(h => record(h) && boundedText(h.id, 64) && boundedText(h.axis, 256))
       || new Set(hypotheses.map(h => h.id)).size !== hypotheses.length
       || !Array.isArray(cases) || cases.length > 24) throw new TypeError('Invalid bridge hypotheses or cases.');
 
   const ids = new Set(hypotheses.map(h => h.id));
+  if (frame !== undefined && (!record(frame) || !boundedText(frame.observer, 256) || !boundedText(frame.criterion, 256))) {
+    throw new TypeError('Frame requires an observer and criterion.');
+  }
+  if (baseline_id !== undefined && !ids.has(baseline_id)) throw new TypeError('Unknown baseline hypothesis ID.');
   const caseIds = new Set();
   const refs = new Set();
   const discovery = [];
@@ -69,28 +111,59 @@ export function reviewBridgeHypotheses({ hypotheses, cases } = {}) {
     (item.phase === 'discovery' ? discovery : validation).push(item);
   }
 
-  const report = (status, reason, extra = {}) => ({
-    version: EXPLORATION_VERSION, status, reason, basis: 'caller_declared',
-    discovery_cases: discovery.length, validation_cases: validation.length, ...extra,
-  });
-  const outcomesBySource = new Map();
-  let contrast = false;
-  for (const item of discovery) {
-    const previous = outcomesBySource.get(item.source_state);
-    if (previous !== undefined && previous !== item.observed_outcome) contrast = true;
-    outcomesBySource.set(item.source_state, item.observed_outcome);
-  }
-  if (!contrast) return report('needs_evidence', 'missing_source_contrast');
+  const witness = projectionWitness(cases);
+  // The comparison is only meaningful under an explicit observation frame.
+  // Requiring the frame makes it a gate input, not a decorative echo.
+  const comparisonEnabled = Boolean(frame && baseline_id);
+  const report = (status, reason, extra = {}) => {
+    const candidate = extra.candidate_id;
+    const comparison = comparisonEnabled && candidate && candidate !== baseline_id
+      ? comparePredictions(validation, candidate, baseline_id) : null;
+    return {
+      version: EXPLORATION_VERSION, status, reason,
+      basis: frame ? 'caller_declared_with_frame' : 'caller_declared',
+      discovery_cases: discovery.length, validation_cases: validation.length,
+      judgement_frame: frame ? { observer: frame.observer, criterion: frame.criterion } : null,
+      projection: { status: witness ? 'counterexample_observed' : 'no_counterexample_observed', witness },
+      behavior_comparison: comparison,
+      ...extra,
+    };
+  };
+  if (!projectionWitness(discovery)) return report('needs_evidence', 'missing_source_contrast');
 
-  const matches = (item, hypothesis) => item.predictions[hypothesis.id] === item.observed_outcome;
-  const fitted = hypotheses.filter(h => discovery.every(item => matches(item, h)));
+  const matchesId = (item, id) => item.predictions[id] === item.observed_outcome;
+  let fitted = hypotheses.filter(h => discovery.every(item => matchesId(item, h.id)));
+  let tieBroken = false;
+  // System-theory gate: when projection alone leaves several candidates tied,
+  // a frame-enabled held-out comparison against the baseline can break the tie.
+  // Without frame/baseline this is inert, preserving the old inconclusive result.
+  if (fitted.length > 1 && comparisonEnabled && validation.length) {
+    const scored = fitted.map(h => {
+      const comparison = comparePredictions(validation, h.id, baseline_id);
+      return {
+        h,
+        regressions: comparison.disagreements.filter(row => row.classification === 'regression').length,
+        improvements: comparison.disagreements.filter(row => row.classification === 'baseline_counterexample').length,
+        matches: validation.filter(item => matchesId(item, h.id)).length,
+      };
+    });
+    const best = scored.slice().sort((a, b) =>
+      (a.regressions - b.regressions) || (b.improvements - a.improvements) || (b.matches - a.matches))[0];
+    const unique = scored.filter(s => s.regressions === best.regressions
+      && s.improvements === best.improvements && s.matches === best.matches).length === 1;
+    if (unique && best.regressions === 0 && best.improvements > 0) {
+      fitted = [best.h];
+      tieBroken = true;
+    }
+  }
   if (fitted.length !== 1) return report('inconclusive', fitted.length ? 'multiple_discovery_matches' : 'no_discovery_match');
   const [candidate] = fitted;
-  const selected = { candidate_id: candidate.id, candidate_axis: candidate.axis };
+  const selected = { candidate_id: candidate.id, candidate_axis: candidate.axis,
+    ...(tieBroken ? { tie_broken_by: 'held_out_baseline_comparison' } : {}) };
   if (!validation.length) return report('needs_evidence', 'missing_validation', selected);
-  if (!validation.every(item => matches(item, candidate))) return report('inconclusive', 'validation_mismatch', selected);
+  if (!validation.every(item => matchesId(item, candidate.id))) return report('inconclusive', 'validation_mismatch', selected);
   const alternatives = hypotheses.filter(h => h !== candidate);
-  if (alternatives.some(h => validation.every(item => matches(item, h)))) {
+  if (alternatives.some(h => validation.every(item => matchesId(item, h.id)))) {
     return report('needs_evidence', 'validation_does_not_distinguish', selected);
   }
   return report('candidate_supported', 'discovery_and_validation_agree', selected);

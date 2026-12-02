@@ -30,12 +30,16 @@ The system can also bring relevant context forward without waiting for a named t
 
 Over time, recorded decisions and outcomes can become material for reuse. Memory Manager supports reviewing and distilling source records, while the runtime can collect repair evidence and propose a rule when configured criteria are met. These are reviewable candidates, not automatic proof of improvement or authorization to apply a repair. The individual components remain available on their own.
 
+`clis_bridge_explore` turns an experience into a reviewable candidate: it first looks for cases where the same observed source leads to different outcomes, so a new intermediate dimension is needed only when current observations cannot distinguish them. With an observer and criterion (`frame`) and a baseline, it also compares old and new rules on held-out cases, reporting baseline counterexamples, retained cases and regressions; this comparison can break a tie between candidates. It compares caller-supplied predictions with observations, not proof that the rule was adopted in a real task or improved the outcome. [Bridge review example](packages/dsh-clis/README.md)
+
+Review records count only calls that can become evidence (memory reads, changes, cycle control and bound questions); ordinary tool traffic no longer exhausts the bounded ledger, so a long session cannot lock itself out of review. An already-overflowed session does not recover from a code update, and its old state is not cleared to fake recovery.
+
 ## What you can do with it
 
 - **Recover a decision and its constraints.** If a team chose a storage engine for an offline deployment, Memory Manager can find the original entry by topic or date. Open it to see which requirements drove the choice. Optional SAG-Wiki integration extends passage search to indexed project directories.
 - **Choose what to measure after a fix wears off.** Suppose increasing concurrency briefly shortens a queue before it grows again. Agent Mind can surface a diagnostic prompt, and CLIS can use the observed timing to distinguish a one-way effect from a feedback loop. Meta Framework can help reframe the question around end-to-end wait time when queue length alone leaves the user impact unclear.
 - **Make an acceptance criterion reproducible.** A sorted contact list may legitimately contain duplicate lines. The runtime’s `sorted_lines` verifier checks both ordering and the number of occurrences of each line in the output file. The task ID gives the next person a way to inspect the run and its recorded result.
-- **Review a repair before reusing it.** For this repository’s automatic builds, repair outcomes are counted across distinct target snapshots for the same implementation version. Open a build in the architecture panel to inspect its check, repair and verification phases. Once the sample count and success rate meet the threshold, a rule can be proposed for review. Valves records admission decisions and their reasons.
+- **Review a repair before reusing it.** For configured automatic builds, `runtime_status` reports outcomes across distinct target snapshots for the same implementation version and provides the latest task ID for inspection. A threshold can produce a candidate for review; distinct snapshots do not establish independent tasks, and a candidate is not an effective rule or proof of success. Valves records admission decisions and their reasons.
 
 For line trimming, sorting and deduplication, the host can test a candidate's declarative program against inputs and expected outputs registered in advance. Once every registered case passes for that version and its distilled sources are approved for reuse, the skill panel can publish a version-specific name. Suspending a source stops delivery of that publication. [Task configuration](packages/dsh-execution-runtime/README.md)
 
@@ -75,9 +79,9 @@ Start with the work you need done, such as “This queue keeps growing after we 
 
 ## Inspect results in the Web panel
 
-Open **心智管理 → 架构**. Select a missing piece of evidence above the diagram to jump to its weekly review details. Separate arrows show a qualifying R3 summary ticket entering recheck and a verified resolution being written back. The inbox counts show each ticket’s current disposition in aggregate.
+Open **心智管理 → 架构** to see recent data-flow activity. Separate arrows show a qualifying R3 summary ticket entering recheck and a verified resolution being written back. The inbox shows ticket dispositions; graph activity does not establish a complete cycle.
 
-Teams maintaining this repository can configure `mainlineBuildRoot` and enable `mainlineSourceWatch` to check the combined bundle after managed source files change. Expand the latest automatic build’s task ID to inspect its recorded phases and exit codes. The learning section counts distinct target snapshots for the current implementation version and shows whether they meet the threshold for proposing a repair rule. [Runtime configuration](packages/dsh-execution-runtime/README.md)
+Teams maintaining this repository can configure `mainlineBuildRoot` and enable `mainlineSourceWatch` to check the combined bundle after managed source files change. Use `runtime_status` for the latest task ID and counts of distinct target snapshots, then query the task ID for its status. Meeting the threshold can produce a candidate for review; task independence remains unknown. [Runtime configuration](packages/dsh-execution-runtime/README.md)
 
 ## Optional passage search with SAG-Wiki
 

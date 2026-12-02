@@ -227,6 +227,22 @@ test('call and cycle bounds remain sticky and bounded', () => {
   assert.ok(cycles.state.reasons.includes('cycles_overflow'));
 });
 
+test('unrelated tool traffic does not exhaust the growth evidence ledger', () => {
+  const f = fixture(); f.begin();
+  for (let i = 0; i < 260; i++) f.call(`shell-${i}`, 'pwsh', { command: `echo ${i}` });
+  assert.equal(f.state.incomplete, false, 'ordinary tools must not overflow the evidence ledger');
+  assert.ok(!f.state.reasons.includes('calls_overflow'));
+  assert.equal(f.state.calls.length, 1, 'only the begin call is retained');
+  // A real cycle still works after the noise: recall -> action -> checkpoint.
+  f.recall(); f.action(); f.checkpoint();
+  assert.equal(f.state.cycles[0].checkpoint.recallCallId, 'recall');
+  assert.equal(f.state.incomplete, false);
+  // Evidence calls are still duplicate-protected.
+  const dup = fixture(); dup.begin(); dup.call('dup', 'memory_read', { kind: 'function', name: 'example' });
+  dup.call('dup', 'memory_read', { kind: 'function', name: 'example' });
+  assert.ok(dup.state.reasons.includes('duplicate_call_id'));
+});
+
 test('result source, call event reference, and turn identity must agree', () => {
   for (const mutate of [
     event => { event.data.message.source.callId = 'another-call'; },

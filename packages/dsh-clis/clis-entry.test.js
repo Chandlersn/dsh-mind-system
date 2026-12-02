@@ -55,6 +55,23 @@ test('patch entries register services, prompt and bridge exploration; classifica
   }
 });
 
+test('bridge exploration publishes an optional observation frame and baseline for held-out comparisons', async t => {
+  const { tools } = await mount(t);
+  const { parameters, description } = tools.get('clis_bridge_explore');
+  assert.deepEqual(new Set(parameters.required), new Set(['hypotheses', 'cases']));
+  const { frame, baseline_id } = parameters.properties;
+  assert.equal(frame.type, 'object');
+  assert.equal(frame.additionalProperties, false);
+  assert.deepEqual(new Set(frame.required), new Set(['observer', 'criterion']));
+  assert.equal(frame.properties.observer.type, 'string');
+  assert.equal(frame.properties.criterion.type, 'string');
+  assert.equal(baseline_id.type, 'string');
+  assert.match(baseline_id.description, /existing hypothesis/i);
+  assert.match(description, /predictions.*case outcomes/i);
+  assert.match(description, /baseline.*held-out/i);
+  assert.match(description, /actual intervention effects remain unknown/i);
+});
+
 test('probe uses scoped package ownership and keeps loader entry IDs for filtering and attribution', async t => {
   const { ctx, tools } = await mount(t);
   const entry = (id, name) => ({
