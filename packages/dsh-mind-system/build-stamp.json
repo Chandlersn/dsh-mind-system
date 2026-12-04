@@ -703,6 +703,10 @@
       "source": "dsh-memory-manager/tests/growth-cycle-tool.test.js",
       "sha256": "73fb8b1b534de30ebe7f7cbb6c14cb136d91ee5fbf690f9456d3429d087d1878"
     },
+    "memory/tests/growth-cycle-v3-events-migration.test.js": {
+      "source": "dsh-memory-manager/tests/growth-cycle-v3-events-migration.test.js",
+      "sha256": "88bfdbaa4343a47ec57569f3bc9e0769a5d6899116e265aa5a7424f2534f563f"
+    },
     "memory/tests/health-check-read-unknown.test.js": {
       "source": "dsh-memory-manager/tests/health-check-read-unknown.test.js",
       "sha256": "33ba8310166bd7206c786f7afc0f6521cfe889da79c7a868c963b183c39c49da"
