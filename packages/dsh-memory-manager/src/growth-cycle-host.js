@@ -16,7 +16,8 @@ export function installGrowthProjection(ctx) {
       const projectionPackage = requireHost.resolve('@deepseek-ai/dsh-session-projection/package.json');
       const { z } = createRequire(projectionPackage)('zod');
       const registered = await scoped.sessionProjections.register({
-        key: 'mind-growth-cycle', stateVersion: 2,
+        // Rebuild cached projections after changing which events consume the ledger.
+        key: 'mind-growth-cycle', stateVersion: 3,
         stateSchema: growthStateSchema(z), init: initGrowth, apply: applyGrowth,
       });
       if (owner.disposed) await registered.dispose();

@@ -207,11 +207,8 @@ function startCall(state, event) {
   const data = event.data;
   const callId = text(data.callId), name = text(data.name, 128);
   if (!callId || !name) return degrade(state, 'malformed_call');
-  // An unrelated call cannot enter a checkpoint (tool.js only accepts the
-  // evidence tools below), so keeping its identity would only exhaust the
-  // bounded ledger. The event hash in eventRefs still binds its later result.
-  if (!EVIDENCE_TOOLS.has(name)) return;
   if (state.calls.some(call => call.callId === callId)) return degrade(state, 'duplicate_call_id');
+  if (!EVIDENCE_TOOLS.has(name)) return;
   const args = safeArgs(name, data.arguments);
   const begin = name === 'memory_cycle' && args?.action === 'begin';
   if (begin) {
@@ -351,6 +348,14 @@ export function applyGrowth(state, event) {
   if (event.type === 'tool/call' && !state.activeCycleId
     && !(event.data?.name === 'memory_cycle' && parse(event.data?.arguments)?.action === 'begin')
     && !state.calls.some(call => call.callId === event.data?.callId)) return state;
+  // Retain the sequence watermark for ignored calls without retaining their identities.
+  // Repeating an ignored sequence is conservatively treated as out of order.
+  if (event.type === 'tool/call' && event.seq > state.lastSeq
+    && text(event.data?.callId) && text(event.data?.name, 128)
+    && !EVIDENCE_TOOLS.has(event.data.name)
+    && !state.calls.some(call => call.callId === event.data.callId)) {
+    return { ...state, lastSeq: event.seq };
+  }
   if (event.type === 'tool/result' && !resultCall(state, event)) return state;
   if (event.type === 'user/message' && !state.calls.some(call => call.callId === event.data?.source?.callId && call.questionBinding)) return state;
   if (event.type.startsWith('tool/ptc-') && !state.activeCycleId) return state;
