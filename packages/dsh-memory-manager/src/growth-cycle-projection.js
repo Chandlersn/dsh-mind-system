@@ -3,9 +3,8 @@ import { growthQuestionId } from './growth-identity.js';
 import path from 'node:path';
 
 // The fold observes recorded facts. It never authenticates a person or proves a goal.
-const MAX_CYCLES = 32;
-const MAX_CALLS = 256;
-const MAX_EVENTS = 1024;
+export const GROWTH_CAPACITY_LIMITS = Object.freeze({ cycles: 32, calls: 256, events: 1024 });
+const { cycles: MAX_CYCLES, calls: MAX_CALLS, events: MAX_EVENTS } = GROWTH_CAPACITY_LIMITS;
 const MAX_TEXT = 1024 * 1024;
 const ACTIONS = new Set(['write', 'edit', 'memory_write']);
 const RELEVANT = new Set(['tool/call', 'tool/result', 'user/message', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch']);

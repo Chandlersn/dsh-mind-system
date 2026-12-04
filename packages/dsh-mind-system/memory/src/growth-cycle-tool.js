@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { defineTool } from './host.js';
 import { inspectGrowthArtifact, growthQuestionId } from './growth-artifact.js';
+import { GROWTH_CAPACITY_LIMITS } from './growth-cycle-projection.js';
 
 const SLUG = /^[^\\/\x00-\x1f]+$/;
 const ZONES = { function: 'functions', insight: 'insights', dao: 'dao', capability: 'capabilities' };
@@ -22,11 +23,18 @@ function actionTarget(call, root) {
 const bounds = { humanIdentity: 'unknown', goalProof: 'not_evaluated', principleAttribution: 'not_evaluated', governanceEligible: false };
 
 export async function growthReport(state, { cycleId, cwd, memoryRoot }) {
+  const capacity = Object.fromEntries(Object.entries({ calls: state.calls, events: state.eventRefs, cycles: state.cycles }).map(([key, items]) => {
+    const used = items.length, limit = GROWTH_CAPACITY_LIMITS[key];
+    return [key, { used, limit, remaining: limit - used }];
+  }));
+  capacity.basis = 'projection_snapshot_at_report_execution; report_result_event_not_yet_included; remaining_not_guaranteed_after_completion';
   const cycle = state.cycles.find(item => item.cycleId === (cycleId ?? state.activeCycleId));
-  if (!cycle) return { status: 'missing', ...bounds, incomplete: state.incomplete, cycles: state.cycles.map(item => item.cycleId) };
+  if (!cycle) return { status: 'missing', ...bounds, incomplete: state.incomplete, reasons: state.reasons, cycles: state.cycles.map(item => item.cycleId), capacity };
   const calls = state.calls.filter(call => call.cycleId === cycle.cycleId);
   const checkpoint = cycle.checkpoint;
   const questionIssued = Boolean(checkpoint && state.calls.some(call => call.questionBinding?.checkpointCallId === checkpoint.checkpointCallId));
+  // Reserve this report result, the question and possible late reply, and the follow-up report.
+  const reviewCapacity = capacity.calls.remaining >= 2 && capacity.events.remaining >= 6;
   let artifactCurrent = 'not_observed';
   if (checkpoint) {
     try {
@@ -36,7 +44,7 @@ export async function growthReport(state, { cycleId, cwd, memoryRoot }) {
   }
   return {
     status: 'available', cycleId: cycle.cycleId, incomplete: state.incomplete,
-    reasons: state.reasons, evidenceScope: 'committed_session_events', ...bounds,
+    reasons: state.reasons, evidenceScope: 'committed_session_events', ...bounds, capacity,
     recalls: calls.filter(call => call.name === 'memory_read' && call.finished && !call.error).map(call => ({ callId: call.callId, args: call.args })),
     actions: calls.filter(call => ACTIONS.has(call.name) && call.finished && !call.error).map(call => ({ callId: call.callId, name: call.name, args: call.args })),
     checkpoint, artifactCurrent, review: cycle.review,
@@ -58,13 +66,14 @@ export async function growthReport(state, { cycleId, cwd, memoryRoot }) {
             outcome: { observed: false, basis: 'no_independent_goal_evidence' },
           };
         })),
-    reviewQuestion: checkpoint && !questionIssued && !state.incomplete ? { id: checkpoint.questionId, question: '这次改进是否成立？复核对象是本次 checkpoint 记录的产物版本。', options: [{ label: '成立，继续复用' }, { label: '需要纠正' }] } : null,
+    reviewQuestion: checkpoint && !questionIssued && !state.incomplete && reviewCapacity ? { id: checkpoint.questionId, question: '这次改进是否成立？复核对象是本次 checkpoint 记录的产物版本。', options: [{ label: '成立，继续复用' }, { label: '需要纠正' }] } : null,
     questionAnswerObserved: !state.incomplete && Boolean(cycle.review?.reviewObserved),
     reviewAppliesToCurrentBytes: !state.incomplete && artifactCurrent === 'matches' && Boolean(cycle.review?.reviewObserved) && cycle.review?.checkpointCallId === checkpoint?.checkpointCallId,
     next: state.incomplete ? 'Resolve the incomplete evidence before requesting review.'
       : cycle.review ? 'A reply was recorded. Interpret the actual response; an answer or skip is not approval. Do not repeat the same question.'
-      : questionIssued ? 'Await the existing question reply; do not repeat the same question.'
-      : checkpoint ? 'Use ask_user_question with this exact checkpoint questionId; after the answer, read report again. A skipped answer is not confirmation.'
+      : questionIssued ? 'Await the existing question reply; do not repeat the same question. Capacity is a snapshot and recording the reply is not guaranteed.'
+      : checkpoint && !reviewCapacity ? 'Projection capacity is insufficient for a new review based on this snapshot; do not issue the question.'
+      : checkpoint ? 'Use ask_user_question with this exact checkpoint questionId; after the answer, read report again. A skipped answer is not confirmation. Capacity is a snapshot, not a guarantee.'
       : 'Read relevant memory, perform the actual change, then checkpoint the selected recall and action callIds.',
   };
 }

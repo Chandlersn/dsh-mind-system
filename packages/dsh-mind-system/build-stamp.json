@@ -273,11 +273,11 @@
     },
     "memory/src/growth-cycle-projection.js": {
       "source": "dsh-memory-manager/src/growth-cycle-projection.js",
-      "sha256": "dbfe41c4d73cef571a4f93eea318a17181c1f5b28f683ff481b722305f5ddad7"
+      "sha256": "2e3bfb6d3d782e8d5f9728d0f8094221c8a0e471fbd2c50853bb2a19892c12a6"
     },
     "memory/src/growth-cycle-tool.js": {
       "source": "dsh-memory-manager/src/growth-cycle-tool.js",
-      "sha256": "8d05e7eddbb943857ed846391e9607bb74c675ebb78f093ca1992f884d846a1f"
+      "sha256": "48e67e9d4581848cd6da07eca88193c56a406bf01d97803079458d3c343ebd96"
     },
     "memory/src/growth-identity.js": {
       "source": "dsh-memory-manager/src/growth-identity.js",
@@ -659,6 +659,10 @@
       "source": "dsh-memory-manager/tests/growth-artifact.test.js",
       "sha256": "936772b2f77d9d85c85a2a9c5673f10c22a7bdf89d3bed2ad28f90e2b8a75146"
     },
+    "memory/tests/growth-cycle-host-migration.test.js": {
+      "source": "dsh-memory-manager/tests/growth-cycle-host-migration.test.js",
+      "sha256": "cd589b0b53c9bdb480e245fb89f8cf44ed8f8bd0eeba85b1bfc5b7831c208ef4"
+    },
     "memory/tests/growth-cycle-host.test.js": {
       "source": "dsh-memory-manager/tests/growth-cycle-host.test.js",
       "sha256": "a7d524ecb6ee31088d595bde9607429e6756471e61758e6ed8bee1efd2925237"
@@ -669,7 +673,7 @@
     },
     "memory/tests/growth-cycle-tool.test.js": {
       "source": "dsh-memory-manager/tests/growth-cycle-tool.test.js",
-      "sha256": "6b205ecf755a87bbe10a87240d7274aa9502bc9d607a5d97967829cace6f481e"
+      "sha256": "73fb8b1b534de30ebe7f7cbb6c14cb136d91ee5fbf690f9456d3429d087d1878"
     },
     "memory/tests/health-check-read-unknown.test.js": {
       "source": "dsh-memory-manager/tests/health-check-read-unknown.test.js",
