@@ -273,7 +273,11 @@
     },
     "memory/src/growth-cycle-projection.js": {
       "source": "dsh-memory-manager/src/growth-cycle-projection.js",
-      "sha256": "2e3bfb6d3d782e8d5f9728d0f8094221c8a0e471fbd2c50853bb2a19892c12a6"
+      "sha256": "b40b8a40277486c5575b2f65f2c500885540c7d7d665713de1bc4ee5980e8dc9"
+    },
+    "memory/src/growth-cycle-replay.js": {
+      "source": "dsh-memory-manager/src/growth-cycle-replay.js",
+      "sha256": "bb16b45e4cd9fe383b5a59885c3384a95441fee441f9ab0336108f2d0063afe7"
     },
     "memory/src/growth-cycle-tool.js": {
       "source": "dsh-memory-manager/src/growth-cycle-tool.js",
@@ -670,6 +674,10 @@
     "memory/tests/growth-cycle-projection.test.js": {
       "source": "dsh-memory-manager/tests/growth-cycle-projection.test.js",
       "sha256": "10aed8fd12e2cd7002e802de5bb7cbe1fed18460cef5bb7d9d9e54b71e2665e6"
+    },
+    "memory/tests/growth-cycle-replay.test.js": {
+      "source": "dsh-memory-manager/tests/growth-cycle-replay.test.js",
+      "sha256": "3bfbd975e12689284e6f41f3103a8fe9d387e513a7723901d4747223c5411604"
     },
     "memory/tests/growth-cycle-tool.test.js": {
       "source": "dsh-memory-manager/tests/growth-cycle-tool.test.js",

@@ -202,7 +202,7 @@ function acceptAnswer(state, call, value, event) {
   };
 }
 
-function startCall(state, event) {
+function startCall(state, event, limits) {
   const data = event.data;
   const callId = text(data.callId), name = text(data.name, 128);
   if (!callId || !name) return degrade(state, 'malformed_call');
@@ -214,7 +214,7 @@ function startCall(state, event) {
     state.activeCycleId = null;
     state.pendingBeginId = callId;
   }
-  if (state.calls.length >= MAX_CALLS) return degrade(state, 'calls_overflow');
+  if (state.calls.length >= limits.calls) return degrade(state, 'calls_overflow');
   const call = {
     callId, name, seq: event.seq, turn: Number.isSafeInteger(data.turn) ? data.turn : null,
     step: Number.isSafeInteger(data.step) ? data.step : null,
@@ -232,7 +232,7 @@ function resultCall(state, event) {
       && [item.resultSeq, item.presentationResultSeq].includes(event.surfaceOp.startSeq)) : undefined);
 }
 
-function finishCall(state, event) {
+function finishCall(state, event, limits) {
   const message = event.data.message;
   const call = resultCall(state, event);
   if (!call) return;
@@ -273,7 +273,7 @@ function finishCall(state, event) {
     state.pendingBeginId = null;
     if (!call.result.success || value?.kind !== 'growth_begin' || value.begin !== true
       || (value.cycleId !== undefined && value.cycleId !== call.callId)) return;
-    if (state.cycles.length >= MAX_CYCLES) return degrade(state, 'cycles_overflow');
+    if (state.cycles.length >= limits.cycles) return degrade(state, 'cycles_overflow');
     state.cycles.push({ cycleId: call.callId, beginCallId: call.callId, beginSeq: call.seq, checkpoint: null, review: null });
     state.activeCycleId = call.callId;
   } else if (call.name === 'memory_cycle' && call.args?.action === 'checkpoint' && call.result.success) {
@@ -339,7 +339,7 @@ export function growthStateSchema(z) {
   });
 }
 
-export function applyGrowth(state, event) {
+export function applyGrowthWithLimits(state, event, limits) {
   if (!record(event) || !Number.isSafeInteger(event.seq) || event.seq < 0) return degrade(clone(state), 'malformed_event');
   if (event.seq < state.inheritedEventCount) return state;
   if (!RELEVANT.has(event.type)) return state;
@@ -365,13 +365,13 @@ export function applyGrowth(state, event) {
   const prior = next.eventRefs.find(item => item.seq === event.seq);
   if (prior) return prior.hash === fingerprint ? state : degrade(next, 'conflicting_event');
   if (event.seq <= next.lastSeq) return degrade(next, 'out_of_order_event');
-  if (next.eventRefs.length >= MAX_EVENTS) return degrade(next, 'events_overflow');
+  if (next.eventRefs.length >= limits.events) return degrade(next, 'events_overflow');
   next.lastSeq = event.seq;
   next.eventRefs.push({ seq: event.seq, hash: fingerprint });
   if (!record(event.data)) return degrade(next, 'malformed_event');
   if (event.type.startsWith('tool/ptc-')) return degrade(next, 'ptc_unsupported');
-  if (event.type === 'tool/call') startCall(next, event);
-  if (event.type === 'tool/result') finishCall(next, event);
+  if (event.type === 'tool/call') startCall(next, event, limits);
+  if (event.type === 'tool/result') finishCall(next, event, limits);
   if (event.type === 'user/message') {
     const source = event.data.source;
     const call = next.calls.find(item => item.callId === source.callId);
@@ -383,4 +383,8 @@ export function applyGrowth(state, event) {
     }
   }
   return next;
+}
+
+export function applyGrowth(state, event) {
+  return applyGrowthWithLimits(state, event, GROWTH_CAPACITY_LIMITS);
 }
