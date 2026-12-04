@@ -683,6 +683,10 @@
       "source": "dsh-memory-manager/tests/growth-cycle-live-observe.test.js",
       "sha256": "79c5242c467ea16e0e3b15282a396d4304f83c9349c6e535ffc40393a8e2a44f"
     },
+    "memory/tests/growth-cycle-live-overflow.test.js": {
+      "source": "dsh-memory-manager/tests/growth-cycle-live-overflow.test.js",
+      "sha256": "70d99cefc7113fe8025e89dd6f33981f1b16f6e5239e0b2ecac4d65a1c54fdff"
+    },
     "memory/tests/growth-cycle-projection.test.js": {
       "source": "dsh-memory-manager/tests/growth-cycle-projection.test.js",
       "sha256": "10aed8fd12e2cd7002e802de5bb7cbe1fed18460cef5bb7d9d9e54b71e2665e6"
