@@ -1,6 +1,19 @@
 import { createHash } from 'node:crypto';
 import { initGrowth, applyGrowthWithLimits } from './growth-cycle-projection.js';
 
+const budgetCeilings = { events: 5000, bytes: 16 * 1024 * 1024, calls: 2000, cycles: 500, retainedEvents: 3000, milliseconds: 30000 };
+
+export function snapshotGrowthBudget(budget) {
+  if (!budget || typeof budget !== 'object') return null;
+  const snapshot = {};
+  for (const key of Object.keys(budgetCeilings)) {
+    const value = budget[key];
+    if (!Number.isSafeInteger(value) || value < 0 || value > budgetCeilings[key]) return null;
+    snapshot[key] = value;
+  }
+  return Object.freeze(snapshot);
+}
+
 // Shadow-only replay: computed means folding finished, never input validity or authorization.
 // Input is already materialized. Byte counting follows serialization and is not an RSS limit.
 // The elapsed-time budget is cooperative: serialization and one reducer step cannot be preempted.
@@ -16,9 +29,8 @@ function replayGrowthUnchecked({ header, inheritedEventCount = 0, events, headSe
     || !Number.isSafeInteger(inheritedEventCount) || inheritedEventCount < 0
     || !Array.isArray(events) || !Number.isSafeInteger(headSeq) || headSeq < -1
     || inheritedEventCount > headSeq + 1) return fail('invalid_input');
-  const keys = ['events', 'bytes', 'calls', 'cycles', 'retainedEvents', 'milliseconds'];
-  const hard = { events: 5000, bytes: 16 * 1024 * 1024, calls: 2000, cycles: 500, retainedEvents: 3000, milliseconds: 30000 };
-  if (!budget || keys.some(key => !Number.isSafeInteger(budget[key]) || budget[key] < 0 || budget[key] > hard[key])) return fail('invalid_budget');
+  budget = snapshotGrowthBudget(budget);
+  if (!budget) return fail('invalid_budget');
   const start = performance.now();
   let state = initGrowth(header, inheritedEventCount);
   let next = 0, bytes = 0;
