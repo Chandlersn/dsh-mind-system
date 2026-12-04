@@ -3,7 +3,7 @@ import { growthQuestionId } from './growth-identity.js';
 import path from 'node:path';
 
 // The fold observes recorded facts. It never authenticates a person or proves a goal.
-export const GROWTH_CAPACITY_LIMITS = Object.freeze({ cycles: 32, calls: 256, events: 1024 });
+export const GROWTH_CAPACITY_LIMITS = Object.freeze({ cycles: 64, calls: 512, events: 2048 });
 const { cycles: MAX_CYCLES, calls: MAX_CALLS, events: MAX_EVENTS } = GROWTH_CAPACITY_LIMITS;
 const MAX_TEXT = 1024 * 1024;
 const ACTIONS = new Set(['write', 'edit', 'memory_write']);

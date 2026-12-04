@@ -26,7 +26,7 @@ test('projection registration is awaited before reading the native session', asy
   release();
   const state = await pending;
   assert.equal(seen, session);
-  assert.equal(definition.stateVersion, 3, 'changed projection semantics require a fresh replay');
+  assert.equal(definition.stateVersion, 4, 'changed projection semantics require a fresh replay');
   assert.equal(state.sessionId, 'native-session');
   assert.deepEqual(definition.stateSchema.parse(state), state);
   assert.equal(projection.status(), 'available');

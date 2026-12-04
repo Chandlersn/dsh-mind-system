@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { replayGrowth } from '../src/growth-cycle-replay.js';
-import { initGrowth, applyGrowth } from '../src/growth-cycle-projection.js';
+import { initGrowth, applyGrowth, applyGrowthWithLimits } from '../src/growth-cycle-projection.js';
 
 const header = { id: 'session', cwd: 'C:\\work' };
 const budget = { events: 4000, bytes: 8_000_000, calls: 1600, cycles: 100, retainedEvents: 2000, milliseconds: 30000 };
@@ -46,7 +46,8 @@ test('replays over old cycle, call and event limits', () => {
   assert.equal(replay.state.cycles.length, 33);
   assert.equal(replay.state.calls.length, 293);
   assert.ok(replay.state.eventRefs.length > 1024);
-  assert.equal(f.events.reduce(applyGrowth, initGrowth(header)).incomplete, true);
+  assert.equal(f.events.reduce((state, event) => applyGrowthWithLimits(state, event, { cycles: 32, calls: 256, events: 1024 }), initGrowth(header)).incomplete, true);
+  assert.equal(f.events.reduce(applyGrowth, initGrowth(header)).incomplete, false);
 });
 
 test('call identity collisions fail in both directions including pre-cycle calls', () => {

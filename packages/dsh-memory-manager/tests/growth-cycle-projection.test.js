@@ -219,11 +219,14 @@ test('unsupported PTC during a cycle is visible as incomplete', () => {
 
 test('call and cycle bounds remain sticky and bounded', () => {
   const calls = fixture(); calls.begin();
-  for (let i = 0; i < 260; i++) calls.action(`call-${i}`);
-  assert.equal(calls.state.calls.length, 256);
+  for (let i = 0; i < 511; i++) calls.action(`call-${i}`);
+  assert.equal(calls.state.calls.length, 512);
+  assert.equal(calls.state.incomplete, false);
+  calls.action('overflow');
+  assert.equal(calls.state.calls.length, 512);
   assert.ok(calls.state.reasons.includes('calls_overflow'));
-  const cycles = fixture(); for (let i = 0; i < 33; i++) cycles.begin(`cycle-${i}`);
-  assert.equal(cycles.state.cycles.length, 32);
+  const cycles = fixture(); for (let i = 0; i < 65; i++) cycles.begin(`cycle-${i}`);
+  assert.equal(cycles.state.cycles.length, 64);
   assert.ok(cycles.state.reasons.includes('cycles_overflow'));
 });
 
@@ -292,8 +295,8 @@ test('ignored calls advance ordering without retaining unbounded identities', ()
 
 test('relevant event overflow remains bounded and replayable', () => {
   const f = fixture(); f.begin(); f.recall();
-  for (let i = 0; i < 1021; i++) f.result('recall', MEMORY_TEXT, false, true);
-  assert.equal(f.state.eventRefs.length, 1024);
+  for (let i = 0; i < 2045; i++) f.result('recall', MEMORY_TEXT, false, true);
+  assert.equal(f.state.eventRefs.length, 2048);
   assert.equal(f.state.incomplete, true);
   assert.ok(f.state.reasons.includes('events_overflow'));
   assert.deepEqual(f.events.reduce(applyGrowth, initGrowth({ id: 'session-one', cwd: 'C:\\work' })), f.state);

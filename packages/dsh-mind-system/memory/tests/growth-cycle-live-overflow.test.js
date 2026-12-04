@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { observeGrowthSession } from '../src/growth-cycle-live-observe.js';
-import { applyGrowth, initGrowth, GROWTH_CAPACITY_LIMITS } from '../src/growth-cycle-projection.js';
+import { applyGrowthWithLimits, initGrowth, GROWTH_CAPACITY_LIMITS } from '../src/growth-cycle-projection.js';
 
 const budget = { events: 2000, bytes: 8_000_000, calls: 1000, cycles: 10, retainedEvents: 2000, milliseconds: 30000 };
 const sha = text => createHash('sha256').update(text).digest('hex');
@@ -53,7 +53,7 @@ test('installed live session replays a complete cycle beyond the old relevant-ca
   const { call, result } = fixture(session);
   call('begin', 'memory_cycle', { action: 'begin' });
   result('begin', { kind: 'growth_begin', begin: true });
-  for (let i = 0; i < GROWTH_CAPACITY_LIMITS.calls; i++) {
+  for (let i = 0; i < 512; i++) {
     call(`filler-${i}`, 'memory_read', { kind: 'index' });
     result(`filler-${i}`, 'filler', true);
   }
@@ -82,7 +82,7 @@ test('installed live session replays a complete cycle beyond the old relevant-ca
   const lease = await query.observeSession(session.id, { projectionMode: 'none' });
   try {
     assert.equal(lease.source, 'live');
-    const old = lease.events.reduce(applyGrowth, initGrowth(lease.header, lease.inheritedEventCount));
+    const old = lease.events.reduce((state, event) => applyGrowthWithLimits(state, event, { cycles: 32, calls: 256, events: 1024 }), initGrowth(lease.header, lease.inheritedEventCount));
     assert.equal(old.incomplete, true);
     assert.ok(old.reasons.includes('calls_overflow'));
   } finally { lease[Symbol.dispose](); }
