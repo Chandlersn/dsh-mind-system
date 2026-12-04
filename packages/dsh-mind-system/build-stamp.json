@@ -667,6 +667,10 @@
       "source": "dsh-memory-manager/tests/growth-artifact.test.js",
       "sha256": "936772b2f77d9d85c85a2a9c5673f10c22a7bdf89d3bed2ad28f90e2b8a75146"
     },
+    "memory/tests/growth-cycle-clone-isolation.test.js": {
+      "source": "dsh-memory-manager/tests/growth-cycle-clone-isolation.test.js",
+      "sha256": "31061d6d788d139f28caece4b0ab8848ebb2618132579d713d0853f719ec68d1"
+    },
     "memory/tests/growth-cycle-host-migration.test.js": {
       "source": "dsh-memory-manager/tests/growth-cycle-host-migration.test.js",
       "sha256": "04f1f3fee92b21fae81f1010522004200176cc5c80b585e14f9c7c94b68d353c"

@@ -4,10 +4,10 @@
 
 ## 1. 依据与当前行为
 
-- 工作区 [`growth-cycle-projection.js`](../packages/dsh-memory-manager/src/growth-cycle-projection.js) 将 cycle、call、eventRefs 限制为 32、256、1024。超限及身份冲突等调用 `degrade`，`incomplete` 粘滞，既有 review 变为 unknown；`applyGrowth` 忽略继承前缀并按相关事件折叠。
+- 工作区 [`growth-cycle-projection.js`](../packages/dsh-memory-manager/src/growth-cycle-projection.js) 将 cycle、call、eventRefs 限制为 64、512、2048（v3 的旧上限分别为 32、256、1024）。超限及身份冲突等调用 `degrade`，`incomplete` 粘滞，既有 review 变为 unknown；`applyGrowth` 忽略继承前缀并按相关事件折叠。
 - `memory_cycle` 的 report 执行只读投影和产物摘要，但它本身的调用及结果仍是已提交会话事件，并消耗保留槽位；报告的 remaining 是执行时快照，结果事件尚未计入。[`growth-cycle-tool.js`](../packages/dsh-memory-manager/src/growth-cycle-tool.js) 在剩余 call ≥2、event ≥6 时才建议发问，这不是并发预留或成功保证。
 - 对已有证据 callId，后续普通调用复用会触发 `duplicate_call_id`；不能因为 report 不改变产物而跳过它的身份校验。反方向也有已知覆盖边界：当前普通调用仅推进 `lastSeq`，未保存其历史 ID，之后证据调用复用此前普通 ID 无法仅由当前状态发现。现有实现未证明全会话所有调用 ID 唯一。重复事件的等价重放、同序号冲突与旧序号也有不同处理；见 [`growth-cycle-projection.test.js`](../packages/dsh-memory-manager/tests/growth-cycle-projection.test.js)。
-- [`growth-cycle-host.js`](../packages/dsh-memory-manager/src/growth-cycle-host.js) 注册 key `mind-growth-cycle`、`stateVersion: 3`，内部 state 的 `version: 2` 是不同版本字段。投影为宿主事件的派生缓存，不是独立真相账本。宿主 registry 提供 schema、纯 `init/apply`、版本和 checkpoint/restore；版本不匹配须从完整日志重折叠，restore 锚点能发现日志尾部回退，不能据此推断任意历史未改。
+- [`growth-cycle-host.js`](../packages/dsh-memory-manager/src/growth-cycle-host.js) 注册 key `mind-growth-cycle`、`stateVersion: 4`，内部 state 的 `version: 2` 是不同版本字段。投影为宿主事件的派生缓存，不是独立真相账本。宿主 registry 提供 schema、纯 `init/apply`、版本和 checkpoint/restore；版本不匹配须从完整日志重折叠，restore 锚点能发现日志尾部回退，不能据此推断任意历史未改。
 - 本机安装 `@deepseek-ai/dsh` 版本 `0.2.2-rc.5`；运行时 Inspect 的 `sessionQuery` 和 `sessionProjections` 契约以当前安装为准。安装包 `@deepseek-ai/dsh-session-query` 的 `src/observation.ts` 说明 live 的 `events` 首次访问时整体物化；prepared 来源带 revision，但其 `src/cold-read.ts` 会在持久事件后附加内存合成的 interrupted-turn closers。它们不是已提交原始事件。观察租约的 cut 不等于可恢复证据的来源证明。
 - 持久 `SessionHandle.read` 的分页接口不能据此推断底层按页流式解码、读取有内存上界、或跨调用是同一原子快照；即使单页小，后端仍可能整体解码。宿主搜索索引也不能替代完整原始事件身份索引。
 
@@ -70,7 +70,7 @@
 | --- | --- |
 | report 重复 ID | report 与 retained evidence 共用 ID 或先普通后 evidence 共用 ID，完整身份模式均拒绝；正常唯一 ID 的 report 可读 |
 | 事件重放 | 同序号同内容幂等；同序号改内容、旧序号、result 引用/turn/source 不一致均不可产生有效 review |
-| 超限恢复 | 32/256/1024 边界及跨界后完整重建；身份索引缺一页、未完结或预算超限均 blocked；不把原有冲突恢复为 healthy |
+| 超限恢复 | 64/512/2048 边界及跨界后完整重建，并对照 v3 旧限迁移；身份索引缺一页、未完结或预算超限均 blocked；不把原有冲突恢复为 healthy |
 | 页面竞争 | 翻页间追加、截断、替换、来源切换、同长 ABA、断开租约及重复/漏页均检测或拒绝；仅同一个受证实的 cut 才完成 |
 | checkpoint 竞态 | 在最终检查与 result 提交间注入冲突事件、文件修改及文件 A→B→A；未经受验证的原子协议不得认证提交时文件未变，事件重放只覆盖可见事件 |
 | 崩溃与并发 | 每个写入/提交边界注入崩溃；两个恢复与新事件同时发生，只有与当前 head 一致的候选可发布，重启不得暴露半成品 |
@@ -81,6 +81,6 @@
 
 ## 6. 性能、边界与不承诺事项
 
-设 N 为日志事件数、B 为总字节、U 为需精确去重的不同 callId 数。完整首次重放至少读取 O(B)、检查 O(N)；精确身份存储至少随 U 增长，不能宣称常量总空间。当前 live observation 取 events 会整体物化，cold 也完整读取并可能产生额外副本；按页消费不自动降低后端峰值。未来外部索引需测量构建/重启时间、每次 report 延迟、峰值 RSS、磁盘增长、并发写入阻塞、失败重试次数，覆盖短/长日志、普通调用与 report 密集、超限及断点竞争；记录数据规模、后端和版本、P50/P95/P99 与最大值，并设置由部署环境确定的可执行预算；超预算返回 blocked，不能跳过验证。
+设 N 为日志事件数、B 为总字节、U 为需精确去重的不同 callId 数。完整首次重放至少读取 O(B)、检查 O(N)；精确身份存储至少随 U 增长，不能宣称常量总空间。当前 reducer 对每个保留事件执行 JSON 深拷贝并扫描数组，在保留状态逐步增长的样本上会产生二次增长的工作量。宿主要求 `stateOf` 调用者不修改返回的 live state，但不会冻结它；`checkpoint` 复制与 `restore` 的引用边界不同。若以结构共享提速，须验证所有写路径和旧状态、检查点的隔离，并保留 JSON 克隆的值语义；不能仅凭测试值相等声称别名安全。`structuredClone` 也不是 JSON 深拷贝的直接替代：schema 允许的可选字段值为 `undefined` 时，前者保留字段而后者会移除；在一次合成状态样本中前者亦未比 JSON 克隆快，此单次测量不代表全部负载。当前 live observation 取 events 会整体物化，cold 也完整读取并可能产生额外副本；按页消费不自动降低后端峰值。未来外部索引需测量构建/重启时间、每次 report 延迟、峰值 RSS、磁盘增长、并发写入阻塞、失败重试次数，覆盖短/长日志、普通调用与 report 密集、超限及断点竞争；记录数据规模、后端和版本、P50/P95/P99 与最大值，并设置由部署环境确定的可执行预算；超预算返回 blocked，不能跳过验证。
 
 本设计不承诺本版 DSH 已提供原始事件流、跨页原子快照、持久唯一 ID 索引、CAS 发布或事务；也不承诺任意长会话可在固定内存、固定延迟内恢复。来源不可验证、历史缺失、完整身份无法重建或预算不足时，保持 unknown 是预期结果。复核只记录绑定回答，不证明人类身份、采纳、目标达成或原则归因。
