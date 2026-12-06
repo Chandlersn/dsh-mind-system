@@ -2,11 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { proposeApproval, confirmApproval, revokeApproval, patternVersionOf } from '../src/pattern-approval.js';
 import { createValveWriter, patternAllowsDecision } from '../src/valve-bridge.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { confirmNegativeRule, readNegativeRules } from '../../dsh-valves/src/store.js';
 import { sourceContext } from './helpers/pattern-context.js';
+
+const valveStoreModule = [
+  new URL('../../valves/src/store.js', import.meta.url),
+  new URL('../../dsh-valves/src/store.js', import.meta.url),
+].find(existsSync);
+assert.ok(valveStoreModule, 'Could not locate the valves store module');
+const { confirmNegativeRule, readNegativeRules } = await import(valveStoreModule.href);
 
 const pattern = (overrides = {}) => ({ patternId: 'pattern:abc', statement: 'Replace only the owned artifact.',
   negativeType: 'out_of_scope_scenario', keywords: ['foreign path'], scopeRef: 'scope-a', ...overrides });

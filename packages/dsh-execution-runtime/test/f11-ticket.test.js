@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { axiomCandidateDigest, issueAxiomTicket, verifyAxiomTicket, createAxiomTicketLedger,
   rejectEmbeddedAxiomTicket, admitAxiomWrite } from '../src/f11-ticket.js';
 
@@ -22,7 +23,12 @@ test('F11 digest binds the candidate name, proposition and sorted law sources', 
 });
 
 test('F11 binds content and context to the same digest used by memory', async () => {
-  const { axiomDigest } = await import('../../dsh-memory-manager/src/f11-gate.js');
+  const memoryGate = [
+    new URL('../../memory/src/f11-gate.js', import.meta.url),
+    new URL('../../dsh-memory-manager/src/f11-gate.js', import.meta.url),
+  ].find(existsSync);
+  assert.ok(memoryGate, 'Could not locate the memory F11 gate module');
+  const { axiomDigest } = await import(memoryGate.href);
   const full = candidate({ body: 'body', source_context: { origin: 'review' },
     source_versions: { law: 'a'.repeat(64) }, supersedes: 'old' });
   const digest = axiomCandidateDigest(full);

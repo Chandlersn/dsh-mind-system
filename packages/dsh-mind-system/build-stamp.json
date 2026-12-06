@@ -1833,7 +1833,7 @@
     },
     "runtime/test/f11-ticket.test.js": {
       "source": "dsh-execution-runtime/test/f11-ticket.test.js",
-      "sha256": "1c506d70f2d57657c03bcf9edc0ceb2f9968afdde4c42cbec754f2f03dc16ba6"
+      "sha256": "c43d8cceedd72a86d5a21073bfcc6c38209d6338c5cbf81fa621944a0dffee4b"
     },
     "runtime/test/helpers/host.js": {
       "source": "dsh-execution-runtime/test/helpers/host.js",
@@ -2169,7 +2169,7 @@
     },
     "runtime/test/valve-bridge.test.js": {
       "source": "dsh-execution-runtime/test/valve-bridge.test.js",
-      "sha256": "3da89e3d28cf7198c3dade3dccdad78c4896fe654e9ad5a4565c0e6ce841b856"
+      "sha256": "8b031366244747bb320f537fe05dee616724dedd0b56b045cd8b940b8d69401d"
     },
     "runtime/test/verifier-identity.test.js": {
       "source": "dsh-execution-runtime/test/verifier-identity.test.js",
