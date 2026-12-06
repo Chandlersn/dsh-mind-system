@@ -1,8 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { diagnoseMainlineContext, mainlineRuleUsage, observeMainlineDecision } from '../src/mainline-build.js';
-import { normalizeRuleUsage } from '../../dsh-valves/src/trace.js';
+
+const valveTrace = [
+  new URL('../../valves/src/trace.js', import.meta.url),
+  new URL('../../dsh-valves/src/trace.js', import.meta.url),
+].find(existsSync);
+assert.ok(valveTrace, 'Could not locate the valves trace module');
+const { normalizeRuleUsage } = await import(valveTrace.href);
 
 const identity = Object.freeze({ kind: 'mainline_phase_decision', taskId: 'mainline-build:real', runVersion: 4,
   phase: 'repair', implementationSha256: 'a'.repeat(64), targetSha256: 'b'.repeat(64),
