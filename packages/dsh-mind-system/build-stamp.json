@@ -273,15 +273,23 @@
     },
     "memory/src/growth-cycle-host.js": {
       "source": "dsh-memory-manager/src/growth-cycle-host.js",
-      "sha256": "2562a50dc2cceebd3e4f6d0b04efb74fa988e928f193e8a47859427e409d1000"
+      "sha256": "2cd7f6506cd57653cc951acc4fdc01a8d040415017e74705fbaae43a0deece6b"
+    },
+    "memory/src/growth-cycle-live-observe.js": {
+      "source": "dsh-memory-manager/src/growth-cycle-live-observe.js",
+      "sha256": "3d6f04183f9b5eb0216f56c21cd0cb906199b9d69017eda720cad7fc6001546f"
     },
     "memory/src/growth-cycle-projection.js": {
       "source": "dsh-memory-manager/src/growth-cycle-projection.js",
-      "sha256": "e7a76ac433589144f9275a4b3f1430d7acdf93ca5f1e96eb49d937b64839cd8e"
+      "sha256": "0cb3bd5cbd0dfee0b7ba55d34c0166296d1792730e989e65bfb40f763fe33d77"
+    },
+    "memory/src/growth-cycle-replay.js": {
+      "source": "dsh-memory-manager/src/growth-cycle-replay.js",
+      "sha256": "c9476b169e8c03d600ba00c44822fb618007eb109738e41ed96401ac7e1b7f3f"
     },
     "memory/src/growth-cycle-tool.js": {
       "source": "dsh-memory-manager/src/growth-cycle-tool.js",
-      "sha256": "8d05e7eddbb943857ed846391e9607bb74c675ebb78f093ca1992f884d846a1f"
+      "sha256": "48e67e9d4581848cd6da07eca88193c56a406bf01d97803079458d3c343ebd96"
     },
     "memory/src/growth-identity.js": {
       "source": "dsh-memory-manager/src/growth-identity.js",
@@ -675,17 +683,45 @@
       "source": "dsh-memory-manager/tests/growth-artifact.test.js",
       "sha256": "936772b2f77d9d85c85a2a9c5673f10c22a7bdf89d3bed2ad28f90e2b8a75146"
     },
+    "memory/tests/growth-cycle-clone-isolation.test.js": {
+      "source": "dsh-memory-manager/tests/growth-cycle-clone-isolation.test.js",
+      "sha256": "31061d6d788d139f28caece4b0ab8848ebb2618132579d713d0853f719ec68d1"
+    },
+    "memory/tests/growth-cycle-host-migration.test.js": {
+      "source": "dsh-memory-manager/tests/growth-cycle-host-migration.test.js",
+      "sha256": "04f1f3fee92b21fae81f1010522004200176cc5c80b585e14f9c7c94b68d353c"
+    },
     "memory/tests/growth-cycle-host.test.js": {
       "source": "dsh-memory-manager/tests/growth-cycle-host.test.js",
-      "sha256": "8d0b273a8d0325548ce21c6da3561fd47c8420612381d53f8eb6fc09cf664e83"
+      "sha256": "4768a27fc9ace29354520b30a5f7853907b197669b31c5c0c96ee878d29a1a33"
+    },
+    "memory/tests/growth-cycle-live-host.test.js": {
+      "source": "dsh-memory-manager/tests/growth-cycle-live-host.test.js",
+      "sha256": "2a2bd8cf34a684ba48dc8d9a919d69c8ee6ed67507cbd1201054e51965451ffe"
+    },
+    "memory/tests/growth-cycle-live-observe.test.js": {
+      "source": "dsh-memory-manager/tests/growth-cycle-live-observe.test.js",
+      "sha256": "79c5242c467ea16e0e3b15282a396d4304f83c9349c6e535ffc40393a8e2a44f"
+    },
+    "memory/tests/growth-cycle-live-overflow.test.js": {
+      "source": "dsh-memory-manager/tests/growth-cycle-live-overflow.test.js",
+      "sha256": "9b700efd1ef274f2b728e3fedd96bce587690244c2e28c72397b6a2df0c7c4dd"
     },
     "memory/tests/growth-cycle-projection.test.js": {
       "source": "dsh-memory-manager/tests/growth-cycle-projection.test.js",
-      "sha256": "829dc3f4e77124a4b7491a28d7a1d194f492af859c87d2e6ac1f9ae4b64d1c76"
+      "sha256": "3d52c3f5d47fdbc0a9a6811e7e444ff4e01072bd1fb3dfb9524ffd08128a8825"
+    },
+    "memory/tests/growth-cycle-replay.test.js": {
+      "source": "dsh-memory-manager/tests/growth-cycle-replay.test.js",
+      "sha256": "cbd5cf750695822571669158490ce2124abf4eeb7af7be50051a3f31fc12ecfa"
     },
     "memory/tests/growth-cycle-tool.test.js": {
       "source": "dsh-memory-manager/tests/growth-cycle-tool.test.js",
-      "sha256": "6b205ecf755a87bbe10a87240d7274aa9502bc9d607a5d97967829cace6f481e"
+      "sha256": "73fb8b1b534de30ebe7f7cbb6c14cb136d91ee5fbf690f9456d3429d087d1878"
+    },
+    "memory/tests/growth-cycle-v3-events-migration.test.js": {
+      "source": "dsh-memory-manager/tests/growth-cycle-v3-events-migration.test.js",
+      "sha256": "88bfdbaa4343a47ec57569f3bc9e0769a5d6899116e265aa5a7424f2534f563f"
     },
     "memory/tests/health-check-read-unknown.test.js": {
       "source": "dsh-memory-manager/tests/health-check-read-unknown.test.js",

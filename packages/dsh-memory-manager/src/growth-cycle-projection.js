@@ -3,9 +3,8 @@ import { growthQuestionId } from './growth-identity.js';
 import path from 'node:path';
 
 // The fold observes recorded facts. It never authenticates a person or proves a goal.
-const MAX_CYCLES = 32;
-const MAX_CALLS = 256;
-const MAX_EVENTS = 1024;
+export const GROWTH_CAPACITY_LIMITS = Object.freeze({ cycles: 64, calls: 512, events: 2048 });
+const { cycles: MAX_CYCLES, calls: MAX_CALLS, events: MAX_EVENTS } = GROWTH_CAPACITY_LIMITS;
 const MAX_TEXT = 1024 * 1024;
 const ACTIONS = new Set(['write', 'edit', 'memory_write']);
 const RELEVANT = new Set(['tool/call', 'tool/result', 'user/message', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch']);
@@ -203,22 +202,19 @@ function acceptAnswer(state, call, value, event) {
   };
 }
 
-function startCall(state, event) {
+function startCall(state, event, limits) {
   const data = event.data;
   const callId = text(data.callId), name = text(data.name, 128);
   if (!callId || !name) return degrade(state, 'malformed_call');
-  // An unrelated call cannot enter a checkpoint (tool.js only accepts the
-  // evidence tools below), so keeping its identity would only exhaust the
-  // bounded ledger. The event hash in eventRefs still binds its later result.
-  if (!EVIDENCE_TOOLS.has(name)) return;
   if (state.calls.some(call => call.callId === callId)) return degrade(state, 'duplicate_call_id');
+  if (!EVIDENCE_TOOLS.has(name)) return;
   const args = safeArgs(name, data.arguments);
   const begin = name === 'memory_cycle' && args?.action === 'begin';
   if (begin) {
     state.activeCycleId = null;
     state.pendingBeginId = callId;
   }
-  if (state.calls.length >= MAX_CALLS) return degrade(state, 'calls_overflow');
+  if (state.calls.length >= limits.calls) return degrade(state, 'calls_overflow');
   const call = {
     callId, name, seq: event.seq, turn: Number.isSafeInteger(data.turn) ? data.turn : null,
     step: Number.isSafeInteger(data.step) ? data.step : null,
@@ -236,7 +232,7 @@ function resultCall(state, event) {
       && [item.resultSeq, item.presentationResultSeq].includes(event.surfaceOp.startSeq)) : undefined);
 }
 
-function finishCall(state, event) {
+function finishCall(state, event, limits) {
   const message = event.data.message;
   const call = resultCall(state, event);
   if (!call) return;
@@ -277,7 +273,7 @@ function finishCall(state, event) {
     state.pendingBeginId = null;
     if (!call.result.success || value?.kind !== 'growth_begin' || value.begin !== true
       || (value.cycleId !== undefined && value.cycleId !== call.callId)) return;
-    if (state.cycles.length >= MAX_CYCLES) return degrade(state, 'cycles_overflow');
+    if (state.cycles.length >= limits.cycles) return degrade(state, 'cycles_overflow');
     state.cycles.push({ cycleId: call.callId, beginCallId: call.callId, beginSeq: call.seq, checkpoint: null, review: null });
     state.activeCycleId = call.callId;
   } else if (call.name === 'memory_cycle' && call.args?.action === 'checkpoint' && call.result.success) {
@@ -343,7 +339,7 @@ export function growthStateSchema(z) {
   });
 }
 
-export function applyGrowth(state, event) {
+export function applyGrowthWithLimits(state, event, limits) {
   if (!record(event) || !Number.isSafeInteger(event.seq) || event.seq < 0) return degrade(clone(state), 'malformed_event');
   if (event.seq < state.inheritedEventCount) return state;
   if (!RELEVANT.has(event.type)) return state;
@@ -351,6 +347,14 @@ export function applyGrowth(state, event) {
   if (event.type === 'tool/call' && !state.activeCycleId
     && !(event.data?.name === 'memory_cycle' && parse(event.data?.arguments)?.action === 'begin')
     && !state.calls.some(call => call.callId === event.data?.callId)) return state;
+  // Retain the sequence watermark for ignored calls without retaining their identities.
+  // Repeating an ignored sequence is conservatively treated as out of order.
+  if (event.type === 'tool/call' && event.seq > state.lastSeq
+    && text(event.data?.callId) && text(event.data?.name, 128)
+    && !EVIDENCE_TOOLS.has(event.data.name)
+    && !state.calls.some(call => call.callId === event.data.callId)) {
+    return { ...state, lastSeq: event.seq };
+  }
   if (event.type === 'tool/result' && !resultCall(state, event)) return state;
   if (event.type === 'user/message' && !state.calls.some(call => call.callId === event.data?.source?.callId && call.questionBinding)) return state;
   if (event.type.startsWith('tool/ptc-') && !state.activeCycleId) return state;
@@ -361,13 +365,13 @@ export function applyGrowth(state, event) {
   const prior = next.eventRefs.find(item => item.seq === event.seq);
   if (prior) return prior.hash === fingerprint ? state : degrade(next, 'conflicting_event');
   if (event.seq <= next.lastSeq) return degrade(next, 'out_of_order_event');
-  if (next.eventRefs.length >= MAX_EVENTS) return degrade(next, 'events_overflow');
+  if (next.eventRefs.length >= limits.events) return degrade(next, 'events_overflow');
   next.lastSeq = event.seq;
   next.eventRefs.push({ seq: event.seq, hash: fingerprint });
   if (!record(event.data)) return degrade(next, 'malformed_event');
   if (event.type.startsWith('tool/ptc-')) return degrade(next, 'ptc_unsupported');
-  if (event.type === 'tool/call') startCall(next, event);
-  if (event.type === 'tool/result') finishCall(next, event);
+  if (event.type === 'tool/call') startCall(next, event, limits);
+  if (event.type === 'tool/result') finishCall(next, event, limits);
   if (event.type === 'user/message') {
     const source = event.data.source;
     const call = next.calls.find(item => item.callId === source.callId);
@@ -379,4 +383,8 @@ export function applyGrowth(state, event) {
     }
   }
   return next;
+}
+
+export function applyGrowth(state, event) {
+  return applyGrowthWithLimits(state, event, GROWTH_CAPACITY_LIMITS);
 }

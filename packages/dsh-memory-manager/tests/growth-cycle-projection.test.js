@@ -219,11 +219,14 @@ test('unsupported PTC during a cycle is visible as incomplete', () => {
 
 test('call and cycle bounds remain sticky and bounded', () => {
   const calls = fixture(); calls.begin();
-  for (let i = 0; i < 260; i++) calls.action(`call-${i}`);
-  assert.equal(calls.state.calls.length, 256);
+  for (let i = 0; i < 511; i++) calls.action(`call-${i}`);
+  assert.equal(calls.state.calls.length, 512);
+  assert.equal(calls.state.incomplete, false);
+  calls.action('overflow');
+  assert.equal(calls.state.calls.length, 512);
   assert.ok(calls.state.reasons.includes('calls_overflow'));
-  const cycles = fixture(); for (let i = 0; i < 33; i++) cycles.begin(`cycle-${i}`);
-  assert.equal(cycles.state.cycles.length, 32);
+  const cycles = fixture(); for (let i = 0; i < 65; i++) cycles.begin(`cycle-${i}`);
+  assert.equal(cycles.state.cycles.length, 64);
   assert.ok(cycles.state.reasons.includes('cycles_overflow'));
 });
 
@@ -241,6 +244,62 @@ test('unrelated tool traffic does not exhaust the growth evidence ledger', () =>
   const dup = fixture(); dup.begin(); dup.call('dup', 'memory_read', { kind: 'function', name: 'example' });
   dup.call('dup', 'memory_read', { kind: 'function', name: 'example' });
   assert.ok(dup.state.reasons.includes('duplicate_call_id'));
+});
+
+test('more than 1024 unrelated calls preserve a complete replayable evidence flow', () => {
+  const f = fixture(); f.begin();
+  for (let i = 0; i < 1100; i++) {
+    f.call(`noise-${i}`, 'pwsh', { command: 'noop' });
+    f.result(`noise-${i}`, 'OK', false, true);
+  }
+  assert.equal(f.state.eventRefs.length, 2);
+  f.recall(); f.action(); f.checkpoint(); f.ask(); f.answer();
+  assert.equal(f.state.incomplete, false);
+  assert.equal(f.state.cycles[0].review.reviewObserved, true);
+  assert.deepEqual(f.events.reduce(applyGrowth, initGrowth({ id: 'session-one', cwd: 'C:\\work' })), f.state);
+});
+
+test('unrelated calls cannot hide conflicts with retained evidence identities', () => {
+  const f = fixture(); f.begin(); f.recall();
+  const call = { type: 'tool/call', seq: f.events.length, time: 100, data: { turn: 1, step: 1, callId: 'recall', name: 'pwsh', arguments: '{}' } };
+  assert.ok(applyGrowth(f.state, call).reasons.includes('duplicate_call_id'));
+  const sameSeq = structuredClone(call); sameSeq.seq = f.events[2].seq; sameSeq.data.callId = 'unrelated';
+  assert.ok(applyGrowth(f.state, sameSeq).reasons.includes('conflicting_event'));
+  const oldSeq = structuredClone(call); oldSeq.seq = 0; oldSeq.data.callId = 'unrelated';
+  assert.ok(applyGrowth(f.state, oldSeq).reasons.includes('conflicting_event'));
+  const gap = fixture(); gap.begin();
+  const noise = gap.call('noise', 'pwsh', {}); gap.recall();
+  assert.ok(applyGrowth(gap.state, noise).reasons.includes('out_of_order_event'));
+  const duplicate = applyGrowth(f.state, f.events[2]);
+  assert.equal(duplicate, f.state);
+});
+
+test('ignored calls advance ordering without retaining unbounded identities', () => {
+  const f = fixture(); f.begin();
+  const noise = f.call('noise', 'pwsh', {});
+  assert.equal(f.state.lastSeq, noise.seq);
+  assert.equal(f.state.eventRefs.length, 2);
+  const evidence = { type: 'tool/call', seq: noise.seq, time: 100, data: {
+    turn: 1, step: 1, callId: 'recall', name: 'memory_read', arguments: JSON.stringify({ kind: 'index' }),
+  } };
+  const conflict = applyGrowth(f.state, evidence);
+  assert.equal(conflict.incomplete, true);
+  assert.ok(conflict.reasons.includes('out_of_order_event'));
+  assert.equal(conflict.calls.some(call => call.callId === 'recall'), false);
+  const duplicate = applyGrowth(f.state, noise);
+  assert.equal(duplicate.incomplete, true);
+  assert.ok(duplicate.reasons.includes('out_of_order_event'));
+  const replay = [...f.events, evidence].reduce(applyGrowth, initGrowth({ id: 'session-one', cwd: 'C:\\work' }));
+  assert.deepEqual(replay, conflict);
+});
+
+test('relevant event overflow remains bounded and replayable', () => {
+  const f = fixture(); f.begin(); f.recall();
+  for (let i = 0; i < 2045; i++) f.result('recall', MEMORY_TEXT, false, true);
+  assert.equal(f.state.eventRefs.length, 2048);
+  assert.equal(f.state.incomplete, true);
+  assert.ok(f.state.reasons.includes('events_overflow'));
+  assert.deepEqual(f.events.reduce(applyGrowth, initGrowth({ id: 'session-one', cwd: 'C:\\work' })), f.state);
 });
 
 test('result source, call event reference, and turn identity must agree', () => {
