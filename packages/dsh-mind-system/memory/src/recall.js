@@ -310,11 +310,23 @@ export function eligibleIndexRows(indexText, options = {}) {
 
 /** Ranked recall uses the same admission gate as decision repair. */
 export function matchIndexRows(indexText, userTokens, limit = 3, usage, options = {}) {
-	const strongBar = options.strongBar ?? RECALL_TIERS.strongBar;
-	const holdBar = options.holdBar ?? RECALL_TIERS.holdBar;
+	// Every numeric option must be a FINITE number or it is ignored and the
+	// default used. This is a correctness guard, not tidiness: a NaN budget makes
+	// `Math.min(NaN, ...)` NaN, and then the token check `used + cost > budget` is
+	// false for every row — the budget silently stops existing and every candidate
+	// is injected (measured: 20 of 20 rows, versus the same 20 only because the
+	// default budget happened to be large enough). A NaN threshold is equally
+	// invisible in the opposite direction: `score >= NaN` never holds, so nothing
+	// is ever injected. Both failures look like normal operation.
+	const finite = (value, fallback) => (Number.isFinite(value) ? value : fallback);
+	// A NEGATIVE budget is not a small budget: it would silently reduce recall to
+	// the single guaranteed row. Treat it as an absent setting, like NaN.
+	const positive = (value, fallback) => (Number.isFinite(value) && value > 0 ? value : fallback);
+	const strongBar = finite(options.strongBar, RECALL_TIERS.strongBar);
+	const holdBar = finite(options.holdBar, RECALL_TIERS.holdBar);
 	const budget = Math.min(
-		options.budgetTokens ?? RECALL_BUDGET_TOKENS,
-		options.windowTokens ? Math.floor(options.windowTokens * RECALL_WINDOW_GUARD) : Infinity,
+		positive(options.budgetTokens, RECALL_BUDGET_TOKENS),
+		Number.isFinite(options.windowTokens) ? Math.floor(options.windowTokens * RECALL_WINDOW_GUARD) : Infinity,
 	);
 	const candidates = eligibleIndexRows(indexText, options).map((row) => ({
 		...row,

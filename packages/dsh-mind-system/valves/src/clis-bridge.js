@@ -26,6 +26,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { unknownGenesis } from './predicates.js';
 
 /** 契约承认的因果类型（与 meta/tools.js KNOWN_CAUSAL_TYPES 同一张表的镜像——
  * 那边是工具白名单，这边是历史校验白名单；上游契约变更时两处都要对）。 */
@@ -258,6 +259,7 @@ export function collideNoteToCandidate(note) {
 		candidate_id: `nom-collide-${theme.slice(0, 48)}`,
 		kind: 'positive',
 		rule_type: 'criterion',
+		genesis: unknownGenesis(),
 		statement: theme,
 		// Coverage counts only what is demonstrably present. A note that mentions
 		// no quantified observation gets 0, not a guess — the valve then refuses,
@@ -290,6 +292,7 @@ export function criterionEvidenceFromInsights(insightFiles) {
 			candidate_id: `nom-criterion-${String(theme).slice(0, 48)}`,
 			kind: 'positive',
 			rule_type: 'criterion',
+		genesis: unknownGenesis(),
 			statement: principle ?? String(theme),
 			skill_coverage: ve?.skill_coverage ?? unique.length,
 			scenario_coverage: ve?.scenario_coverage ?? unique.length, // 保守下界，见函数头

@@ -817,6 +817,13 @@ async function recordMetric(dshHome, entry) {
 }
 var ADOPTION_WINDOW_MS = 30 * 6e4;
 async function summarizeMetrics(dshHome, windowDays = 30) {
+  // The window must be a finite, positive number, enforced HERE rather than left
+  // to each caller. A NaN or missing window makes the cutoff NaN, and then every
+  // `entry.ms >= cutoff` comparison is false — the window silently contains
+  // nothing and every metric reads as zero, which looks like "no activity" rather
+  // than "bad argument". Infinity is rejected too: it would admit every row ever
+  // written, including rows outside the intended window.
+  if (!Number.isFinite(windowDays) || windowDays <= 0) windowDays = 30;
   const path = metricsFilePath(dshHome);
   let hinted = 0;
   let adopted = 0;
@@ -2176,7 +2183,7 @@ function registerTools(ctx, healthSources = () => [], eventOutbox) {
   toolRuntime(ctx).register(
     defineTool({
       name: "clis_bridge_explore",
-      description: "Compare each hypothesis's predictions with caller-supplied case outcomes. Review discovery cases separately and compare predictions against the baseline on held-out cases when supplied. Actual intervention effects remain unknown.",
+      description: "Compare each hypothesis's predictions with caller-supplied case outcomes. Break discovery ties using a separate selection group with a frame and baseline. Evaluate the selected candidate on independent held-out validation cases. Actual intervention effects remain unknown.",
       parameters: {
         frame: {
           type: "object", additionalProperties: false, description: "Who observes the cases and how outcomes are judged.",
@@ -2194,11 +2201,11 @@ function registerTools(ctx, healthSources = () => [], eventOutbox) {
           } }
         },
         cases: {
-          type: "array", required: true, description: "Up to 24 discovery and held-out validation cases.",
+          type: "array", required: true, description: "Up to 24 discovery, selection and independent validation cases.",
           items: { type: "object", additionalProperties: false,
             properties: {
               id: { type: "string", required: true },
-              phase: { type: "string", required: true, enum: ["discovery", "validation"] },
+              phase: { type: "string", required: true, enum: ["discovery", "selection", "validation"] },
               source_state: { type: "string", required: true },
               observed_outcome: { type: "string", required: true },
               evidence_ref: { type: "string", required: true },

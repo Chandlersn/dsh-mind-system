@@ -91,24 +91,40 @@ test('frame and baseline comparison break a projection tie that alone stays inco
     sample('d1', 'discovery', 'deny', 'deny', 'deny'),
     sample('d2', 'discovery', 'deliver', 'deliver', 'deliver'),
   ];
-  // Held-out cases: the new rule corrects two baseline mistakes and never regresses.
+  const selection = [sample('s1', 'selection', 'deny', 'deliver', 'deny')];
+  // Independent holdout includes a baseline mistake and a retained result.
   const validation = [
     sample('v1', 'validation', 'deny', 'deliver', 'deny'),
-    sample('v2', 'validation', 'deliver', 'deny', 'deliver'),
+    sample('v2', 'validation', 'deliver', 'deliver', 'deliver'),
   ];
-  const plain = reviewBridgeHypotheses({ hypotheses, cases: [...discovery, ...validation] });
+  const cases = [...discovery, ...selection, ...validation];
+  const plain = reviewBridgeHypotheses({ hypotheses, cases });
   assert.equal(plain.status, 'inconclusive', 'without a frame the tie must remain');
   assert.equal(plain.reason, 'multiple_discovery_matches');
   assert.equal(plain.behavior_comparison, null);
 
-  const framed = reviewBridgeHypotheses({ hypotheses, cases: [...discovery, ...validation], frame, baseline_id: 'old' });
+  const run = rows => reviewBridgeHypotheses({ hypotheses, cases: rows, frame, baseline_id: 'old' });
+  assert.equal(run([...discovery, ...validation]).reason, 'multiple_discovery_matches');
+  const selectedOnly = run([...discovery, ...selection]);
+  assert.equal(selectedOnly.status, 'needs_evidence');
+  assert.equal(selectedOnly.reason, 'missing_validation');
+  assert.equal(selectedOnly.behavior_comparison.regression, 'unknown');
+  assert.throws(() => run([...discovery, ...selection, { ...selection[0], id: 'duplicate', phase: 'validation' }]), /unique ID, evidence reference/);
+
+  const framed = run(cases);
   assert.equal(framed.basis, 'caller_declared_with_frame', 'frame must change the reported basis');
   assert.equal(framed.status, 'candidate_supported', 'frame-enabled comparison breaks the tie');
   assert.equal(framed.candidate_id, 'new');
-  assert.equal(framed.tie_broken_by, 'held_out_baseline_comparison');
+  assert.equal(framed.tie_broken_by, 'selection_baseline_comparison');
+  assert.deepEqual(framed.selection_comparison.disagreements.map(row => row.id), ['s1']);
+  assert.deepEqual(framed.behavior_comparison.disagreements.map(row => row.id), ['v1']);
   assert.equal(framed.behavior_comparison.regression, 'not_observed');
+  const regression = run([...cases, sample('v3', 'validation', 'deny', 'deny', 'deliver')]);
+  assert.equal(regression.candidate_id, 'new');
+  assert.equal(regression.reason, 'validation_mismatch');
+  assert.equal(regression.behavior_comparison.regression, 'observed');
   // Self-comparison cannot break a tie: no meaningful baseline contrast.
-  const self = reviewBridgeHypotheses({ hypotheses, cases: [...discovery, ...validation], frame, baseline_id: 'new' });
+  const self = reviewBridgeHypotheses({ hypotheses, cases, frame, baseline_id: 'new' });
   assert.equal(self.status, 'inconclusive');
   assert.equal(self.behavior_comparison, null);
 });
@@ -216,6 +232,37 @@ test('unresolved context vetoes approval while preserving constructive decisions
   }
 });
 
+function verifyContextAdaptation(evaluate) {
+  const base = segment('unidirectional', { irreversible: { status: 'none' } });
+  const withContext = context_adaptation => ({ ...base, bridge_evidence: { ...base.bridge_evidence, context_adaptation } });
+  const different = { from_context: 'production', to_context: 'delivery' };
+  const required = { ...different, adaptation: { status: 'required', evidence_ref: 'case:1', missing_intermediate: 'approval' } };
+  const complete = { ...different, adaptation: { status: 'complete', evidence_ref: 'case:2' } };
+    assert.equal(evaluate(base).result, 'direct_bridge');
+    const result = evaluate(withContext(required));
+    assert.equal(result.result, 'context_construct_first');
+    assert.equal(result.missing_intermediate, 'approval');
+    assert.equal(result.exploration.missing_intermediate, 'approval');
+    assert.ok(result.evidence.includes('context_adaptation.evidence_ref=case:1'));
+    assert.equal(evaluate(withContext(complete)).result, 'direct_bridge');
+    assert.equal(evaluate(withContext({ from_context: 'production', to_context: 'production' })).result, 'direct_bridge');
+    for (const invalid of [null, {}, different, { ...different, adaptation: { status: 'complete' } },
+      { ...different, adaptation: { status: 'required', evidence_ref: 'case:1', missing_intermediate: ' ' } }]) {
+      assert.equal(evaluate(withContext(invalid)).result, 'blocked');
+    }
+    const blocked = { ...withContext(required), causal_type: 'unknown' };
+    assert.equal(evaluate(blocked).result, 'blocked');
+    const construct = { ...withContext(required), causal_type: 'cyclic', clis_hints: { leverage_point: 'x' } };
+    assert.equal(evaluate(construct).result, 'construct_first');
+    const transfer = { ...withContext(required), causal_type: 'cyclic', clis_hints: { leverage_point: 'b' } };
+    assert.equal(evaluate(transfer).result, 'context_construct_first');
+    assert.equal(evaluate({ ...transfer, bridge_context: { has_unresolved_intermediate: true } }).result, 'blocked');
+}
+
+test('public bridge entry checks explicitly reported contextual adaptation', () => {
+  for (const evaluate of [check, strategyExport, standalone]) verifyContextAdaptation(evaluate);
+});
+
 test('invalid inputs block, invalid policy options fail, and decisions identify their policy', () => {
   const input = segment('cyclic');
   for (const invalid of [null, { ...input, from_axis: 'b' }, { ...input, to_axis: '' },
@@ -237,7 +284,8 @@ test('the paired regression assertions kill mutations of the shipped strategy', 
     ['ignore inside leverage', "if (located === 'inside') return construct(node,", 'if (false) return construct(node,', pairedLeverage],
     ['treat off-path leverage as inside', "if (located === 'inside') return construct(node,", 'if (true) return construct(node,', pairedLeverage],
     ['remove the unknown guard', "if (type === 'unknown') return verdict(", 'if (false) return verdict(', pairedUnknown],
-    ['permit unknown type', "if (type === 'unknown') return verdict('blocked'", "if (type === 'unknown') return verdict('direct_bridge'", pairedUnknown]
+    ['permit unknown type', "if (type === 'unknown') return verdict('blocked'", "if (type === 'unknown') return verdict('direct_bridge'", pairedUnknown],
+    ['permit bridge without contextual adaptation', "result: 'context_construct_first'", "result: 'direct_bridge'", verifyContextAdaptation]
   ]) {
     await t.test(name, async () => {
       assert.equal(source.split(original).length, 2, 'mutation must target one production statement');

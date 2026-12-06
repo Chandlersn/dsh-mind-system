@@ -23,6 +23,8 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { contextSection, versionsSection } from '../src/source-context.js';
 
 // Markdown body accepted by the dao body-shape gate (三种形态 / 依据展开 / 边界).
 const VALID_DAO_BODY = [
@@ -37,6 +39,11 @@ const VALID_DAO_BODY = [
 
 const PROPOSITION = '秩序与混乱会互相转化，各自演化出不同的结构';
 const SOURCE_NAMES = ['一', '二', '三', '四', '五'];
+const context = { genesis: { original_problem: 'problem', origin_reference_frame: 'frame', explicit_premises: ['premise'], unknown_boundaries: [], creator_context: 'unknown' }, validated_in: [], invalidated_in: [], last_context_check: '2026-12-06T00:00:00Z' };
+const hash = text => createHash('sha256').update(text).digest('hex');
+const fnVersions = { alpha: hash('# source\n'), zebra: hash('# source\n') };
+const lawText = `# law\n\n> 来源：[functions/alpha.md](../functions/alpha.md)、[functions/zebra.md](../functions/zebra.md)\n\n${contextSection(context)}\n${versionsSection(fnVersions)}`;
+const lawVersions = Object.fromEntries(SOURCE_NAMES.map(n => [`法${n}`, hash(lawText)]));
 
 function candidateText(title) {
 	return [
@@ -46,6 +53,7 @@ function candidateText(title) {
 		VALID_DAO_BODY,
 		'## 来源法', '',
 		...SOURCE_NAMES.map((n) => `- [法${n}](../insights/法${n}.md)`), '',
+		contextSection(context), versionsSection(lawVersions),
 	].join('\n');
 }
 
@@ -105,7 +113,8 @@ async function fixture(t) {
 	await mkdir(path.join(root, 'dao', '_candidates'), { recursive: true });
 	await mkdir(skills, { recursive: true });
 	await writeFile(path.join(root, 'MEMORY.md'), '# 隔离测试索引\n', 'utf8');
-	for (const n of SOURCE_NAMES) await writeFile(path.join(root, 'insights', `法${n}.md`), '# 法\n', 'utf8');
+	for (const n of ['alpha', 'zebra']) await writeFile(path.join(root, 'functions', `${n}.md`), '# source\n', 'utf8');
+	for (const n of SOURCE_NAMES) await writeFile(path.join(root, 'insights', `法${n}.md`), lawText, 'utf8');
 	process.env.DSH_HOME = home;
 	t.after(async () => {
 		if (previousHome === undefined) delete process.env.DSH_HOME;
@@ -122,6 +131,7 @@ async function fixture(t) {
 	const ctx = {
 		tools: { register: (definition) => { tools.set(definition.name, definition); return noop; } },
 		on: () => noop,
+		get(name) { return name === 'valves' ? { validateGenesis: () => ({ ok: true, missing_fields: [] }) } : undefined; },
 		systemPrompt: { getSectionOrder: () => 2900, section: () => noop },
 		inject(_names, callback) {
 			callback({

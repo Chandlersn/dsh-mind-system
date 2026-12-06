@@ -12,6 +12,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { mkdir, mkdtemp, writeFile, readFile, stat, rm, readdir, symlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { sourceVersions, contextSection, versionsSection } from './src/source-context.js';
+const valvesRoot = [new URL('../dsh-valves/', import.meta.url), new URL('../valves/', import.meta.url)].find(existsSync);
+const { validateGenesis } = await import(new URL('src/predicates.js', valvesRoot));
+const sourceContext = { genesis: { original_problem: 'Fixture promotion', origin_reference_frame: 'Fixture evidence', explicit_premises: ['Source bytes are stable'], unknown_boundaries: [], creator_context: 'test fixture' }, validated_in: [], invalidated_in: [], last_context_check: '2026-12-06T00:00:00Z' };
 
 // Keep the default-root read tests independent of the user's real home.
 const testHome = await mkdtemp(path.join(os.tmpdir(), 'dsh-api-default-root-'));
@@ -99,7 +104,7 @@ await writeFile(path.join(tmpMem, 'MEMORY.md'), '# 记忆管理（索引 + 纪�
 await mkdir(path.join(tmpMem, 'functions'), { recursive: true });
 await writeFile(path.join(tmpMem, 'functions', '测试功能.md'), '# 功能域：测试功能\n\n## 当前状态摘要（截至 2026-10-21）\n\n- x\n', 'utf8');
 const ALLOW = { requestRejection: () => undefined }; // authenticated caller
-const tempInst = makeInstance(ALLOW, { loader: LOADER, registry: REGISTRY });
+const tempInst = makeInstance(ALLOW, { loader: LOADER, registry: REGISTRY, get: name => name === 'valves' ? { validateGenesis } : undefined });
 mod.apply(tempInst.fakeCtx, { memoryRoot: tmpMem, skillRoot: tmpSkills });
 if (!tempInst.handler) throw new Error('temp route was not registered');
 
@@ -347,7 +352,11 @@ ok(badRel2.status === 400, 'skillfile rejects backslashes in the relative path')
 	const candFile = path.join(candDir, 'apitest候选.md');
 	const validBody = '## 三种形态\n\n- 一种：自证。\n- 两种：外物。\n\n## 依据展开\n\n这几条法共同指向同一件事，因此合起来成为一条道。\n\n## 边界\n\n- 当产出者不在回路之内时，此判据不成立。\n\n';
 	await mkdir(path.join(root, 'insights'), { recursive: true });
-	for (const n of ['一', '二', '三', '四', '五']) await writeFile(path.join(root, 'insights', `法${n}.md`), '# 法\n', 'utf8');
+	await writeFile(path.join(root, 'functions', '第二来源.md'), '# 第二来源\n');
+	const lawVersions = await sourceVersions(root, 'functions', ['测试功能', '第二来源']);
+	const lawText = `# 法\n\n> 来源：[functions/测试功能.md](../functions/测试功能.md)、[functions/第二来源.md](../functions/第二来源.md)\n\n${contextSection(sourceContext)}\n${versionsSection(lawVersions)}`;
+	for (const n of ['一', '二', '三', '四', '五']) await writeFile(path.join(root, 'insights', `法${n}.md`), lawText, 'utf8');
+	const candidateVersions = await sourceVersions(root, 'insights', ['法一', '法二', '法三', '法四', '法五']);
 	await writeFile(candFile, [
 		'# 候选公理 · apitest候选',
 		'',
@@ -363,7 +372,7 @@ ok(badRel2.status === 400, 'skillfile rejects backslashes in the relative path')
 		'- [法三](../insights/法三.md)',
 		'- [法四](../insights/法四.md)',
 		'- [法五](../insights/法五.md)',
-		'',
+		'', contextSection(sourceContext).trimEnd(), '', versionsSection(candidateVersions).trimEnd(), '',
 	].join('\n'), 'utf8');
 
 	// 列表
@@ -436,7 +445,7 @@ ok(badRel2.status === 400, 'skillfile rejects backslashes in the relative path')
 		'- [法三](../insights/法三.md)',
 		'- [法四](../insights/法四.md)',
 		'- [法五](../insights/法五.md)',
-		'',
+		'', contextSection(sourceContext).trimEnd(), '', versionsSection(candidateVersions).trimEnd(), '',
 	].join('\n'), '转正暂停时候选必须逐字节不变');
 	// DAO deletion is paused until cross-process no-overwrite commits are proven.
 	const daoDirD = path.join(root, 'dao');
@@ -541,7 +550,7 @@ ok(badRel2.status === 400, 'skillfile rejects backslashes in the relative path')
 	ok(rejectBlocked.status === 500 && await readFile(path.join(candDir, `${rejectBlockedName}.md`), 'utf8') === rejectOriginal, '否决归档失败保留候选原文并返回错误（当前由暂停守卫先行拒绝）');
 
 	// 使用真实候选模板制造隔离反例，禁止覆盖同名正式道。
-	const candidateTemplate = ['# 候选公理 · 测试', '', '## 命题', '', '秩序与混乱会互相转化，各自演化出不同的结构', '', validBody, '## 来源法', '', ...['一','二','三','四','五'].map(n => `- [法${n}](../insights/法${n}.md)`), ''].join('\n');
+	const candidateTemplate = ['# 候选公理 · 测试', '', '## 命题', '', '秩序与混乱会互相转化，各自演化出不同的结构', '', validBody, '## 来源法', '', ...['一','二','三','四','五'].map(n => `- [法${n}](../insights/法${n}.md)`), '', contextSection(sourceContext).trimEnd(), '', versionsSection(candidateVersions).trimEnd(), ''].join('\n');
 	const conflictName = '正式道冲突';
 	const conflictExisting = '# 道 · 原有内容\n';
 	await writeFile(path.join(candDir, `${conflictName}.md`), candidateTemplate, 'utf8');
@@ -564,7 +573,7 @@ ok(badRel2.status === 400, 'skillfile rejects backslashes in the relative path')
 	await writeFile(path.join(candDir, `${retiredName}.md`), candidateTemplate, 'utf8');
 	const retiredResult = await tpost('/api/memory-org/axiom-action', { action: 'confirm', name: retiredName });
 	ok(retiredResult.status === 400 && await readFile(path.join(candDir, `${retiredName}.md`), 'utf8') === candidateTemplate, '来源法已取代时拒绝转正');
-	await writeFile(path.join(root, 'insights', '法五.md'), '# 法\n', 'utf8');
+	await writeFile(path.join(root, 'insights', '法五.md'), lawText, 'utf8');
 
 	const shapeName = '形态不符候选';
 	const badShape = candidateTemplate.replace(validBody, '## 依据展开\n\n简短正文。\n\n');

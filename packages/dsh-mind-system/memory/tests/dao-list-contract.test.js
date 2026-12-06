@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { apply } from '../server.js';
 import { resolveDshRoot } from '../src/host.js';
+import { contextSection, versionsSection, sourceVersions } from '../src/source-context.js';
+const sourceContext = { genesis: { original_problem: 'problem', origin_reference_frame: 'frame', explicit_premises: ['premise'], unknown_boundaries: [], creator_context: 'unknown' }, validated_in: [], invalidated_in: [], last_context_check: '2026-12-06T00:00:00Z' };
 
 // Use the installed host's compiler (via apply) and runtime output validator.
 // Missing host dependencies fail this suite instead of silently skipping it.
@@ -28,7 +30,7 @@ async function fixture(t) {
   const tools = new Map();
   const admissions = [];
   const noop = () => {};
-  const valves = { negativeRules: async () => [], upward: () => undefined,
+  const valves = { negativeRules: async () => [], upward: () => undefined, validateGenesis: () => ({ ok: true, missing_fields: [] }),
     downward: (...args) => { admissions.push(args); return { admitted: true }; } };
   const ctx = { tools: { register: (tool) => { tools.set(tool.name, tool); return noop; } },
     systemPrompt: { getSectionOrder: () => 2900, section: () => noop }, on: () => noop,
@@ -138,7 +140,10 @@ for (const code of ['EACCES', 'ENOENT']) {
 async function seedLaws(root) {
   const sources = ['law-a', 'law-b', 'law-c', 'law-d', 'law-e'];
   await fs.mkdir(path.join(root, 'insights'), { recursive: true });
-  for (const name of sources) await fs.writeFile(path.join(root, 'insights', `${name}.md`), `# ${name}\n`);
+  await fs.mkdir(path.join(root, 'functions'), { recursive: true });
+  for (const name of ['alpha', 'zebra']) await fs.writeFile(path.join(root, 'functions', `${name}.md`), '# source\n');
+  const versions = await sourceVersions(root, 'functions', ['alpha', 'zebra']);
+  for (const name of sources) await fs.writeFile(path.join(root, 'insights', `${name}.md`), `# ${name}\n\n> 来源：[functions/alpha.md](../functions/alpha.md)、[functions/zebra.md](../functions/zebra.md)\n\n${contextSection(sourceContext)}\n${versionsSection(versions)}`);
   return sources;
 }
 
@@ -146,7 +151,7 @@ for (const status of ['candidate', 'active']) {
   test(`${status} write validates and renders; required evidence and admission remain enforced`, async (t) => {
     const f = await fixture(t);
     const sources = await seedLaws(f.root);
-    const args = { status, name: 'fixture', proposition, body, extractedFrom: sources };
+    const args = { status, name: 'fixture', proposition, body, extractedFrom: sources, source_context: sourceContext, source_versions: await sourceVersions(f.root, 'insights', sources) };
     const { value, text } = await f.execute(args);
     assert.equal(f.admissions.length, 1);
     const required = status === 'active'

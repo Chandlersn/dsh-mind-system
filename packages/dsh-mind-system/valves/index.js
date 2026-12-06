@@ -32,7 +32,22 @@ import {
 	admitUpward,
 	checkPrinciple,
 	isExternallyVerifiable,
+	validateGenesis,
 } from './src/predicates.js';
+
+const genesisSchema = {
+	type: 'object', additionalProperties: false,
+	properties: {
+		original_problem: { type: 'string' }, origin_reference_frame: { type: 'string' },
+		explicit_premises: { type: 'array', items: { type: 'string' } },
+		unknown_boundaries: { type: 'array', items: { type: 'string' } }, creator_context: { type: 'string' },
+	},
+};
+const sourceContextSchema = {
+	type: 'object', additionalProperties: false,
+	properties: { genesis: genesisSchema, validated_in: { type: 'array', items: { type: 'string' } },
+		invalidated_in: { type: 'array', items: { type: 'string' } }, last_context_check: { type: 'string' } },
+};
 import { mergeThresholds, canCalibrate, MIN_CALIBRATION_SAMPLES, DEFAULT_LAYERS, DEFAULT_THRESHOLDS } from './src/thresholds.js';
 import {
 	appendDecision,
@@ -303,6 +318,7 @@ export function createRuntime(options = {}) {
 		storageDir,
 		thresholds,
 		layers,
+		validateGenesis,
 		reviewDistillation: distillation.review,
 		governedDistillationFeatures: distillation.governedFeatures,
 		/** Append the runtime observation after its local meta check has committed. */
@@ -777,11 +793,27 @@ export function createRuntime(options = {}) {
 			return verdict;
 		},
 		async matchNegative(text) {
+			const matched = await this.matchNegativeDetails(text);
+			return matched === undefined ? undefined : matched.map(rule => rule.id);
+		},
+		async matchNegativeDetails(text) {
 			const rules = await readNegativeRules(storageDir);
 			const hits = matchNegativeRules(rules, text);
 			// IV-3：命中即记一笔"这条规则还在生效"。写失败不影响拦截本身
 			// （记账是附加能力），但沉底判据会因缺流水而保守不沉底。
-			if (Array.isArray(hits) && hits.length) void appendRuleTrigger(storageDir, { ruleIds: hits });
+			if (Array.isArray(hits) && hits.length) {
+				void appendRuleTrigger(storageDir, { ruleIds: hits });
+				for (const rule of rules.filter(item => hits.includes(item?.id))) {
+					const genesis = rule.source_context?.genesis;
+					const hasGenesis = validateGenesis(genesis).ok;
+					const missingReason = genesis == null ? 'no_genesis' : 'incomplete_genesis';
+					await appendTrace(storageDir, { source: 'negative_rule_match', rule_usage: {
+						rule_id: String(rule.id), rule_version: String(rule.revisions ?? rule.version ?? 'unknown'),
+						current_context: 'unknown', genesis_context: hasGenesis ? genesis.origin_reference_frame : missingReason, context_delta: null,
+						context_status: 'unknown', context_mismatch: null, mismatch_reason: hasGenesis ? 'current_context_unknown' : missingReason,
+					} });
+				}
+			}
 			// IV-1 灰度转正：命中攒够阈值 → staged 转 full。只在这里做，因为
 			// 「被真实语料命中过」是转正唯一正当依据；定时器或人工批量转正
 			// 都会绕开这条证据。失败静默：转正不成功只是继续 staged，不影响拦截。
@@ -807,7 +839,7 @@ export function createRuntime(options = {}) {
 					}
 				})();
 			}
-			return hits;
+			return hits === undefined ? undefined : rules.filter(rule => hits.includes(rule?.id));
 		},
 		/** IV-3 检索沉底规则（反例资产）：不参与拦截，但可查。 */
 		async sunkNegativeRules() {
@@ -1501,6 +1533,8 @@ export function apply(ctx, config = {}, overrides = {}) {
 					constraints: { type: 'array', items: { type: 'string' }, description: 'down：已具体化的可执行约束（空 = 未具体化，拒）。' },
 					touches_axiom: { type: 'boolean', description: 'down：是否触及公理语义（true → human_gate）。' },
 					// up 通用
+					genesis: genesisSchema,
+					source_context: sourceContextSchema,
 					kind: { type: 'string', enum: ['positive', 'negative'], description: 'up：正向候选或负向候选。' },
 					rule_type: { type: 'string', enum: ['skill', 'criterion', 'axiom'], description: 'up 正向：规则类型。' },
 					negative_type: { type: 'string', enum: ['forbidden_skill', 'invalidated_criterion', 'out_of_scope_scenario', 'weakened_axiom'], description: 'up 负向：负向规则类型。' },
@@ -1595,6 +1629,7 @@ export function apply(ctx, config = {}, overrides = {}) {
 			keywords: { type: 'array', items: { type: 'string' }, description: '下行匹配关键词：候选路径描述包含任一词即命中拦截。选具体词，避免误杀。' },
 			layer: { type: 'string', description: '规则所属层（如 L2）。' },
 			source: { type: 'string', description: '确认来源（如用户原话摘要、trace id）。' },
+			source_context: sourceContextSchema,
 		},
 		output: { schema: { type: 'json' }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v, null, 2) }] },
 		async execute(args) {
@@ -1884,4 +1919,4 @@ export function probe() {
 
 export const healthProbe = { probe };
 
-export { admitDownward, admitUpward, checkPrinciple, isExternallyVerifiable, mergeThresholds, DEFAULT_LAYERS, DEFAULT_THRESHOLDS, governanceRound, referenceCoverage, validateClassification };
+export { admitDownward, admitUpward, validateGenesis, checkPrinciple, isExternallyVerifiable, mergeThresholds, DEFAULT_LAYERS, DEFAULT_THRESHOLDS, governanceRound, referenceCoverage, validateClassification };

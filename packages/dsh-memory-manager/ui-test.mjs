@@ -198,8 +198,8 @@ const fixtures = {
 			// The false/unknown variants are rendered by overriding this fixture.
 			activation: { available: true, reason: '', detail: '' },
 			memory: [
-				{ name: 'detached-restart', description: '会话跑在宿主内时用分离进程延迟重启', status: 'active', scope: 'global', scopeProject: '', kind: 'memory', tier: 'general', why: '通用：跨 3 个项目使用、参数改写率 5%', uses: 12, last: Date.now() - 86400000, reusedAfterRewrite: true, dir: 'C:/x/.dsh/skills/detached-restart', files: [{ rel: '', name: 'SKILL.md', bytes: 4056 }, { rel: 'scripts/restart-relay.mjs', name: 'restart-relay.mjs', bytes: 5127 }] },
-				{ name: 'draft-skill', description: '一个还没转正的候选', status: 'candidate', scope: 'project', scopeProject: 'demo', kind: 'memory', tier: 'experiment', why: '候选：尚未通过质量闸门，使用次数不能替代批准', uses: 0, last: 0, dir: 'C:/x/.dsh/skills/draft-skill', files: [{ rel: '', name: 'SKILL.md', bytes: 300 }] },
+				{ name: 'detached-restart', description: '会话跑在宿主内时用分离进程延迟重启', status: 'active', source: 'user-dsh', scope: 'global', scopeProject: '', kind: 'memory', tier: 'general', why: '通用：跨 3 个项目使用、参数改写率 5%', uses: 12, last: Date.now() - 86400000, reusedAfterRewrite: true, dir: 'C:/x/.dsh/skills/detached-restart', files: [{ rel: '', name: 'SKILL.md', bytes: 4056 }, { rel: 'scripts/restart-relay.mjs', name: 'restart-relay.mjs', bytes: 5127 }] },
+				{ name: 'draft-skill', description: '一个还没转正的候选', status: 'candidate', source: 'user-dsh', scope: 'project', scopeProject: 'demo', kind: 'memory', tier: 'experiment', why: '候选：尚未通过质量闸门，使用次数不能替代批准', uses: 0, last: 0, dir: 'C:/x/.dsh/skills/draft-skill', files: [{ rel: '', name: 'SKILL.md', bytes: 300 }] },
 			],
 			host: [
 				{ name: 'skill-creator', description: 'Guide for creating effective skills.', source: 'user-dsh', kind: 'host', dir: 'C:/x/.dsh/skills/skill-creator', files: [{ rel: '', name: 'SKILL.md', bytes: 17957 }, { rel: 'scripts/init_skill.py', name: 'init_skill.py', bytes: 11627 }, { rel: 'scripts/quick_validate.py', name: 'quick_validate.py', bytes: 2165 }] },
@@ -463,8 +463,16 @@ ok(overview.includes('data-dmo="arch-canvas"') && !overview.includes('data-dmo="
 ok(overview.includes('能力台账') && overview.includes('技能库'), 'the added capability/skill cards label their zones');
 ok(overview.includes('WARN 1') && overview.includes('体检有提示'), 'health warning remains actionable');
 ok(overview.includes('[WARN] TEMP: functions/beta.md 冷记忆'), 'the health list renders every problem from overview.results');
-// 月/周折叠口径变更（2026-11）：counts.daily 含归档月（3 日 + 1 月归档 = 4）。
-ok(overview.includes('2 功能 · 1 思想 · 0 道 · 0 能力 · 1 技能 · 4 日线索'), 'header summarises every zone (daily count includes archive months)');
+ok(overview.includes('1 项体检警告待查看') && overview.includes('data-dmo="nav-count-daily">4'), 'header shows health status and daily count remains in navigation');
+ok(!overview.includes('data-dmo="decision-card"') && overview.includes('体检有提示') && overview.includes('收件箱 · 未处理 1'), 'health and inbox remain in their original locations without a decision card');
+ok(overview.includes('data-dmo="arch-list"') && !overview.includes('条未知连线') && overview.includes('flow-unknown muted dashed'), 'architecture keeps the narrow list and shows unknown edges without a separate control');
+{
+	const panel = panelWithState({ kind: 'zone', zone: 'functions' }, fixtures);
+	const warning = panel.nodes.find(node => node.props?.['data-dmo'] === 'statusbar-warn');
+	ok(warning?.type === 'button', 'warning status is actionable');
+	warning?.props.onClick();
+	ok(panel.changes.some(change => change.slot === HOOKS.diagnosticsOpen && change.value === true) && panel.changes.some(change => change.slot === HOOKS.view && change.value?.kind === 'arch'), 'warning opens architecture diagnostics');
+}
 // Consensus + environment constants (5.28.0): the two prose blocks of MEMORY.md
 // that the index tables do not carry are surfaced on the overview.
 const indexPage = render({ kind: 'file', zone: '', name: null });
@@ -492,8 +500,8 @@ ok(!overview.includes('data-dmo="daily-trend"'), 'compact diagnostics omit the s
 	}));
 	const missing = panel({ initialized: true });
 	const zero = panel({ initialized: true, counts: { functions: 0, insights: 0, dao: 0, capabilities: 0, skills: 0, daily: 0 }, failCount: 0, warnCount: 0, results: [] });
-	ok(missing.includes('未知 功能 · 未知 思想') && missing.includes('FAIL 未知') && missing.includes('WARN 未知') && missing.includes('体检状态未知') && !missing.includes('体检全通过'), 'missing panel counts and health remain unknown in header and card');
-	ok(zero.includes('0 功能 · 0 思想') && zero.includes('无 FAIL') && zero.includes('无警告') && zero.includes('体检正常'), 'explicit zero panel counts and health render as zero and healthy');
+	ok(missing.includes('体检结果未知') && missing.includes('FAIL 未知') && missing.includes('WARN 未知') && missing.includes('体检状态未知') && !missing.includes('体检全通过'), 'missing health remains unknown in header and card');
+	ok(zero.includes('体检通过 · 收件箱 1 条待处理') && zero.includes('无 FAIL') && zero.includes('无警告') && zero.includes('体检正常'), 'zero health counts and open inbox render accurately');
 }
 
 // --- zone list --------------------------------------------------------------
@@ -664,7 +672,7 @@ ok(count(skillMem, 'data-dmo="skill-toggle"') === 2, 'every crystallized row car
 ok(count(skillMem, 'dmo-switch on') === 1, 'exactly one switch renders ON (the active skill)');
 // Switch titles reflect lifecycle AND the backend activation fact (not a
 // client-side guess). Default fixture has available:true → normal titles.
-ok(count(skillMem, 'title="停用（retire）"') === 1 && count(skillMem, 'title="启用（activate）"') === 1, 'with available:true, switch titles reflect each row\'s lifecycle');
+ok(count(skillMem, 'title="停用"') === 1 && count(skillMem, 'title="启用"') === 1, 'with available:true, switch titles reflect each row\'s lifecycle');
 {
 	const skillsData = fixtures['/api/memory-org/skills?v=0'].data;
 	const renderSkills = (activation) => {
@@ -679,7 +687,7 @@ ok(count(skillMem, 'title="停用（retire）"') === 1 && count(skillMem, 'title
 	const detail = '宿主尚无绑定技能版本和任务的独立执行验收证据';
 	const falseView = renderSkills({ available: false, reason: 'verified_skill_execution_unavailable', detail });
 	ok(falseView.includes(`title="${detail}`) && falseView.includes(detail) && falseView.includes('data-dmo="skill-activation-note"'), 'available:false disables activate with the backend detail as title and visible reason');
-	ok(falseView.includes('title="停用（retire）"'), 'available:false keeps the active row\'s retire title');
+	ok(falseView.includes('title="停用"'), 'available:false keeps the active row\'s retire title');
 	const unknownView = renderSkills(undefined);
 	ok(unknownView.includes('title="可用性状态未知') && unknownView.includes('data-dmo="skill-activation-note"'), 'missing activation renders an explicit unknown title and note, never a fake "启用" affordance');
 	const nonBoolView = renderSkills({ available: 'yes', reason: '', detail: '不可信文案' });

@@ -33,7 +33,8 @@
 以“目录里可见的技能现在能否交付”为例。用 `clis_bridge_explore` 提交两条假设，一条只看目录，另一条也检查来源当前是否获准。可选的 `frame` 记录观察者 `observer` 和判定条件 `criterion`。例如观察者为“宿主调用入口”，判定条件为“本次调用交付了指定版本的正文”。每个案例用 `evidence_ref` 指向对应记录。
 
 - 在发现组提交目录状态相同、实际结果不同的两例，检查仅凭目录能否预测交付结果。
-- 将旧假设的 ID 填入 `baseline_id`，在验证组加入两类新案例：来源暂停时两条规则预测不同，来源获准时两条规则都预测交付。分别核对改判与保留的结果，也保留新规则预测错误的记录。
+- 将旧假设的 ID 填入 `baseline_id`。发现组打平时，用标记为 `selection` 的单列案例比较基线并选出候选。
+- 用另外的 `validation` 案例检验选出的候选。覆盖来源暂停时的改判和来源获准时保留的交付结果，并记录候选预测错误的案例。
 - 报告比较调用方提交的预测和观测。要验证规则已被采用，还需后续任务读取该版本的记录；要验证效果，还需核对预先约定的任务结果。
 
 ## 从结构判断到结果回填
@@ -43,7 +44,7 @@
 | `clis_classify` | 先判结构。除类型与依据外，还可读 `bridge_context` 中需要复核的中间环节。 |
 | `clis_plan` | 用同一组描述与四问比较策略，查看 `paths` 中各条候选的评分、步骤与可执行状态。用 `forbidden_actions` 排除指定动作。 |
 | `clis_run` | 记录首次判断，或关联上一次尝试的实际结果。查看 `problem_key`、`actions`、`history` 和 `event`。 |
-| `clis_bridge_explore` | 有多个中间环节能解释同一现象时，提交 2–4 个假设与最多 24 个案例。用发现组筛选，再用单列的验证组区分候选。`candidate_supported` 表示提交的预测与观测满足对照条件。 |
+| `clis_bridge_explore` | 提交 2–4 个假设与最多 24 个案例。用发现组筛选，打平时可用选择组和基线决胜。`candidate_supported` 要求选定的候选通过独立验证组。 |
 | `clis_event_feedback` | 将同一次运行的 `event.producerId` 和 `event.eventId` 传为 `producerId` 和 `eventId`，查询该事件的技术消费状态。 |
 | `clis_probe` | 查看本轮插件覆盖和发现，支持用 `only` 精确筛选来源 ID。 |
 | `clis_metrics` | 查看重复失败提示的记录、跳过原因和后续调用。可单独运行内存自检。 |
@@ -51,6 +52,20 @@
 例如，用上面的扩缩容描述调用 `clis_run`，加上 `last_outcome: "not_tried"` 建立基线。独立实施一次获授权的调整并观测负载后，再用相同的描述与作答调用，传 `last_outcome: "achieved"` 或 `"failed"`，并在 `last_detail` 写明实际变化。历史键取决于规范化后的描述及四项作答。
 
 `actions.observed` 是需要采集的观测，`actions.blocked_writes` 是被拦下的写动作。`allow_writes` 按动作名放行内置执行器的回执；这个执行器没有连接你的服务去读取负载或更改容量。`signal_type` 描述本轮规划，业务效果取决于实际观测。运行历史保存在 DSH 数据目录的 `storages/clis-history.json`。`event.status: "persisted_pending"` 表示事件已写入 `storages/clis-events.sqlite`；`persistence_failed` 时查看事件错误。
+
+## 情境适配输入
+
+`checkCausalChainIntegrity` 由 `dsh-clis`、`dsh-clis/strategy` 和 `dsh-clis/strategies/causal-chain-integrity` 导出，是函数接口，不是注册工具。可在原有 `bridge_evidence` 中传入 `context_adaptation`：
+
+```js
+context_adaptation: {
+  from_context: 'production',
+  to_context: 'delivery',
+  adaptation: { status: 'required', evidence_ref: 'case:1', missing_intermediate: 'approval' }
+}
+```
+
+两端情境不同且证据表明需要适配时，返回 `context_construct_first` 和非空 `missing_intermediate`；已完成适配可声明 `status: 'complete'` 与非空 `evidence_ref`。两端相同无需 `adaptation`。传入对象但情境或必要的适配证据缺失时阻断；省略整个对象沿用原判定。已有 `blocked`、`construct_first` 和未展开环节的阻断优先，输入及证据引用均为调用方声明，引用本身不验证事实。
 
 ## 重复失败提示与指标
 

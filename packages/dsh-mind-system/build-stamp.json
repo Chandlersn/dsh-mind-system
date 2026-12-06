@@ -9,11 +9,11 @@
     },
     "clis/README.md": {
       "source": "dsh-clis/README.md",
-      "sha256": "1f630feb87212c0facdfceda778315d13b72410b4adc0c84cac270072878d099"
+      "sha256": "8b42d920ad57248e49861576724ca2b8c9e1ecad3e9ea1052fcf98fb9fdfe26a"
     },
     "clis/causal-chain-integrity.test.js": {
       "source": "dsh-clis/causal-chain-integrity.test.js",
-      "sha256": "b19c1cbb42dff31011703660ed02bcfe4ea24f9c94221c167c403cf2d2ebda57"
+      "sha256": "b51f0e2220e5e8a08bed3c062798256c7da3ced92ad43e2ea2ca8c868fc43a53"
     },
     "clis/chunk-ABIG4ZRO.js": {
       "source": "dsh-clis/chunk-ABIG4ZRO.js",
@@ -45,7 +45,7 @@
     },
     "clis/clis-entry.test.js": {
       "source": "dsh-clis/clis-entry.test.js",
-      "sha256": "b49cb205f899c4768a006bb017605c472d11dc64c736b3ecbb6d4e9870bd5535"
+      "sha256": "87ec9d185b93e027ad741024e45b9499bf40a75ec1a1f5e8131e8e5072b48032"
     },
     "clis/clis-event-store.js": {
       "source": "dsh-clis/clis-event-store.js",
@@ -73,7 +73,7 @@
     },
     "clis/index.js": {
       "source": "dsh-clis/index.js",
-      "sha256": "8c04ebfa0e9437005a5a79135f8e28c152fb77efe7563388a6a3a6a5c7a619a4"
+      "sha256": "7b3aad40be53fa9fe6e52f0f8db6e3db3f658492c98c9d600b01c0d139338003"
     },
     "clis/locale/classifier/en.json": {
       "source": "dsh-clis/locale/classifier/en.json",
@@ -125,7 +125,7 @@
     },
     "clis/src/strategies/causal-chain-integrity.js": {
       "source": "dsh-clis/src/strategies/causal-chain-integrity.js",
-      "sha256": "a98bc2d3ded1d51e6c3259a368c11a269b521a6c4ed69181b7e4fcabfe8a5d62"
+      "sha256": "ec896ed8d45d2af854653ed497d93c8b5df603ac34b1db4f2ba1ba057f74a8bb"
     },
     "memory/.gitattributes": {
       "source": "dsh-memory-manager/.gitattributes",
@@ -145,15 +145,15 @@
     },
     "memory/api-test.mjs": {
       "source": "dsh-memory-manager/api-test.mjs",
-      "sha256": "04888aaf945fda15c4bcbdf315317abb1676c09dd5913b56c473dbcf68ec166d"
+      "sha256": "9af0fbe93dfd3020291a2dadfe6f5f89681f9ddc82c4e5cc2873557013975050"
     },
     "memory/client.js": {
       "source": "dsh-memory-manager/client.js",
-      "sha256": "48d89f25593c59c3aeb08cff227dd91a4d5b22effb8e0ba6ac143452e5aafea4"
+      "sha256": "fbafd6dec0befa8ede6ff335b757b1dbd7b5152302be7f88773a752e6d2a554a"
     },
     "memory/harness-test.mjs": {
       "source": "dsh-memory-manager/harness-test.mjs",
-      "sha256": "cf456bc98ea3a679eecfbd27fa6c70b6fb17d4b2b0d3b1b2bfd3af7bbcaf4073"
+      "sha256": "ffd6966fe1436a7299105afbf2c6887f7dab13f0583071feb3b939ffba0e9ecf"
     },
     "memory/health-inbox.js": {
       "source": "dsh-memory-manager/health-inbox.js",
@@ -177,7 +177,7 @@
     },
     "memory/server.js": {
       "source": "dsh-memory-manager/server.js",
-      "sha256": "dd8c0b142346f0336860ba7a2884fde55c5299e8815b2fdbf02593ab28976f44"
+      "sha256": "ce9491c10321f89e0c78e416e0b6c59e689ba95e2f4fa67854a437a7663c4f8c"
     },
     "memory/src/activity-health-check.js": {
       "source": "dsh-memory-manager/src/activity-health-check.js",
@@ -239,6 +239,10 @@
       "source": "dsh-memory-manager/src/dao-shape.js",
       "sha256": "282fc35a7f73ff20da75bebb408ff3c80a321948a9271c452eed0d48e0cfa023"
     },
+    "memory/src/dedupe-admission.js": {
+      "source": "dsh-memory-manager/src/dedupe-admission.js",
+      "sha256": "8d9a28db78f638d9bc0fb8da112914e6621ca385ed5030f142d717c219116f4c"
+    },
     "memory/src/distill-review-tool.js": {
       "source": "dsh-memory-manager/src/distill-review-tool.js",
       "sha256": "917b34cd96090fb5453a4f478efb191e764ad6d452d0b1b2fb4960b3f7f0c0d8"
@@ -249,7 +253,7 @@
     },
     "memory/src/distill-scan.js": {
       "source": "dsh-memory-manager/src/distill-scan.js",
-      "sha256": "01f4d39014fe6ed955a945c5f4698afd0e7888cfa684aeab3bf7ca8c98e07fe1"
+      "sha256": "80065435db545974f0bed0cdfb72ee93302478b024a60126f4e2594a4b7046b2"
     },
     "memory/src/distillation-governance.js": {
       "source": "dsh-memory-manager/src/distillation-governance.js",
@@ -257,7 +261,7 @@
     },
     "memory/src/f11-gate.js": {
       "source": "dsh-memory-manager/src/f11-gate.js",
-      "sha256": "d14bfaa44c383c909f992b0c99bc46737628f460e60c66e3e0e729c70353878a"
+      "sha256": "28a3282659b30186dc3f375dd6cb8e9556eb613624c4e7683d03b99548770c86"
     },
     "memory/src/graph-runtime.js": {
       "source": "dsh-memory-manager/src/graph-runtime.js",
@@ -337,11 +341,11 @@
     },
     "memory/src/recall-sag.js": {
       "source": "dsh-memory-manager/src/recall-sag.js",
-      "sha256": "3ca418a0075c83caf58098f269ace2188c58c703d48a6b05548472f056f040a2"
+      "sha256": "93b7c398fe539b40b2b15e7907a57588cc4f500b74cef9afb3bddeb312892b22"
     },
     "memory/src/recall.js": {
       "source": "dsh-memory-manager/src/recall.js",
-      "sha256": "1a5be2b3b423b45047491f29cf919981437a66b19e51a2d2a88cf1dc4e5f253b"
+      "sha256": "0441b3ed4813fe020f5ef154b593e3d09a4bd7b4b5b83768750221f9d68ed897"
     },
     "memory/src/reload.js": {
       "source": "dsh-memory-manager/src/reload.js",
@@ -371,6 +375,10 @@
       "source": "dsh-memory-manager/src/skill-publication.js",
       "sha256": "302fe6135aab891a22bb58ec8d25906842938aa0a41822aba0438c6063534585"
     },
+    "memory/src/source-context.js": {
+      "source": "dsh-memory-manager/src/source-context.js",
+      "sha256": "48cfc835126a0fc9b604ef633fc36c8cfcbe487bdf83cdaf69795fe7e38531a7"
+    },
     "memory/src/stage.js": {
       "source": "dsh-memory-manager/src/stage.js",
       "sha256": "64c41b9fd4dd7f39c7c7ee39bb089e9e3e0691a3254d1f123de95b3910d19824"
@@ -378,6 +386,10 @@
     "memory/src/summary-reconcile.js": {
       "source": "dsh-memory-manager/src/summary-reconcile.js",
       "sha256": "c31269a710449e5be3e45e488d454bce9ea94d1893f09315fd0f91688cc58d58"
+    },
+    "memory/src/task-focus.js": {
+      "source": "dsh-memory-manager/src/task-focus.js",
+      "sha256": "1320ac189338868a38977be0ce6c1596155955011dd0614f56dfeb0fbed8a5ea"
     },
     "memory/src/usage-correlation-reader.js": {
       "source": "dsh-memory-manager/src/usage-correlation-reader.js",
@@ -397,7 +409,7 @@
     },
     "memory/src/valves-bridge.js": {
       "source": "dsh-memory-manager/src/valves-bridge.js",
-      "sha256": "ff0143b44a1091b17f3eb2dcc6774f03a080e0c9282bbf12be672f7f6f132338"
+      "sha256": "0849950423e0aff4fdcbedd8a5bd330a177ae0040667668f02d9d9a1d32be0cb"
     },
     "memory/src/write-guard.js": {
       "source": "dsh-memory-manager/src/write-guard.js",
@@ -505,7 +517,7 @@
     },
     "memory/tests/client-skill-activation.test.js": {
       "source": "dsh-memory-manager/tests/client-skill-activation.test.js",
-      "sha256": "9d7c14e217436ad864950c3a50d605e502c8e2744f9391f59ccefc4a687c5599"
+      "sha256": "9c172192fc799105af18207b2c1f291807f2302e78b62ecae6dd117a852f2d50"
     },
     "memory/tests/closure-evidence.test.js": {
       "source": "dsh-memory-manager/tests/closure-evidence.test.js",
@@ -585,11 +597,15 @@
     },
     "memory/tests/dao-list-contract.test.js": {
       "source": "dsh-memory-manager/tests/dao-list-contract.test.js",
-      "sha256": "8b893c6489e0baced19ba4eeb138c01784ed558394cbac838ee76d2f3ac8b6c2"
+      "sha256": "ad314ece659a378af31e8f87f8e10c172a9ad7f0c4cebddb14e84ba777dd693b"
     },
     "memory/tests/dao-shape.test.js": {
       "source": "dsh-memory-manager/tests/dao-shape.test.js",
       "sha256": "94455194c08427c00df8d2c420ec696a4631075a4d97348850d11eb442539f6d"
+    },
+    "memory/tests/dedupe-admission.test.js": {
+      "source": "dsh-memory-manager/tests/dedupe-admission.test.js",
+      "sha256": "38b6d97a1986863f4ba6c84c6fbecba5d168826ff948856b55cfdb2382b2d552"
     },
     "memory/tests/delete-cross-process-races.test.js": {
       "source": "dsh-memory-manager/tests/delete-cross-process-races.test.js",
@@ -601,7 +617,7 @@
     },
     "memory/tests/destructive-entry-pause.test.js": {
       "source": "dsh-memory-manager/tests/destructive-entry-pause.test.js",
-      "sha256": "81e68d56f2991d7243214e66a0ae7911ffcc172c15311b4973570ece09660808"
+      "sha256": "cd0e20ae044678b580e649aeb44c44d3414f14c0324c66b0181de296c267e964"
     },
     "memory/tests/distill-archive-sources.test.js": {
       "source": "dsh-memory-manager/tests/distill-archive-sources.test.js",
@@ -609,7 +625,7 @@
     },
     "memory/tests/distill-backlog.test.js": {
       "source": "dsh-memory-manager/tests/distill-backlog.test.js",
-      "sha256": "b069a32e445bfb39469ad3aa317303e25f4489fd679717d7561f6b6358df2537"
+      "sha256": "8e80d45310b20eb6aaf62d09a8468c06604c8afe0a7e772bb9a3a6637873b3bc"
     },
     "memory/tests/distill-fixture.js": {
       "source": "dsh-memory-manager/tests/distill-fixture.js",
@@ -629,7 +645,7 @@
     },
     "memory/tests/f11-entry-gate.test.js": {
       "source": "dsh-memory-manager/tests/f11-entry-gate.test.js",
-      "sha256": "9ecc587dee63e115c1a2fde2d33d5e9000bd8029f220c254611cb27a75aef2be"
+      "sha256": "961070e2d446f352ac717f8140766d7a1e1cea3781a9a5cb49f85cf5c03fe93d"
     },
     "memory/tests/federation-check-readonly.test.js": {
       "source": "dsh-memory-manager/tests/federation-check-readonly.test.js",
@@ -913,15 +929,19 @@
     },
     "memory/tests/recall-relevance.test.js": {
       "source": "dsh-memory-manager/tests/recall-relevance.test.js",
-      "sha256": "4808bad333028cb9c6e7fa2dcd4a022df3fba9ee6947d572de1cec00e0941543"
+      "sha256": "30230c3a668eb3be356c5c036fd039e020ad6c9770b673c383cdb0f7b5f44ef1"
     },
     "memory/tests/recall-rule-isolation.test.js": {
       "source": "dsh-memory-manager/tests/recall-rule-isolation.test.js",
-      "sha256": "2856343b53a6fee6b261ce924e902ad231264354b9adc884761a5007aefaaf33"
+      "sha256": "e7c8dd8b8e1a53bd2a9473d22a3637805dd2e258f24ebeb3a7058c24a18c07f6"
+    },
+    "memory/tests/recall-rule-usage.test.js": {
+      "source": "dsh-memory-manager/tests/recall-rule-usage.test.js",
+      "sha256": "f0f4ed2aa9b0bca5eff1ba492a4253bcf8a8851915a66a6b86a95ed358f342ee"
     },
     "memory/tests/recall-sag.test.js": {
       "source": "dsh-memory-manager/tests/recall-sag.test.js",
-      "sha256": "3d5aace310c6de3c2a0c84e2e800ed7a8ba0db93be852d2ae013112d04f0943b"
+      "sha256": "65d9a65b548f2bca7e7f886cca6ff53255d9df7ba00233dd749ea3d6a78013b8"
     },
     "memory/tests/recall-source-classification.test.js": {
       "source": "dsh-memory-manager/tests/recall-source-classification.test.js",
@@ -929,7 +949,7 @@
     },
     "memory/tests/recall-topic-priority.test.js": {
       "source": "dsh-memory-manager/tests/recall-topic-priority.test.js",
-      "sha256": "34e8c416b898e428a888fe5d7714ac999fdd03049ea80d0c1eb776736c8c9403"
+      "sha256": "e4655f2e2435002a78d399ae01af41b2ab05864e9723e62df1d96901ad7c7236"
     },
     "memory/tests/recall-usage-scan.test.js": {
       "source": "dsh-memory-manager/tests/recall-usage-scan.test.js",
@@ -997,11 +1017,11 @@
     },
     "memory/tests/skill-activation-quality-gate.test.js": {
       "source": "dsh-memory-manager/tests/skill-activation-quality-gate.test.js",
-      "sha256": "6dbb8e9be8d0661c98257c839cd41516ca28efdd16b8c8967a52dea010909d79"
+      "sha256": "d9d206fd99e77749fefc952c8ef0c47746fa9ba0a3f4e701ca5ec0bfa633e89d"
     },
     "memory/tests/skill-activation-route.test.js": {
       "source": "dsh-memory-manager/tests/skill-activation-route.test.js",
-      "sha256": "27fcb56fab49a7dd61e5cd558d789d80593b5b8d131aae013130aa85ad5414a8"
+      "sha256": "b13f99a77b9bebeb3a8255761e238276b5c64e9455ccdd7acce391bd6fef33de"
     },
     "memory/tests/skill-aging.test.js": {
       "source": "dsh-memory-manager/tests/skill-aging.test.js",
@@ -1031,6 +1051,14 @@
       "source": "dsh-memory-manager/tests/skill-sweep.test.js",
       "sha256": "e1c1cc76407ca00ed9cd76adc7e8710cbb6944fa8d66c1e730deb038705b21dc"
     },
+    "memory/tests/source-context-entry.test.js": {
+      "source": "dsh-memory-manager/tests/source-context-entry.test.js",
+      "sha256": "9900c139e1ed6d145f81bdffb007b759c023797c6e59846c5ff242f5f5596122"
+    },
+    "memory/tests/source-context.test.js": {
+      "source": "dsh-memory-manager/tests/source-context.test.js",
+      "sha256": "32d9c9e45e2119810a537d61ba198808edd506b50abf59563576d2b1031c7540"
+    },
     "memory/tests/sse-freshness.test.js": {
       "source": "dsh-memory-manager/tests/sse-freshness.test.js",
       "sha256": "cb76cfcd6aaf6024d0951ee9b115cdd582dd57d769d9eeb37de6204cadd06c89"
@@ -1049,7 +1077,7 @@
     },
     "memory/tests/supersede-safety.test.js": {
       "source": "dsh-memory-manager/tests/supersede-safety.test.js",
-      "sha256": "91edabe69d746f178d51c0c0b3fafebc02d0ecf90026c90670db02892b65eba9"
+      "sha256": "74006155401fcaa295772736159460a4b48b587c33d7df923ea441ad0e098c00"
     },
     "memory/tests/usage-archive-readers.test.js": {
       "source": "dsh-memory-manager/tests/usage-archive-readers.test.js",
@@ -1113,7 +1141,7 @@
     },
     "memory/tests/write-admission-context.test.js": {
       "source": "dsh-memory-manager/tests/write-admission-context.test.js",
-      "sha256": "6f9d60793f8056bf93b0aa85a81bc3b809c88d1d122a806680065150ef973e9d"
+      "sha256": "b1bd3d9575943e6215299d27a7ef370ef892c7fd0fa34c033029768653be5cce"
     },
     "memory/tests/write-failure.test.js": {
       "source": "dsh-memory-manager/tests/write-failure.test.js",
@@ -1145,7 +1173,7 @@
     },
     "memory/ui-test.mjs": {
       "source": "dsh-memory-manager/ui-test.mjs",
-      "sha256": "9025b63ab26eabfca90f473862086d87555fadb620794a3fabc94d61681b7b1f"
+      "sha256": "b5a761a206202ee986f841999ea251c76f526f9000ec8dd4af5f67ba0ad9bb3d"
     },
     "meta/README.md": {
       "source": "dsh-meta-framework/README.md",
@@ -1509,7 +1537,7 @@
     },
     "runtime/src/contracts.js": {
       "source": "dsh-execution-runtime/src/contracts.js",
-      "sha256": "1948b82662344bcd23ed263c05c01cf9e5557103e5265e072eb5666b0a6e0e27"
+      "sha256": "1df03e44896d5bc8b99442cd379afecfe0d87cbd5f25c7b491c80db85d7cc64e"
     },
     "runtime/src/decision-client.js": {
       "source": "dsh-execution-runtime/src/decision-client.js",
@@ -1537,7 +1565,7 @@
     },
     "runtime/src/exceptions.js": {
       "source": "dsh-execution-runtime/src/exceptions.js",
-      "sha256": "403517571a7864696ddb631a21c8bcec9dcfda65e81569f1068a683335090b92"
+      "sha256": "b173df597d0f40b5511c7f92705a4e69d55c9a43daf7d15e9796666d7542d259"
     },
     "runtime/src/executor.js": {
       "source": "dsh-execution-runtime/src/executor.js",
@@ -1545,7 +1573,7 @@
     },
     "runtime/src/f11-ticket.js": {
       "source": "dsh-execution-runtime/src/f11-ticket.js",
-      "sha256": "9c453f72cdbc6413b9f3e53f4312a753b117d95045d6272a0eae48454ea79d43"
+      "sha256": "4a643f155dada0a5d9b5a0b717fce6aceab1e7bef7d6ba75f498f9d850eb8fcf"
     },
     "runtime/src/host-llm-analyzer.js": {
       "source": "dsh-execution-runtime/src/host-llm-analyzer.js",
@@ -1553,7 +1581,7 @@
     },
     "runtime/src/host-plugin.js": {
       "source": "dsh-execution-runtime/src/host-plugin.js",
-      "sha256": "7a613d4680c6b7916e04985579f0e89bee11d8e68574c2fe82777400ebaa32d4"
+      "sha256": "b52fcc8dc3c16b0f7406f15974b4e16086396cdb24ece4f7a2e45e1408099af2"
     },
     "runtime/src/intervention.js": {
       "source": "dsh-execution-runtime/src/intervention.js",
@@ -1577,7 +1605,11 @@
     },
     "runtime/src/mainline-build.js": {
       "source": "dsh-execution-runtime/src/mainline-build.js",
-      "sha256": "8bf327e646ecdaea0722a0ca2264054affd0a738479fd1655c135f0caead3f59"
+      "sha256": "ee9e4a509790c110b4e96e7e4ab710bc467b300b4cae1e18c6922cb7971f2328"
+    },
+    "runtime/src/mainline-context-observer.js": {
+      "source": "dsh-execution-runtime/src/mainline-context-observer.js",
+      "sha256": "45372df345fef3cd407a141eb046284fcc454af11994357e94c6da2e0e84ddd5"
     },
     "runtime/src/mainline-source-watch.js": {
       "source": "dsh-execution-runtime/src/mainline-source-watch.js",
@@ -1585,7 +1617,11 @@
     },
     "runtime/src/meta-evaluation.js": {
       "source": "dsh-execution-runtime/src/meta-evaluation.js",
-      "sha256": "9ef60645f3261416e16aa7f7cae9c30ab9d0d46a0ae4e0112b2afd7d51544399"
+      "sha256": "2c3b60427afcda0e8faec5fed6eaeaf9583d69c89a456f063cc1b3e50f7ded5f"
+    },
+    "runtime/src/native-context-observer.js": {
+      "source": "dsh-execution-runtime/src/native-context-observer.js",
+      "sha256": "254a1e4c1fa244b792fce333d980cb98c3c44971c0abc1a4b916c142161bc7c1"
     },
     "runtime/src/outbox-dispatcher.js": {
       "source": "dsh-execution-runtime/src/outbox-dispatcher.js",
@@ -1593,15 +1629,15 @@
     },
     "runtime/src/pattern-approval.js": {
       "source": "dsh-execution-runtime/src/pattern-approval.js",
-      "sha256": "75ea223b3c736058ad45193b87eae08b4848ebdb6f55b0d31e6acd32a52bc673"
+      "sha256": "9ad48174cf499695a3908df4b88a3b31f5633280ebc7ccfb605493a5bb6f92ee"
     },
     "runtime/src/pattern-resolver.js": {
       "source": "dsh-execution-runtime/src/pattern-resolver.js",
-      "sha256": "effb18b3a6e399357d4f385145c14457ee018897dcbf87e7534635f1ba89daf7"
+      "sha256": "9c00bfa3634a43111e0b5c319ca85a2fa679d1b58393df1352176dd9b422bb59"
     },
     "runtime/src/pattern-runtime.js": {
       "source": "dsh-execution-runtime/src/pattern-runtime.js",
-      "sha256": "900101d04dd8e29b78b1d0f136c4db6ec44367ee69c078e4d3f2d8e08224b38a"
+      "sha256": "863c49f6b317857b85073ca876424448fe244ce29fa2d71bbb4bbda9a826103a"
     },
     "runtime/src/phase1-contract.js": {
       "source": "dsh-execution-runtime/src/phase1-contract.js",
@@ -1609,7 +1645,7 @@
     },
     "runtime/src/plugin.js": {
       "source": "dsh-execution-runtime/src/plugin.js",
-      "sha256": "673436955af95b19b12ebaeda75e9e380c765af184c3ca773bba8e4a033b0209"
+      "sha256": "1d7258e3c9cc1ad28f60c8d30eea8502771eaea681c5224311a01972f9027298"
     },
     "runtime/src/probes.js": {
       "source": "dsh-execution-runtime/src/probes.js",
@@ -1637,7 +1673,7 @@
     },
     "runtime/src/scheduler.js": {
       "source": "dsh-execution-runtime/src/scheduler.js",
-      "sha256": "8d152225f28c5b83a1bfe085535a13efaabb5784e5f4be07d3bd3007739966d8"
+      "sha256": "7303b07cea62c2c7076085611cd7131a5c7cda889fd0241fb696092ca254c263"
     },
     "runtime/src/skill-tasks.js": {
       "source": "dsh-execution-runtime/src/skill-tasks.js",
@@ -1649,11 +1685,11 @@
     },
     "runtime/src/store.js": {
       "source": "dsh-execution-runtime/src/store.js",
-      "sha256": "868ed56bee67ce79596df3f32ffc26398fe0f812d73df9922cf5ff75cb57ac7b"
+      "sha256": "cc33965237689e84397880a1ef68d780287297625d7e1f51f40eb259d72d521f"
     },
     "runtime/src/valve-bridge.js": {
       "source": "dsh-execution-runtime/src/valve-bridge.js",
-      "sha256": "c447f409ba4e355a6173f8800c1b402ce6acb28e699d3a947386d66a5d0a394b"
+      "sha256": "5c64c1ff282887528219585cf3893c851aa260b001fd95166e9a60b85fa195cb"
     },
     "runtime/src/verifier-primitives.js": {
       "source": "dsh-execution-runtime/src/verifier-primitives.js",
@@ -1761,11 +1797,15 @@
     },
     "runtime/test/f11-ticket.test.js": {
       "source": "dsh-execution-runtime/test/f11-ticket.test.js",
-      "sha256": "97bbef8ae9a9ecbd9624ddf9077bdbb1123a3df47cf99f0a636924c412f5038e"
+      "sha256": "1c506d70f2d57657c03bcf9edc0ceb2f9968afdde4c42cbec754f2f03dc16ba6"
     },
     "runtime/test/helpers/host.js": {
       "source": "dsh-execution-runtime/test/helpers/host.js",
       "sha256": "39ac90f37471e5c8236dc9240a85f36ab855270d07732da64318efdbd1dccfc6"
+    },
+    "runtime/test/helpers/pattern-context.js": {
+      "source": "dsh-execution-runtime/test/helpers/pattern-context.js",
+      "sha256": "10f683348249a50fb49873f24cc01a374e7bcad82dcbb63e85aeb4bfc47facfe"
     },
     "runtime/test/helpers/phase1-analysis.js": {
       "source": "dsh-execution-runtime/test/helpers/phase1-analysis.js",
@@ -1849,7 +1889,23 @@
     },
     "runtime/test/mainline-build.test.js": {
       "source": "dsh-execution-runtime/test/mainline-build.test.js",
-      "sha256": "04d7cb4e6da3360dfa1b985702213dc2f6451ac21afec2e4c1c8a7d65840f87b"
+      "sha256": "3b355880f1a83a57f53be4d0c2ce1c4fcaffb5686e1eb5f86bb8a445e60678a1"
+    },
+    "runtime/test/mainline-context-history.test.js": {
+      "source": "dsh-execution-runtime/test/mainline-context-history.test.js",
+      "sha256": "87483352aa136568c1cf11054082202b558fdba05a14d1d7b3a3e1baa8a1eb79"
+    },
+    "runtime/test/mainline-context-host.test.js": {
+      "source": "dsh-execution-runtime/test/mainline-context-host.test.js",
+      "sha256": "c54a58af866608d1bb09fa0fdb54b7d579c1f0edda74c4a79ef02a092d69231a"
+    },
+    "runtime/test/mainline-context-observation.test.js": {
+      "source": "dsh-execution-runtime/test/mainline-context-observation.test.js",
+      "sha256": "b4e5c584fb69d2fb7a70fac17b3c14892346f105989097b0d62b17ee48f2ef71"
+    },
+    "runtime/test/mainline-context-observer.test.js": {
+      "source": "dsh-execution-runtime/test/mainline-context-observer.test.js",
+      "sha256": "4013ad1f9e236c58fbf7ee45c38e22c562f476e90df3b113c89fd146a2c73955"
     },
     "runtime/test/mainline-source-watch.test.js": {
       "source": "dsh-execution-runtime/test/mainline-source-watch.test.js",
@@ -1857,7 +1913,23 @@
     },
     "runtime/test/meta-evaluation.integration.test.js": {
       "source": "dsh-execution-runtime/test/meta-evaluation.integration.test.js",
-      "sha256": "f046c1d6294f450f4aedf50cfbdc50704fdf11912643f08caab67b762e9202a5"
+      "sha256": "1018e4091ff71705444948a86cf686fd689fee8a0fee324ddeb44c27d1366a1b"
+    },
+    "runtime/test/native-context-e2e.test.js": {
+      "source": "dsh-execution-runtime/test/native-context-e2e.test.js",
+      "sha256": "ed1516eadb4aa75b4bd63d449598e9341163f14d936cbd09af975a391a755d57"
+    },
+    "runtime/test/native-context-host.test.js": {
+      "source": "dsh-execution-runtime/test/native-context-host.test.js",
+      "sha256": "80bc34f02512514b56dd7030e14938ea5bb9ebff7c21a58b70c8b763632bc391"
+    },
+    "runtime/test/native-context-observer.test.js": {
+      "source": "dsh-execution-runtime/test/native-context-observer.test.js",
+      "sha256": "850edbedb4978d8a745526ea1b28da3e2029fb5a7fc73459cc83663876c1d2fc"
+    },
+    "runtime/test/native-context-store.test.js": {
+      "source": "dsh-execution-runtime/test/native-context-store.test.js",
+      "sha256": "ee5619c9d5fad7d17f527f49514027cde5aa04be7857baa212442608cf102044"
     },
     "runtime/test/native-repair-entry.test.js": {
       "source": "dsh-execution-runtime/test/native-repair-entry.test.js",
@@ -1881,23 +1953,23 @@
     },
     "runtime/test/pattern-automation.test.js": {
       "source": "dsh-execution-runtime/test/pattern-automation.test.js",
-      "sha256": "b70ce1781c854e00385191c081770eed676e818e5894d6e893e83e1cc5119c16"
+      "sha256": "c7762835f54815093d7d0de5602529027835edaa76113cdbec66336e4af247c3"
     },
     "runtime/test/pattern-cross-task-e2e.test.js": {
       "source": "dsh-execution-runtime/test/pattern-cross-task-e2e.test.js",
-      "sha256": "2ac619f7da252c4d8268eeb68516adea08671f020922fbde1230d71cf265c212"
+      "sha256": "3446c2401b545870c1b5dc79d1c1915e18f592e80026d790e76e5ee281d03c4b"
     },
     "runtime/test/pattern-integration.test.js": {
       "source": "dsh-execution-runtime/test/pattern-integration.test.js",
-      "sha256": "f5a9a77a07b6ddead62b6aaabdcc9b93a78b3b91593fbe35dfb4874089303adc"
+      "sha256": "67ac9283cdfeeedc617c26caa44f57de3ccad6b97e5c73f6353921e2f9b17993"
     },
     "runtime/test/pattern-resolver.test.js": {
       "source": "dsh-execution-runtime/test/pattern-resolver.test.js",
-      "sha256": "5ca74809c1456afcffab9aa079f85fd9c2c84781374b470bccab5b3a620491af"
+      "sha256": "8f63f7233b45b226305bdcdfcb01ee221cbb5b5d91cde87f696ecf3247dfc31b"
     },
     "runtime/test/pattern-runtime.test.js": {
       "source": "dsh-execution-runtime/test/pattern-runtime.test.js",
-      "sha256": "73f5fefcc895ea2f667c4e0cfb7e9ef1c26028a47a5094aa8369e8fe7ab6f04c"
+      "sha256": "927716318d3289da69966cbfa9b7f62b7bd079f1e2dfce61b5d46584abe42af3"
     },
     "runtime/test/pattern-tool.test.js": {
       "source": "dsh-execution-runtime/test/pattern-tool.test.js",
@@ -2061,7 +2133,7 @@
     },
     "runtime/test/valve-bridge.test.js": {
       "source": "dsh-execution-runtime/test/valve-bridge.test.js",
-      "sha256": "110e051b58885e6e0ca15f5bcb9bb0eac99be88acbeb6b2ae19aab8750fe228c"
+      "sha256": "3da89e3d28cf7198c3dade3dccdad78c4896fe654e9ad5a4565c0e6ce841b856"
     },
     "runtime/test/verifier-identity.test.js": {
       "source": "dsh-execution-runtime/test/verifier-identity.test.js",
@@ -2081,7 +2153,7 @@
     },
     "valves/index.js": {
       "source": "dsh-valves/index.js",
-      "sha256": "c53e0c306deeb4b51776821e50afb46a6f192168d58f05ab50294b323f107123"
+      "sha256": "dc3e1d2552aed687877a1cdf603a844e8dda6d5cbae1ddd71d9e884475b6f25d"
     },
     "valves/package.json": {
       "source": "dsh-valves/package.json",
@@ -2097,7 +2169,7 @@
     },
     "valves/src/clis-bridge.js": {
       "source": "dsh-valves/src/clis-bridge.js",
-      "sha256": "e12bf950cfa1d78b7648618d456f6c78961a7593d35fefbdcac5da8b10271ec7"
+      "sha256": "f7edd6543803f1e3419bf0847abc790212959fd02a29df711a39d2c72a3f66c2"
     },
     "valves/src/clis-event-receiver.js": {
       "source": "dsh-valves/src/clis-event-receiver.js",
@@ -2133,7 +2205,7 @@
     },
     "valves/src/nominate.js": {
       "source": "dsh-valves/src/nominate.js",
-      "sha256": "22411cf0bea8423c5414499b27b5b35eb9ecd95e84a043b75d3be86c440d8b9f"
+      "sha256": "8aff316c3fee97694ad7c4b57f8ca142f31ffb5bb221e407b8612743280ce450"
     },
     "valves/src/patrol.js": {
       "source": "dsh-valves/src/patrol.js",
@@ -2141,7 +2213,7 @@
     },
     "valves/src/predicates.js": {
       "source": "dsh-valves/src/predicates.js",
-      "sha256": "cdb793429ccdd0dbfab27e0965eaa35f4b6743e440ba27f39c921db9757dc51d"
+      "sha256": "4c28fa70d378502a2e816f73f5fcfddf66200791f3868a4d36c2b8857a652b95"
     },
     "valves/src/ratelimit.js": {
       "source": "dsh-valves/src/ratelimit.js",
@@ -2169,7 +2241,7 @@
     },
     "valves/src/store.js": {
       "source": "dsh-valves/src/store.js",
-      "sha256": "5dc02a83f9642340fa5f64023d16786b4e9a48018ced6f54c1b8249d9b239f89"
+      "sha256": "ef4a58add57a22356b52dc3851a029cc8c2f803d5b5b56922d11356d54e6cbac"
     },
     "valves/src/technical-review-contract.js": {
       "source": "dsh-valves/src/technical-review-contract.js",
@@ -2189,7 +2261,7 @@
     },
     "valves/src/trace.js": {
       "source": "dsh-valves/src/trace.js",
-      "sha256": "60557c6991c2b91bba0c6c2882677be31c9e24545e95a66c40e793d11f18ded2"
+      "sha256": "05a1d0942975365e95edecb35dca1b0f97839eac811ed6fe296b169c620a8843"
     },
     "valves/src/usage-event-receiver.js": {
       "source": "dsh-valves/src/usage-event-receiver.js",
@@ -2229,7 +2301,7 @@
     },
     "valves/test/clis-bridge.test.js": {
       "source": "dsh-valves/test/clis-bridge.test.js",
-      "sha256": "47109327bba7e54357fb047613aa8bbbe11809967ace2920ba332a063e7c72e1"
+      "sha256": "c757bf1469dea1be78141ed52cdf646aeeb9117df9ee2913afc9180ee5cee98a"
     },
     "valves/test/clis-consumption.test.js": {
       "source": "dsh-valves/test/clis-consumption.test.js",
@@ -2285,7 +2357,7 @@
     },
     "valves/test/entry.test.js": {
       "source": "dsh-valves/test/entry.test.js",
-      "sha256": "2339617424b9d3ee6ea5570358cb96779bd5781f6fcb02cdb76d9c22d2fdc675"
+      "sha256": "f2a19ff6bfcc6f3ea18481136600fe109dc9773ae586e022aac948718ebe8e12"
     },
     "valves/test/fast-track.test.js": {
       "source": "dsh-valves/test/fast-track.test.js",
@@ -2294,6 +2366,14 @@
     "valves/test/full-loop.test.js": {
       "source": "dsh-valves/test/full-loop.test.js",
       "sha256": "4a0e0a84be199f5e90f60e19125e09a5ed67368275789376ce4e59041cafcf5b"
+    },
+    "valves/test/genesis-mutation.test.js": {
+      "source": "dsh-valves/test/genesis-mutation.test.js",
+      "sha256": "6bec52cf5894bf0168eba5f566a9e3f9ed06acac374678c95073ec00b41a6e0a"
+    },
+    "valves/test/genesis.test.js": {
+      "source": "dsh-valves/test/genesis.test.js",
+      "sha256": "7d98f9cf9322f36736e761ed421eb19319b41a24cd74c5b6569101d9ae0bab20"
     },
     "valves/test/governance-evidence-dedup.test.js": {
       "source": "dsh-valves/test/governance-evidence-dedup.test.js",
@@ -2317,7 +2397,7 @@
     },
     "valves/test/layer-ladder.test.js": {
       "source": "dsh-valves/test/layer-ladder.test.js",
-      "sha256": "fde8e748c260f2f0105d370115391a9def1924e7360236939d9ea843908a36f1"
+      "sha256": "c6a8013f5d94de09b1a7ac7dd8d07cbaa0dbea39db34760ed75ad3ea7efa65c2"
     },
     "valves/test/layerchange.test.js": {
       "source": "dsh-valves/test/layerchange.test.js",
@@ -2349,7 +2429,7 @@
     },
     "valves/test/predicates.test.js": {
       "source": "dsh-valves/test/predicates.test.js",
-      "sha256": "9abb8b0b399ab5fb69752ed5f9ef462d161c88ff051548126a94d4327c1af4c8"
+      "sha256": "3268bc0aa7f7220c1909d53cb8c05ce7926ad1dec863f38213f08cc6005e74b8"
     },
     "valves/test/ratelimit.test.js": {
       "source": "dsh-valves/test/ratelimit.test.js",

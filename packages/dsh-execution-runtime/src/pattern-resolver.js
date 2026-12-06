@@ -1,7 +1,7 @@
 import { RuntimeContractError, requireString } from './contracts.js';
 import { patternIdentity, summarizePatternEvidence, validatePatternEvidenceThreshold } from './repair-patterns.js';
 import { confirmApprovalAutomatically, proposeApproval } from './pattern-approval.js';
-import { matchPattern } from './pattern-runtime.js';
+import { matchPattern, createHostContextMatcher } from './pattern-runtime.js';
 
 const fail = (code, message) => { throw new RuntimeContractError(code, message); };
 
@@ -50,7 +50,8 @@ export function flattenPatternEvidence(entries) {
  *   analysis — never as an implicit pass.
  */
 export function createPatternResolver({ store, approvals = [], patterns = [], automation = null,
-  minRuns, minSuccessRate, now = Date.now } = {}) {
+  minRuns, minSuccessRate, now = Date.now, contextObserver = null } = {}) {
+  const hostMatch = contextObserver === null ? null : createHostContextMatcher(contextObserver);
   if (!store || typeof store.readRepairTrace !== 'function') {
     fail('invalid_pattern_resolver', 'A store with repair history is required.');
   }
@@ -72,7 +73,7 @@ export function createPatternResolver({ store, approvals = [], patterns = [], au
     return existing ?? null;
   };
 
-  return function resolvePattern(taskId, run) {
+  const resolvePattern = function (taskId, run) {
     requireString(taskId, 'taskId');
     if (!run?.task) fail('invalid_pattern_resolver', 'A loaded run is required to resolve a pattern.');
     const { task } = run;
@@ -92,6 +93,7 @@ export function createPatternResolver({ store, approvals = [], patterns = [], au
     // instead of matching on a missing key.
     if (Object.values(context).some((value) => value === null)) return null;
     const summarized = summarizePatternEvidence(flattenPatternEvidence(entries), threshold);
+    let abstention = null;
     for (const candidate of summarized) {
       if (!candidate.eligible) continue;
       const evidence = { eligible: true, independentRuns: candidate.independentRuns,
@@ -115,14 +117,19 @@ export function createPatternResolver({ store, approvals = [], patterns = [], au
         } catch { continue; }
       }
       const pattern = { ...approved };
-      const decision = matchPattern({ approval, pattern, context, evidence, threshold, now });
-      if (decision.hit === true) {
-        return Object.freeze({ ...pattern, patternId: candidate.patternId, decision,
-          automatic: approval.confirmedBy?.startsWith('automation:') === true });
-      }
+      const args = { approval, pattern, context, evidence, threshold, now, taskId,
+        attemptId: latest?.attemptId, runVersion: run.version, effect: latest?.candidate?.effect };
+      const decision = hostMatch && typeof args.attemptId === 'string' && Number.isSafeInteger(args.runVersion)
+        ? hostMatch.match(args) : matchPattern(args);
+      const resolved = Object.freeze({ ...pattern, patternId: candidate.patternId, decision,
+        patternVersion: approval.patternVersion, automatic: approval.confirmedBy?.startsWith('automation:') === true });
+      if (decision.hit === true || decision.context_match_result?.action === 'human_review') return resolved;
+      if (decision.context_match_result && abstention === null) abstention = resolved;
     }
-    return null;
+    return abstention;
   };
+  Object.defineProperty(resolvePattern, 'verifyContextMatch', { value: hostMatch?.verify ?? (() => false) });
+  return resolvePattern;
 }
 
 /**

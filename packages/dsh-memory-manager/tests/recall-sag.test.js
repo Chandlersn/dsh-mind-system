@@ -224,6 +224,33 @@ test('the two architecture edges fire on body hits and stay quiet on zero result
   assert.deepEqual(rows.map(r => `${r.kind}:${r.outcome}`), ['dispatch:unknown', 'result:failed']);
 });
 
+test('an unknown budget refuses instead of dispatching a search', async t => {
+  const files = await fixture(t);
+  // Every comparison with NaN is false, so the original `budget < 160` guard fell
+  // open for NaN/undefined and dispatched an external search with no usable
+  // budget. The cost is real: a search spent, an activity row written, and an
+  // empty result that later reads like "the search found nothing".
+  const { recallSagPassages } = await import('../src/recall-sag.js');
+  await writeFile(path.join(files.root, 'functions', 'solar.md'), '# solar\n\n太阳能 正文\n');
+  const plan = { query: '太阳能', terms: ['太阳能'], zones: ['functions'] };
+  for (const budget of [NaN, undefined, null, Infinity, -Infinity, -1, 0]) {
+    let called = false;
+    const text = await recallSagPassages(plan, {
+      root: files.root, deadline: performance.now() + 5000, budget,
+      search: async () => { called = true; return { ok: true, results: [] }; },
+    });
+    assert.equal(called, false, `budget ${String(budget)} must not dispatch a search`);
+    assert.equal(text, '');
+  }
+  // A usable budget still dispatches, so the guard rejects only unknown amounts.
+  let called = false;
+  await recallSagPassages(plan, {
+    root: files.root, deadline: performance.now() + 5000, budget: 2000,
+    search: async () => { called = true; return { ok: true, results: [] }; },
+  });
+  assert.equal(called, true, 'a finite budget still searches');
+});
+
 test('a cancelled or never-dispatched search leaves no false success behind', async t => {
   const files = await fixture(t);
   await writeFile(path.join(files.root, 'MEMORY.md'), '# Memory\n\n## 决策共识 / 规范\n\n- 太阳能 LOCAL_POINTER\n');

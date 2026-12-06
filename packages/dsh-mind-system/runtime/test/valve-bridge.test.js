@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { proposeApproval, confirmApproval, revokeApproval, patternVersionOf } from '../src/pattern-approval.js';
 import { createValveWriter, patternAllowsDecision } from '../src/valve-bridge.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { confirmNegativeRule, readNegativeRules } from '../../dsh-valves/src/store.js';
+import { sourceContext } from './helpers/pattern-context.js';
 
 const pattern = (overrides = {}) => ({ patternId: 'pattern:abc', statement: 'Replace only the owned artifact.',
   negativeType: 'out_of_scope_scenario', keywords: ['foreign path'], scopeRef: 'scope-a', ...overrides });
@@ -68,6 +73,26 @@ test('an approved write carries the reviewed pattern version to the store', asyn
   assert.equal(accepting.calls[0].rule.negative_type, 'out_of_scope_scenario');
 });
 
+test('reviewed source context survives a real valve-store write and old rules remain compatible', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'valve-pattern-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const write = createValveWriter({ confirmRule: rule => confirmNegativeRule(dir, rule, { human: true }) });
+  for (const layer of ['L1', 'L2']) {
+    const body = pattern({ patternId: `rule-${layer}`, layer, source_context: sourceContext() });
+    const request = proposeApproval({ ...body, activatable: false }, { requestedBy: 'test', now: () => 1000 });
+    const ticket = confirmApproval(request, { human: true, confirmedBy: 'test', patternVersion: request.patternVersion, now: () => 2000 });
+    await write({ approval: ticket, pattern: body, now: () => 3000 });
+  }
+  const legacy = pattern({ patternId: 'legacy', layer: 'L2' });
+  const request = proposeApproval({ ...legacy, activatable: false }, { requestedBy: 'test', now: () => 1000 });
+  const ticket = confirmApproval(request, { human: true, confirmedBy: 'test', patternVersion: request.patternVersion, now: () => 2000 });
+  await write({ approval: ticket, pattern: legacy, now: () => 3000 });
+  const rules = await readNegativeRules(dir);
+  assert.deepEqual(rules.find(rule => rule.id === 'rule-L1').source_context, sourceContext());
+  assert.deepEqual(rules.find(rule => rule.id === 'rule-L2').source_context, sourceContext());
+  assert.equal(rules.find(rule => rule.id === 'legacy').source_context, undefined);
+});
+
 test('a rejected or failing store surfaces as a failure instead of a silent success', async () => {
   const rejecting = valveStore({ accept: false });
   const write = createValveWriter({ confirmRule: rejecting.confirmRule });
@@ -99,7 +124,9 @@ test('a candidate carrying a ticket field is refused before any approval check',
 
 test('the decision path reports a version mismatch instead of silently applying', () => {
   const approval = confirmed();
-  assert.equal(patternAllowsDecision(approval, pattern(), { now: () => 3000 }).active, true);
+  const approvalOnly = patternAllowsDecision(approval, pattern(), { now: () => 3000 });
+  assert.equal(approvalOnly.active, true);
+  assert.equal(approvalOnly.scope, 'approval_only');
   const changed = patternAllowsDecision(approval, pattern({ keywords: ['other'] }), { now: () => 3000 });
   assert.equal(changed.active, false);
   assert.equal(changed.reason, 'pattern_version_changed');

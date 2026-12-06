@@ -125,3 +125,29 @@ test('合成热度对照：同一标签测注入全集与双侧错误', (t) => {
   assert.equal(results.length, cases.length);
   assert.ok(results.every((r) => new Set(r.actual).size === r.actual.length), '不得重复注入相同行');
 });
+
+test('a non-finite or negative numeric option is ignored, never silently disables the budget', () => {
+  // Both failure directions are invisible in normal use: a NaN budget makes every
+  // token comparison false, so nothing is ever held back; a NaN threshold makes
+  // every score comparison fail, so nothing is ever injected. Neither throws, and
+  // both look like ordinary operation.
+  const rows = Array.from({ length: 20 }, (_, i) => `| [r${i}](functions/r${i}.md) | alpha bravo charlie ${i} |`);
+  const index = ['## index', '', '| area | summary |', '|---|---|', ...rows].join('\n');
+  const q = 'alpha bravo charlie';
+  const baseline = matchIndexRows(index, tokensOf(q), 3, undefined, { queryText: q });
+  const sane = baseline.stats.injected;
+  assert.ok(sane > 1, 'fixture must inject more than the guaranteed row');
+  for (const options of [
+    { budgetTokens: NaN }, { budgetTokens: -5 }, { budgetTokens: 0 }, { budgetTokens: undefined },
+    { windowTokens: NaN }, { strongBar: NaN }, { holdBar: NaN },
+    { strongBar: -1 }, { holdBar: Infinity },
+  ]) {
+    const got = matchIndexRows(index, tokensOf(q), 3, undefined, { queryText: q, ...options });
+    assert.equal(got.stats.injected, sane, `${JSON.stringify(options)} must fall back to the default budget`);
+    assert.ok(Number.isFinite(got.stats.budget), `${JSON.stringify(options)} must not leave a non-finite budget`);
+  }
+  // A legitimately small budget must still constrain, or the guard above would be
+  // indistinguishable from disabling the budget outright.
+  const tight = matchIndexRows(index, tokensOf(q), 3, undefined, { queryText: q, budgetTokens: 120 });
+  assert.ok(tight.stats.injected < sane, 'a real budget still limits how many rows are injected');
+});

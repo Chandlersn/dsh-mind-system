@@ -12,20 +12,22 @@ import { Analyzer } from '../src/analyzer.js';
 import { AnalysisCoordinator } from '../src/exceptions.js';
 import { jsonNormalizeRecipe } from '../recipes/json-normalize.js';
 import { proposeApproval, confirmApproval } from '../src/pattern-approval.js';
-import { matchPattern } from '../src/pattern-runtime.js';
+import { matchPattern, createHostContextMatcher } from '../src/pattern-runtime.js';
+import { sourceContext, observeContext } from './helpers/pattern-context.js';
 
 const { assertObjectJsonSchema, validateJsonSchemaValue } = await import(pathToFileURL(installed['dsh-tools'].entry).href);
 
 const pattern = { patternId: 'pattern:abc', statement: 'Replace only the owned artifact.',
   negativeType: 'out_of_scope_scenario', keywords: ['foreign path'], scopeRef: 'pattern-scope',
-  trigger: 'verification_failed', toolName: 'runtime_write_json', recipeId: 'json-normalize', recipeVersion: '1' };
+  trigger: 'verification_failed', toolName: 'runtime_write_json', recipeId: 'json-normalize', recipeVersion: '1',
+  source_context: sourceContext() };
 
 const approval = (() => {
   const request = proposeApproval({ ...pattern, activatable: false }, { requestedBy: 'runtime', now: () => 1000 });
   return confirmApproval(request, { confirmedBy: 'boss', human: true, patternVersion: request.patternVersion, now: () => 2000 });
 })();
 
-async function fixture(t, { patterns = null } = {}) {
+async function fixture(t, { patterns = null, hostReuse = false } = {}) {
   const host = await createHost(t);
   const store = new RuntimeStore(join(host.root, 'pattern-run.sqlite'));
   const agent = await host.agent('pattern-caller');
@@ -45,7 +47,14 @@ async function fixture(t, { patterns = null } = {}) {
     async execute({ path }) { writeFileSync(path, '[]', { flag: 'wx' }); return { created: true }; } });
   const scheduler = new RuntimeScheduler({ store, executor, recipes: [jsonNormalizeRecipe], tools: host.tools,
     validateArguments({ tool, arguments: args }) { assertObjectJsonSchema(tool.parameters); return validateJsonSchemaValue(tool.parameters, args); } });
-  const coordinator = new AnalysisCoordinator({ store, analyzer, agent, patterns });
+  const matcher = createHostContextMatcher(observeContext);
+  const resolvePattern = hostReuse ? (taskId, run) => ({ patternId: pattern.patternId, patternVersion: approval.patternVersion,
+    decision: matcher.match({ taskId, attemptId: store.getLatestAttempt(taskId).attemptId, runVersion: run.version, pattern, approval,
+      evidence: { eligible: true, independentRuns: 6, successRate: 1 },
+      context: { scopeRef: 'pattern-scope', trigger: 'verification_failed', toolName: 'runtime_write_json',
+        recipeId: 'json-normalize', recipeVersion: '1' }, now: () => 3000 }) }) : null;
+  const coordinator = new AnalysisCoordinator({ store, analyzer, agent, patterns, resolvePattern,
+    verifyContextMatch: hostReuse ? matcher.verify : null });
   const authority = { scopeRef: 'pattern-scope', workspaceRoot: host.storage, allowedTools: ['runtime_write_json'], agent };
   const task = { taskId: randomUUID(), recipeId: 'json-normalize', recipeVersion: '1',
     goal: 'Create sorted normalized records.', scopeRef: authority.scopeRef, workspaceRoot: host.storage,
@@ -63,9 +72,9 @@ const hitting = () => matchPattern({ approval, pattern,
     recipeId: 'json-normalize', recipeVersion: '1' }, now: () => 3000 });
 
 test('an approved pattern answers the sixth case without calling the analyzer', async (t) => {
-  const env = await fixture(t, { patterns: hitting });
+  const env = await fixture(t, { hostReuse: true });
   assert.equal(env.run.status, 'waiting_analysis');
-  const analysis = await env.coordinator.analyze(env.task.taskId, { authority: env.authority, pattern: true });
+  const analysis = await env.coordinator.analyze(env.task.taskId, { authority: env.authority });
   assert.equal(analysis.status, 'pattern_applied');
   assert.equal(env.calls(), 0, 'A pattern hit must not invoke the analyzer.');
   const events = env.store.readEvents(env.task.taskId);
@@ -73,6 +82,32 @@ test('an approved pattern answers the sixth case without calling the analyzer', 
   assert.ok(applied, 'The hit must be recorded as an event.');
   assert.equal(applied.payload.reason, 'approved_pattern_hit');
   assert.equal(applied.payload.patternVersion, approval.patternVersion);
+  await env.close();
+});
+
+test('a caller matcher cannot suppress analysis by asserting an unverified hit', async (t) => {
+  const env = await fixture(t, { patterns: () => ({ hit: true, reason: 'claimed', analysesSuppressed: true }) });
+  const result = await env.coordinator.analyze(env.task.taskId, { authority: env.authority, pattern: true });
+  assert.equal(result.status, 'proposed');
+  assert.equal(env.calls(), 1);
+  assert.equal(env.store.readEvents(env.task.taskId).some(event => event.kind === 'pattern_applied'), false);
+  await env.close();
+});
+
+test('an invalidated context persists human review and does not call the analyzer', async (t) => {
+  const blocked = { ...pattern, source_context: { validated_in: ['scopeRef:pattern-scope'],
+    invalidated_in: ['scopeRef:pattern-scope'] } };
+  const request = proposeApproval({ ...blocked, activatable: false }, { requestedBy: 'test', now: () => 1000 });
+  const reviewed = confirmApproval(request, { confirmedBy: 'boss', human: true, patternVersion: request.patternVersion, now: () => 2000 });
+  const env = await fixture(t, { patterns: () => matchPattern({ approval: reviewed, pattern: blocked,
+    context: { scopeRef: 'pattern-scope', trigger: 'verification_failed', toolName: 'runtime_write_json',
+      recipeId: 'json-normalize', recipeVersion: '1' }, evidence: { eligible: true, independentRuns: 6, successRate: 1 }, now: () => 3000 }) });
+  const result = await env.coordinator.analyze(env.task.taskId, { authority: env.authority, pattern: true });
+  assert.equal(result.status, 'human_review');
+  assert.equal(result.run.status, 'waiting_human');
+  assert.equal(env.calls(), 0);
+  assert.equal(env.store.readEvents(env.task.taskId).filter(event => event.kind === 'pattern_context_review').length, 1);
+  assert.equal((await env.coordinator.analyze(env.task.taskId, { authority: env.authority })).status, 'human_review');
   await env.close();
 });
 

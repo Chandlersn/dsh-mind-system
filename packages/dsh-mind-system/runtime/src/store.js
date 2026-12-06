@@ -104,6 +104,22 @@ export function validateAuthoritySnapshot(input) {
   return { schemaVersion: 1, scopeRef: value.scopeRef, workspaceRoot: value.workspaceRoot, allowedTools: [...value.allowedTools] };
 }
 
+export function validateNativeContextBinding(input) {
+  const value = storageSnapshot(input);
+  const fail = () => { throw error('invalid_native_context_binding', 'Invalid native context binding.'); };
+  const exact = (object, keys) => object && typeof object === 'object' && !Array.isArray(object)
+    && Object.keys(object).length === keys.length && keys.every(key => Object.hasOwn(object, key));
+  const text = value => typeof value === 'string' && value.trim().length > 0 && value.trim().toLowerCase() !== 'unknown'
+    && value.length <= 256 && value.isWellFormed() && !value.includes('\0');
+  if (!exact(value, ['nativeRef', 'registrationVersion', 'context']) || !text(value.nativeRef)
+    || typeof value.registrationVersion !== 'string' || !/^[a-f0-9]{64}$/.test(value.registrationVersion)
+    || !exact(value.context, ['original_problem', 'context', 'reference_frame', 'premises'])
+    || !text(value.context.original_problem) || !text(value.context.context) || !text(value.context.reference_frame)
+    || !Array.isArray(value.context.premises) || value.context.premises.length < 1 || value.context.premises.length > 64
+    || !value.context.premises.every(text) || Buffer.byteLength(JSON.stringify(value.context)) > 32768) fail();
+  return JSON.parse(JSON.stringify(value));
+}
+
 /**
  * Column list for `repairs`, shared by the initial schema and the in-place rebuild below.
  * Keeping one source means adding a permitted CHECK value can never desynchronize the two, which is
@@ -169,6 +185,33 @@ export class RuntimeStore {
         BEGIN SELECT RAISE(ABORT, 'Recipe run bindings are immutable'); END;
       CREATE TRIGGER IF NOT EXISTS recipe_run_bindings_no_delete BEFORE DELETE ON recipe_run_bindings
         BEGIN SELECT RAISE(ABORT, 'Recipe run bindings are immutable'); END;
+      CREATE TABLE IF NOT EXISTS native_context_bindings (
+        task_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(task_id),
+        native_ref TEXT NOT NULL, registration_version TEXT NOT NULL, context_json TEXT NOT NULL
+      );
+      CREATE TRIGGER IF NOT EXISTS native_context_bindings_no_update BEFORE UPDATE ON native_context_bindings
+        BEGIN SELECT RAISE(ABORT, 'Native context bindings are immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS native_context_bindings_no_delete BEFORE DELETE ON native_context_bindings
+        BEGIN SELECT RAISE(ABORT, 'Native context bindings are immutable'); END;
+      CREATE TABLE IF NOT EXISTS consumed_context_observations (
+        event_id TEXT PRIMARY KEY NOT NULL REFERENCES events(event_id), task_id TEXT NOT NULL REFERENCES runs(task_id),
+        attempt_id TEXT NOT NULL REFERENCES attempts(attempt_id), run_version INTEGER NOT NULL,
+        pattern_id TEXT NOT NULL, pattern_version TEXT NOT NULL, registration_version TEXT NOT NULL,
+        task_json TEXT NOT NULL, observation_json TEXT NOT NULL, observation_sha256 TEXT NOT NULL
+      );
+      CREATE TRIGGER IF NOT EXISTS consumed_context_observations_no_update BEFORE UPDATE ON consumed_context_observations
+        BEGIN SELECT RAISE(ABORT, 'Consumed observations are immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS consumed_context_observations_no_delete BEFORE DELETE ON consumed_context_observations
+        BEGIN SELECT RAISE(ABORT, 'Consumed observations are immutable'); END;
+      CREATE TABLE IF NOT EXISTS mainline_context_history (
+        event_id TEXT PRIMARY KEY NOT NULL REFERENCES events(event_id), task_id TEXT NOT NULL REFERENCES runs(task_id),
+        prior_version INTEGER NOT NULL, identity_json TEXT NOT NULL, identity_sha256 TEXT NOT NULL,
+        prior_state_json TEXT NOT NULL, task_json TEXT NOT NULL, observation_sha256 TEXT NOT NULL
+      );
+      CREATE TRIGGER IF NOT EXISTS mainline_context_history_no_update BEFORE UPDATE ON mainline_context_history
+        BEGIN SELECT RAISE(ABORT, 'Mainline context history is immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS mainline_context_history_no_delete BEFORE DELETE ON mainline_context_history
+        BEGIN SELECT RAISE(ABORT, 'Mainline context history is immutable'); END;
       CREATE TABLE IF NOT EXISTS acceptance_bindings (
         task_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(task_id),
         native_ref TEXT NOT NULL, contract_json TEXT NOT NULL
@@ -389,7 +432,8 @@ export class RuntimeStore {
   }
 
   /** Bindings are supplied only by trusted host callers; this store is not a trust boundary. */
-  createRun(input, { acceptanceBinding, recipeBinding, distillationGoal, mainlineBuild = false, implementationSha256 } = {}) {
+  createRun(input, { acceptanceBinding, nativeContextBinding, recipeBinding, distillationGoal, mainlineBuild = false, implementationSha256 } = {}) {
+    const nativeContext = nativeContextBinding === undefined ? undefined : validateNativeContextBinding(nativeContextBinding);
     let binding;
     if (acceptanceBinding !== undefined) {
       const value = storageSnapshot(acceptanceBinding);
@@ -404,6 +448,9 @@ export class RuntimeStore {
         authority: value.authority === undefined || value.authority === null ? null : validateAuthoritySnapshot(value.authority) };
     }
     const task = validateTask(input);
+    if (nativeContext && (nativeContext.nativeRef !== task.taskId || recipeBinding !== undefined || mainlineBuild)) {
+      throw error('invalid_native_context_binding', 'Native context must belong to the registered task.');
+    }
     const now = this.#now();
     if (task.deadlineAt <= now) throw error('budget_exceeded', 'The task deadline has already elapsed.');
     return this.#transaction(() => {
@@ -436,6 +483,8 @@ export class RuntimeStore {
         ...(mainlineBuild === true ? { nativeMainlineBuild: true } : {}),
         ...(mainlineBuild === true && implementationSha256 != null ? { implementationSha256 } : {}),
         ...(distillationGoal === undefined ? {} : { distillationGoal }) });
+      if (nativeContext) this.#db.prepare('INSERT INTO native_context_bindings (task_id, native_ref, registration_version, context_json) VALUES (?, ?, ?, ?)')
+        .run(task.taskId, nativeContext.nativeRef, nativeContext.registrationVersion, JSON.stringify(nativeContext.context));
       if (binding) this.#db.prepare('INSERT INTO acceptance_bindings (task_id, native_ref, contract_json, authority_json) VALUES (?, ?, ?, ?)')
         .run(task.taskId, binding.nativeRef, JSON.stringify(binding.contract), binding.authority === null ? null : JSON.stringify(binding.authority));
       return this.getRun(task.taskId);
@@ -775,9 +824,92 @@ export class RuntimeStore {
       if (row.status !== 'running') throw error('run_not_running', 'The run cannot change recipe state.');
       this.#db.prepare('UPDATE runs SET state_json = ?, version = version + 1, updated_at = ? WHERE task_id = ?')
         .run(JSON.stringify(state), this.#now(), taskId);
-      this.#event(taskId, null, 'state_updated', { state });
+      const eventId = this.#event(taskId, null, 'state_updated', { state });
+      // The optional history must not block the default build repair.
+      this.#db.exec('SAVEPOINT mainline_context_optional');
+      try {
+        this.#recordMainlineContextHistory(taskId, row, state, expectedVersion, eventId);
+        this.#db.exec('RELEASE mainline_context_optional');
+      } catch {
+        this.#db.exec('ROLLBACK TO mainline_context_optional');
+        this.#db.exec('RELEASE mainline_context_optional');
+      }
       return this.getRun(taskId);
     });
+  }
+
+  #mainlineHistoryValid(taskId, task, prior, state, version, created) {
+    const observation = state?.selection?.mainline_context_observation;
+    const identity = observation?.identity;
+    const keys = ['kind', 'taskId', 'runVersion', 'phase', 'implementationSha256', 'targetSha256', 'patternId', 'patternVersion'];
+    const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+    if (!identity || Object.keys(identity).length !== keys.length || !keys.every(key => Object.hasOwn(identity, key))
+      || identity.kind !== 'mainline_phase_decision' || identity.taskId !== taskId || !taskId.startsWith('mainline-build:')
+      || identity.runVersion !== version || identity.phase !== 'repair'
+      || !hash(identity.implementationSha256) || !hash(identity.targetSha256) || !hash(identity.patternVersion)
+      || typeof identity.patternId !== 'string' || !identity.patternId || identity.patternId.length > 256
+      || task.taskId !== taskId || task.recipeId !== 'mainline-build' || task.recipeVersion !== '1' || task.scopeRef !== 'mainline-build'
+      || created?.nativeMainlineBuild !== true || created.implementationSha256 !== identity.implementationSha256
+      || JSON.stringify(created.task) !== JSON.stringify(task)
+      || prior?.phase !== 'repair' || prior.selection !== null || state.phase !== 'repair'
+      || !Array.isArray(prior.steps) || prior.steps.length !== 1 || JSON.stringify(state.steps) !== JSON.stringify(prior.steps)
+      || prior.steps[0]?.phase !== 'initial_check' || prior.steps[0]?.exitCode !== 3 || prior.steps[0]?.started !== true
+      || prior.steps[0]?.error !== null || prior.steps[0]?.signal !== null || prior.steps[0]?.targetSha256 !== identity.targetSha256
+      || state.selection.targetSha256 !== identity.targetSha256 || state.selection.rule_usage?.rule_id !== identity.patternId
+      || state.selection.rule_usage?.rule_version !== identity.patternVersion || observation.status !== 'observed'
+      || observation.declarationSource !== 'host_declared' || observation.semanticProof !== false) return false;
+    return ['original_problem', 'context', 'reference_frame', 'premises'].every(key => {
+      const item = observation.checks?.[key];
+      return hash(item?.expected) && hash(item?.observed) && typeof item?.evidenceRef === 'string'
+        && item.evidenceRef.startsWith('mainline-context:') && item.evidenceRef.length <= 512;
+    });
+  }
+
+  #recordMainlineContextHistory(taskId, row, state, version, eventId) {
+    const createdRows = this.#db.prepare("SELECT payload_json FROM events WHERE task_id=? AND kind='run_created' AND attempt_id IS NULL LIMIT 2").all(taskId);
+    if (createdRows.length !== 1) return;
+    const prior = JSON.parse(row.state_json);
+    const task = JSON.parse(row.task_json);
+    if (!this.#mainlineHistoryValid(taskId, task, prior, state, version, JSON.parse(createdRows[0].payload_json))) return;
+    const identity = JSON.stringify(state.selection.mainline_context_observation.identity);
+    const observation = JSON.stringify(state.selection.mainline_context_observation);
+    if (Buffer.byteLength(identity) > 4096 || Buffer.byteLength(observation) > 32768 || Buffer.byteLength(row.state_json) > 65536
+      || Buffer.byteLength(row.task_json) > 65536) return;
+    this.#db.prepare(`INSERT INTO mainline_context_history
+      (event_id, task_id, prior_version, identity_json, identity_sha256, prior_state_json, task_json, observation_sha256)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(eventId, taskId, version, identity, sha256(identity), row.state_json, row.task_json, sha256(observation));
+  }
+
+  getMainlineContextHistory(identity) {
+    const unknown = reason => ({ status: 'unknown', reason, authentication: 'not_established', semanticTruth: 'not_established' });
+    try {
+      if (!identity || typeof identity !== 'object' || Array.isArray(identity) || typeof identity.taskId !== 'string'
+        || !Number.isSafeInteger(identity.runVersion) || identity.runVersion < 0) return unknown('invalid_identity');
+      return this.#transaction(() => {
+        const rows = this.#db.prepare(`SELECT h.*, e.kind, e.task_id AS event_task, e.payload_json, e.sequence
+          FROM mainline_context_history h JOIN events e ON e.event_id=h.event_id
+          WHERE h.task_id=? AND h.prior_version=? LIMIT 2`).all(identity.taskId, identity.runVersion);
+        if (rows.length !== 1) return unknown('history_unavailable');
+        const row = rows[0];
+        if (row.kind !== 'state_updated' || row.event_task !== identity.taskId || row.identity_sha256 !== sha256(row.identity_json)
+          || !isDeepStrictEqual(JSON.parse(row.identity_json), identity)
+          || Buffer.byteLength(row.prior_state_json) > 65536 || Buffer.byteLength(row.task_json) > 65536
+          || Buffer.byteLength(row.payload_json) > 131072) return unknown('record_mismatch');
+        const createdRows = this.#db.prepare("SELECT payload_json FROM events WHERE task_id=? AND kind='run_created' AND attempt_id IS NULL LIMIT 2").all(identity.taskId);
+        const previous = this.#db.prepare("SELECT payload_json FROM events WHERE task_id=? AND kind='state_updated' AND sequence<? ORDER BY sequence DESC LIMIT 1").get(identity.taskId, row.sequence);
+        if (createdRows.length !== 1 || !previous) return unknown('source_unavailable');
+        const task = JSON.parse(row.task_json);
+        const prior = JSON.parse(row.prior_state_json);
+        const state = JSON.parse(row.payload_json).state;
+        if (this.#row(identity.taskId).task_json !== row.task_json
+          || !isDeepStrictEqual(JSON.parse(previous.payload_json).state, prior)
+          || !this.#mainlineHistoryValid(identity.taskId, task, prior, state, row.prior_version, JSON.parse(createdRows[0].payload_json))
+          || !isDeepStrictEqual(state.selection.mainline_context_observation.identity, identity)
+          || sha256(JSON.stringify(state.selection.mainline_context_observation)) !== row.observation_sha256) return unknown('record_mismatch');
+        return { status: 'known', identity, task, priorState: prior, checks: state.selection.mainline_context_observation.checks,
+          eventId: row.event_id, basis: 'current_persisted_records_agree', authentication: 'not_established', semanticTruth: 'not_established' };
+      });
+    } catch { return unknown('snapshot_unavailable'); }
   }
 
   getMainlineBuildEvidence(scope) {
@@ -845,7 +977,8 @@ export class RuntimeStore {
     return this.#transaction(() => {
       const row = this.#row(taskId);
       this.#version(row, expectedVersion);
-      this.#event(taskId, null, kind, value);
+      const eventId = this.#event(taskId, null, kind, value);
+      if (kind === 'pattern_abstained') this.#recordContextObservation(taskId, expectedVersion, eventId, value.contextDecision, 'mismatch');
       this.#db.prepare('UPDATE runs SET version = version + 1, updated_at = ? WHERE task_id = ?')
         .run(this.#now(), taskId);
       return this.getRun(taskId);
@@ -1381,7 +1514,7 @@ export class RuntimeStore {
       WHERE c.case_ref <> ? AND json_extract(r.task_json,'$.workspaceRoot')=? AND json_extract(r.task_json,'$.scopeRef')=?
       AND json_extract(k.check_json,'$.from_axis')=? AND json_extract(k.check_json,'$.to_axis')=?
       AND json_extract(k.check_json,'$.bridge_check.checked')=1
-      AND json_extract(k.check_json,'$.bridge_check.result') IN ('blocked','construct_first')`)
+      AND json_extract(k.check_json,'$.bridge_check.result') IN ('blocked','construct_first','context_construct_first')`)
       .get(caseRef, task.workspaceRoot, task.scopeRef, from, to).failures;
   }
 
@@ -1461,6 +1594,42 @@ export class RuntimeStore {
     });
   }
 
+  #recordContextObservation(taskId, expectedVersion, eventId, decision, disposition) {
+    const observation = decision?.context_match_result?.observation;
+    const match = decision?.context_match_result;
+    const validDisposition = disposition === 'matched' ? decision?.hit === true && match?.matched === true
+      : disposition === 'human_review' ? decision?.hit === false && match?.matched === false && match?.action === 'human_review'
+        : disposition === 'mismatch' && decision?.hit === false && match?.matched === false && match?.action !== 'human_review';
+    const binding = this.getNativeContextBinding(taskId);
+    if (!validDisposition || !binding || observation?.taskId !== taskId || observation.runVersion !== expectedVersion
+      || observation.patternId !== decision.patternId || observation.patternVersion !== decision.patternVersion
+      || typeof observation.patternId !== 'string' || !observation.patternId || typeof observation.patternVersion !== 'string'
+      || !observation.patternVersion || typeof observation.attemptId !== 'string'
+      || this.getLatestAttempt(taskId)?.attemptId !== observation.attemptId
+      || !['original_problem', 'context', 'reference_frame', 'premises'].every(key =>
+        observation.checks?.[key]?.observed === sha256(JSON.stringify(binding.context[key])))) return;
+    const raw = JSON.stringify(storageSnapshot(observation));
+    if (Buffer.byteLength(raw) > 32768) return;
+    this.#db.prepare(`INSERT INTO consumed_context_observations
+      (event_id, task_id, attempt_id, run_version, pattern_id, pattern_version, registration_version, task_json, observation_json, observation_sha256)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(eventId, taskId, observation.attemptId, expectedVersion,
+        observation.patternId, observation.patternVersion, binding.registrationVersion, this.#row(taskId).task_json, raw, sha256(raw));
+  }
+
+  recordPatternContextReview(taskId, meta, decision, { expectedVersion }) {
+    return this.#transaction(() => {
+      const row = this.#row(taskId);
+      this.#version(row, expectedVersion);
+      if (row.status !== 'waiting_analysis' || !this.#db.prepare('SELECT 1 FROM meta_cases WHERE task_id=? AND case_ref=?')
+        .get(taskId, meta.caseRef)) throw error('stale_meta_check', 'The context review case changed.');
+      const eventId = this.#event(taskId, null, 'pattern_context_review', { caseRef: meta.caseRef, decision });
+      this.#recordContextObservation(taskId, expectedVersion, eventId, decision, 'human_review');
+      this.#db.prepare("UPDATE runs SET status='waiting_human', reason='pattern_context_invalidated', version=version+1, updated_at=? WHERE task_id=?")
+        .run(this.#now(), taskId);
+      return this.getRun(taskId);
+    });
+  }
+
   recordMetaPattern(taskId, meta, decision, { expectedVersion }) {
     return this.#transaction(() => {
       this.#version(this.#row(taskId), expectedVersion);
@@ -1468,7 +1637,8 @@ export class RuntimeStore {
         AND pattern_json IS NULL AND analysis_id IS NULL`).run(JSON.stringify(decision), meta.caseRef, taskId).changes) {
         throw error('stale_meta_check', 'The pattern decision was already claimed.');
       }
-      this.#event(taskId, null, 'pattern_applied', { ...decision, caseRef: meta.caseRef, metaCheckId: meta.checks.at(-1).checkId });
+      const eventId = this.#event(taskId, null, 'pattern_applied', { ...decision, caseRef: meta.caseRef, metaCheckId: meta.checks.at(-1).checkId });
+      this.#recordContextObservation(taskId, expectedVersion, eventId, decision, 'matched');
       this.#db.prepare('UPDATE runs SET version=version+1, updated_at=? WHERE task_id=?').run(this.#now(), taskId);
       return this.getRun(taskId);
     });
@@ -1895,6 +2065,86 @@ export class RuntimeStore {
         .run(eventId, JSON.stringify({ status }), now);
       return this.getRun(taskId);
     });
+  }
+
+  getNativeContextBinding(taskId) {
+    requireString(taskId, 'taskId');
+    const row = this.#db.prepare('SELECT native_ref, registration_version, context_json FROM native_context_bindings WHERE task_id = ?').get(taskId);
+    if (!row) return null;
+    if (typeof row.context_json !== 'string' || Buffer.byteLength(row.context_json) > 32768) throw error('invalid_native_context_binding', 'Stored native context is invalid.');
+    const binding = validateNativeContextBinding({ nativeRef: row.native_ref, registrationVersion: row.registration_version, context: JSON.parse(row.context_json) });
+    if (binding.nativeRef !== taskId) throw error('invalid_native_context_binding', 'Stored native context identity differs.');
+    return binding;
+  }
+
+  getNativeContextSnapshot({ taskId, attemptId, runVersion, registrationVersion } = {}) {
+    const unknown = reason => ({ status: 'unknown', reason });
+    try {
+      requireString(taskId, 'taskId');
+      requireString(attemptId, 'attemptId');
+      if (!Number.isSafeInteger(runVersion) || runVersion < 0 || !/^[a-f0-9]{64}$/.test(registrationVersion)) return unknown('invalid_identity');
+      return this.#transaction(() => {
+        const run = this.#row(taskId);
+        if (run.version !== runVersion) return unknown('run_version_changed');
+        const binding = this.getNativeContextBinding(taskId);
+        if (!binding) return unknown('binding_unavailable');
+        if (binding.registrationVersion !== registrationVersion) return unknown('registration_changed');
+        const attempt = this.getLatestAttempt(taskId);
+        if (!attempt || attempt.attemptId !== attemptId) return unknown('attempt_changed');
+        const task = validateTask(JSON.parse(run.task_json));
+        if (task.taskId !== taskId) return unknown('task_identity_changed');
+        return { status: 'known', taskId, attemptId, runVersion, binding, task };
+      });
+    } catch { return unknown('snapshot_unavailable'); }
+  }
+
+  getConsumedContextObservation({ taskId, attemptId, runVersion, patternId, patternVersion, registrationVersion } = {}) {
+    const unknown = reason => ({ status: 'unknown', reason, authentication: 'not_established', semanticTruth: 'not_established' });
+    try {
+      for (const value of [taskId, attemptId, patternId, patternVersion, registrationVersion]) {
+        if (typeof value !== 'string' || !value || value.length > 512) return unknown('invalid_identity');
+      }
+      if (!Number.isSafeInteger(runVersion) || runVersion < 0 || !/^[a-f0-9]{64}$/.test(registrationVersion)) return unknown('invalid_identity');
+      return this.#transaction(() => {
+        const rows = this.#db.prepare(`SELECT c.*, e.kind, e.payload_json, a.task_id AS attempt_task
+          FROM consumed_context_observations c JOIN events e ON e.event_id=c.event_id
+          JOIN attempts a ON a.attempt_id=c.attempt_id
+          WHERE c.task_id=? AND c.attempt_id=? AND c.run_version=? AND c.pattern_id=?
+            AND c.pattern_version=? AND c.registration_version=? LIMIT 2`)
+          .all(taskId, attemptId, runVersion, patternId, patternVersion, registrationVersion);
+        if (rows.length !== 1) return unknown('consumption_unavailable');
+        const row = rows[0];
+        const dispositions = { pattern_applied: 'matched', pattern_context_review: 'human_review', pattern_abstained: 'mismatch' };
+        const disposition = dispositions[row.kind];
+        if (!disposition || row.attempt_task !== taskId || typeof row.observation_json !== 'string'
+          || Buffer.byteLength(row.observation_json) > 32768 || sha256(row.observation_json) !== row.observation_sha256
+          || typeof row.task_json !== 'string' || Buffer.byteLength(row.task_json) > 65536) return unknown('record_mismatch');
+        const observation = JSON.parse(row.observation_json);
+        const event = JSON.parse(row.payload_json);
+        const decision = disposition === 'matched' ? event : disposition === 'human_review' ? event.decision : event.contextDecision;
+        const validDisposition = disposition === 'matched' ? decision?.hit === true && decision?.context_match_result?.matched === true
+          : disposition === 'human_review' ? decision?.hit === false && decision?.context_match_result?.matched === false && decision?.context_match_result?.action === 'human_review'
+            : decision?.hit === false && decision?.context_match_result?.matched === false && decision?.context_match_result?.action !== 'human_review';
+        const current = this.#row(taskId);
+        const binding = this.getNativeContextBinding(taskId);
+        const savedTask = validateTask(JSON.parse(row.task_json));
+        if (savedTask.taskId !== taskId || current.task_json !== row.task_json || !binding
+          || binding.registrationVersion !== registrationVersion || !validDisposition
+          || JSON.stringify(decision.context_match_result?.observation) !== JSON.stringify(observation)
+          || observation.taskId !== taskId || observation.attemptId !== attemptId || observation.runVersion !== runVersion
+          || observation.patternId !== patternId || observation.patternVersion !== patternVersion
+          || !['original_problem', 'context', 'reference_frame', 'premises'].every(key =>
+            observation.checks?.[key]?.observed === sha256(JSON.stringify(binding.context[key])))) return unknown('record_mismatch');
+        if (disposition === 'matched') {
+          const meta = this.#db.prepare('SELECT pattern_json FROM meta_cases WHERE task_id=? AND case_ref=?').get(taskId, event.caseRef);
+          if (!meta || JSON.stringify(JSON.parse(meta.pattern_json)) !== JSON.stringify(Object.fromEntries(
+            Object.entries(event).filter(([key]) => key !== 'caseRef' && key !== 'metaCheckId')))) return unknown('decision_mismatch');
+        }
+        return { status: 'known', disposition, taskId, attemptId, runVersion, patternId, patternVersion, registrationVersion,
+          eventId: row.event_id, binding, task: savedTask, checks: observation.checks,
+          basis: 'current_persisted_records_agree', authentication: 'not_established', semanticTruth: 'not_established' };
+      });
+    } catch { return unknown('snapshot_unavailable'); }
   }
 
   getLatestAttempt(taskId) {

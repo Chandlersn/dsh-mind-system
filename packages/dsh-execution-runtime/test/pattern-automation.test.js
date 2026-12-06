@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { confirmApproval, confirmApprovalAutomatically, proposeApproval, revokeApproval,
   approvalApplies, patternVersionOf } from '../src/pattern-approval.js';
 import { PATTERN_EVIDENCE_THRESHOLD } from '../src/repair-patterns.js';
+import { sourceContext, observeContext } from './helpers/pattern-context.js';
 
 /**
  * The auto-confirmation policy is the one place where a machine may issue a ticket. Every test here is
@@ -140,7 +141,7 @@ test('an already confirmed request is not double-confirmed', () => {
  * The loop must actually turn over. Everything above only proves the gate's refusals; this drives the
  * resolver with no pre-existing ticket and asserts that a proven pattern becomes usable on its own.
  */
-const resolverRun = (overrides = {}) => ({ status: 'waiting_analysis', reason: 'verification_failed',
+const resolverRun = (overrides = {}) => ({ status: 'waiting_analysis', reason: 'verification_failed', version: 1,
   task: { taskId: 't1', recipeId: 'csv-normalize', recipeVersion: '1', scopeRef: 's', ...overrides } });
 
 const resolverSamples = (runs) => Array.from({ length: runs }, (_, index) => ({
@@ -148,16 +149,16 @@ const resolverSamples = (runs) => Array.from({ length: runs }, (_, index) => ({
 
 const resolverStore = (entries) => ({ readRepairTrace() { return []; },
   listPatternEvidence() { return entries; },
-  getLatestAttempt() { return { candidate: { toolName: 'runtime_write_text' } }; } });
+  getLatestAttempt() { return { attemptId: 'attempt', candidate: { toolName: 'runtime_write_text' } }; } });
 
 test('with automation enabled the loop reuses a proven pattern without a human ticket', async () => {
   const { createPatternResolver } = await import('../src/pattern-resolver.js');
   const body = { patternId: 'p1', scopeRef: 's', recipeId: 'csv-normalize', recipeVersion: '1',
     verifierId: 'csv-source-output', verifierVersion: '1', trigger: 'verification_failed',
     toolName: 'runtime_write_text', statement: 'The verified output differs from the source projection.',
-    negativeType: 'out_of_scope_scenario', keywords: ['output', 'mismatch'] };
+    negativeType: 'out_of_scope_scenario', keywords: ['output', 'mismatch'], source_context: sourceContext() };
   const resolve = createPatternResolver({ store: resolverStore(resolverSamples(PATTERN_EVIDENCE_THRESHOLD.minRuns)), patterns: [body],
-    automation: automation(), now: () => 1000 });
+    automation: automation(), contextObserver: observeContext, now: () => 1000 });
   const found = resolve('t1', resolverRun());
   assert.ok(found, 'A proven pattern must become usable once automation is explicitly enabled.');
   assert.equal(found.patternId, 'p1');

@@ -104,7 +104,7 @@ export function normalizeGateDecisions(value) {
 	return out.length ? out : null;
 }
 
-const bridgeResults = ['direct_bridge', 'transfer', 'construct_first', 'blocked', 'skipped'];
+const bridgeResults = ['direct_bridge', 'transfer', 'construct_first', 'context_construct_first', 'blocked', 'skipped'];
 const bridgeTriggers = ['first_bridge', 'high_risk', 'history_failure', 'manual', 'skipped'];
 const requiredBridgeFields = ['checked', 'result', 'causal_type', 'causal_type_misjudged', 'policy_version', 'trigger_reason'];
 const nonblank = value => typeof value === 'string' && value.trim().length > 0;
@@ -126,6 +126,22 @@ export function normalizeBridgeCheck(value) {
 	return check;
 }
 
+export function normalizeRuleUsage(value) {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+	const required = ['rule_id', 'rule_version', 'current_context', 'genesis_context', 'context_delta', 'context_mismatch'];
+	if (!required.every(key => Object.hasOwn(value, key)) || !Object.keys(value).every(key => required.includes(key) || key === 'mismatch_reason' || key === 'context_status')) return null;
+	if (!['rule_id', 'rule_version'].every(key => nonblank(value[key])) ||
+		!['current_context', 'genesis_context'].every(key => value[key] === null || nonblank(value[key])) ||
+		(value.context_delta !== null && (!Array.isArray(value.context_delta) || !value.context_delta.every(nonblank))) || (typeof value.context_mismatch !== 'boolean' && value.context_mismatch !== null) ||
+		(Object.hasOwn(value, 'mismatch_reason') && !nonblank(value.mismatch_reason))) return null;
+	const missingGenesis = ['no_genesis', 'incomplete_genesis'].includes(value.mismatch_reason) ||
+		['no_genesis', 'incomplete_genesis'].includes(value.genesis_context);
+	const status = Object.hasOwn(value, 'context_status') ? value.context_status : (missingGenesis || value.context_mismatch === null ? 'unknown' : value.context_mismatch ? 'mismatch' : 'match');
+	if (!['unknown', 'match', 'mismatch'].includes(status)) return null;
+	if (Object.hasOwn(value, 'context_status') && (value.context_mismatch !== (status === 'unknown' ? null : status === 'mismatch') || (missingGenesis && status !== 'unknown'))) return null;
+	return { ...value, context_status: status, context_mismatch: status === 'unknown' ? null : status === 'mismatch', context_delta: value.context_delta === null ? null : [...value.context_delta] };
+}
+
 function validBridgeEndpoints(trace) {
 	const { from_axis, to_axis } = trace;
 	if (from_axis === undefined && to_axis === undefined) return true;
@@ -141,6 +157,10 @@ function validBridgeEndpoints(trace) {
  * or incomplete directed pair rejects the entire payload with null.
  */
 export function buildTrace({ layerPath, ruleVersions, budgetUsage, gateDecisions, ...rest } = {}) {
+	if (Object.hasOwn(rest, 'rule_usage')) {
+		rest.rule_usage = normalizeRuleUsage(rest.rule_usage);
+		if (!rest.rule_usage) return null;
+	}
 	if (Object.hasOwn(rest, 'bridge_check')) {
 		rest.bridge_check = normalizeBridgeCheck(rest.bridge_check);
 		if (!rest.bridge_check || !validBridgeEndpoints(rest)) return null;
@@ -182,6 +202,7 @@ export function verifyTraceFields(trace) {
 	if (!normalizeRuleVersions(trace.rule_versions)) missing.push('rule_versions');
 	if (!normalizeBudgetUsage(trace.budget_usage)) missing.push('budget_usage');
 	if (!normalizeGateDecisions(trace.gate_decisions)) missing.push('gate_decisions');
+	if (Object.hasOwn(trace, 'rule_usage') && !normalizeRuleUsage(trace.rule_usage)) missing.push('rule_usage');
 	if (Object.hasOwn(trace, 'bridge_check') && (!normalizeBridgeCheck(trace.bridge_check) || !validBridgeEndpoints(trace))) {
 		missing.push('bridge_check');
 	}

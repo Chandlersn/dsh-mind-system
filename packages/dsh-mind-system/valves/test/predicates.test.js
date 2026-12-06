@@ -144,7 +144,9 @@ test('技能负向：失败 ≥2 即可提名（低于正向的 5），阈值两
 
 // —— 上行：判据（术→法）五判据 ——
 
+const genesis = { original_problem: 'fixture problem', origin_reference_frame: 'fixture frame', explicit_premises: ['fixture premise'], unknown_boundaries: [], creator_context: 'unknown' };
 const critOk = {
+	genesis,
 	kind: 'positive', rule_type: 'criterion',
 	skill_coverage: 3, scenario_coverage: 2, anti_example_count: 1,
 	predict_rate: 0.6, overlap: 0.5,
@@ -171,14 +173,14 @@ test('判据：缺反例/预测率不足 → downgrade 不拒（§4.5），重�
 
 test('公理：法→道永远 human_gate，不设量化门', () => {
 	const d = admitUpward('L1', 'L0', {
-		kind: 'positive', rule_type: 'axiom', evidence: ['insights/a.md'], verifiable_by: '人工判断',
+		kind: 'positive', rule_type: 'axiom', genesis, evidence: ['insights/a.md'], verifiable_by: '人工判断',
 	});
 	assert.equal(d.action, 'human_gate');
 	assert.equal(d.reason, 'axiom_human_only');
 });
 
 test('负向其余三类：证伪 1 反例、越界 2 次、削弱公理 2 反例 2 判据', () => {
-	const base = { kind: 'negative', evidence: ['t'], verifiable_by: '外部复核' };
+	const base = { kind: 'negative', genesis, evidence: ['t'], verifiable_by: '外部复核' };
 	assert.equal(admitUpward('L2', 'L1', { ...base, negative_type: 'invalidated_criterion', anti_example_count: 1 }).action, 'human_gate');
 	assert.equal(admitUpward('L2', 'L1', { ...base, negative_type: 'invalidated_criterion', anti_example_count: 0 }).action, 'reject');
 	assert.equal(admitUpward('L2', 'L1', { ...base, negative_type: 'out_of_scope_scenario', out_of_scope_hits: 2 }).action, 'human_gate');

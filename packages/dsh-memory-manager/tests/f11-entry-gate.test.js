@@ -14,6 +14,8 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { contextSection, versionsSection } from '../src/source-context.js';
 
 const VALID_DAO_BODY = [
 	'## 三种形态', '',
@@ -27,6 +29,12 @@ const VALID_DAO_BODY = [
 const PROPOSITION = '秩序与混乱会互相转化，各自演化出不同的结构';
 const SOURCE_NAMES = ['一', '二', '三', '四', '五'];
 const TRUSTED = 'human-gate';
+const CONTEXT = { genesis: { original_problem: 'problem', origin_reference_frame: 'frame', explicit_premises: ['premise'], unknown_boundaries: [], creator_context: 'unknown' }, validated_in: [], invalidated_in: [], last_context_check: '2026-12-06T00:00:00Z' };
+const hash = text => createHash('sha256').update(text).digest('hex');
+const FUNCTION_TEXT = '# function\n';
+const FUNCTION_VERSIONS = { alpha: hash(FUNCTION_TEXT), zebra: hash(FUNCTION_TEXT) };
+const LAW_TEXT = `# law\n\n> 来源：[functions/alpha.md](../functions/alpha.md)、[functions/zebra.md](../functions/zebra.md)\n\n${contextSection(CONTEXT)}\n${versionsSection(FUNCTION_VERSIONS)}`;
+const LAW_VERSIONS = Object.fromEntries(SOURCE_NAMES.map(n => [`法${n}`, hash(LAW_TEXT)]).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
 
 async function snapshot(root) {
 	const files = new Map();
@@ -54,7 +62,8 @@ async function fixture(t, gateOverrides = {}) {
 	await mkdir(path.join(root, 'dao', '_candidates'), { recursive: true });
 	await mkdir(skills, { recursive: true });
 	await writeFile(path.join(root, 'MEMORY.md'), '# 隔离测试索引\n', 'utf8');
-	for (const n of SOURCE_NAMES) await writeFile(path.join(root, 'insights', `法${n}.md`), '# 法\n', 'utf8');
+	for (const n of ['alpha', 'zebra']) await writeFile(path.join(root, 'functions', `${n}.md`), FUNCTION_TEXT, 'utf8');
+	for (const n of SOURCE_NAMES) await writeFile(path.join(root, 'insights', `法${n}.md`), LAW_TEXT, 'utf8');
 	t.after(async () => {
 		assert.ok(path.basename(home).startsWith('f11-entry-gate-'));
 		await rm(home, { recursive: true, force: true });
@@ -66,6 +75,7 @@ async function fixture(t, gateOverrides = {}) {
 	const ctx = {
 		tools: { register: (def) => { tools.set(def.name, def); return noop; } },
 		on: () => noop,
+		get: name => name === 'valves' ? { validateGenesis: () => ({ ok: true, missing_fields: [] }) } : undefined,
 		systemPrompt: { getSectionOrder: () => 2900, section: () => noop },
 		inject(_names, cb) {
 			cb({
@@ -102,7 +112,7 @@ async function fixture(t, gateOverrides = {}) {
 
 const writeArgs = (status) => ({
 	name: '测试道', proposition: PROPOSITION, extractedFrom: SOURCE_NAMES.map((n) => `法${n}`),
-	body: VALID_DAO_BODY, ...(status ? { status } : {}),
+	body: VALID_DAO_BODY, source_context: CONTEXT, source_versions: LAW_VERSIONS, ...(status ? { status } : {}),
 });
 
 async function assertRefused(t, invoke, gateOverrides = {}) {
@@ -135,7 +145,7 @@ test('memory_dao with status omitted writes a CANDIDATE, never an official entry
 async function validTicket(overrides = {}) {
 	const { randomUUID } = await import('node:crypto');
 	const { axiomDigest } = await import('../src/f11-gate.js');
-	const digest = axiomDigest({ name: '测试道', proposition: PROPOSITION, extractedFrom: SOURCE_NAMES.map((n) => `法${n}`) });
+	const digest = axiomDigest({ ...writeArgs('active'), body: VALID_DAO_BODY.trim() });
 	return {
 		ticketId: `axiom-ticket:${randomUUID()}`, issuer: TRUSTED,
 		candidateDigest: digest, baseVersion: 'initial', operation: 'activate',
@@ -179,7 +189,7 @@ test('F11: a trusted, version-bound ticket admits once and cannot be replayed', 
 	const f = await fixture(t);
 	const sources = SOURCE_NAMES.map((n) => `法${n}`);
 	const { axiomDigest } = await import('../src/f11-gate.js');
-	const digest = axiomDigest({ name: '测试道', proposition: PROPOSITION, extractedFrom: sources });
+	const digest = axiomDigest({ ...writeArgs('active'), body: VALID_DAO_BODY.trim() });
 	// A structurally valid ticket issued by the configured trusted issuer.
 	const ticket = {
 		ticketId: `axiom-ticket:${randomUUID()}`, issuer: TRUSTED,
@@ -197,13 +207,39 @@ test('F11: a trusted, version-bound ticket admits once and cannot be replayed', 
 	assert.match(String(replay.error?.code ?? replay.error?.reason ?? replay.error?.message ?? replay.error), /f11_|digest_mismatch|ticket_consumed/);
 });
 
+test('an explicitly replaced proposition does not compete with its candidate at the Dao limit', async (t) => {
+	const f = await fixture(t);
+	const { axiomDigest } = await import('../src/f11-gate.js');
+	const { MAX_DAO_ENTRIES } = await import('../src/layer-gate.js');
+	const old = path.join(f.root, 'dao', 'prior.md');
+	const proposition = `${PROPOSITION}，当原有边界发生变化时两者又会相互生成新的形态`;
+	const text = `## 命题\n\n${proposition}\n`;
+	await writeFile(old, text, 'utf8');
+	const other = path.join(f.root, 'dao', 'other-0.md');
+	await writeFile(other, text, 'utf8');
+	const args = { ...writeArgs('candidate'), proposition, supersedes: 'prior' };
+	await assert.rejects(f.dao.execute(args, {}), /dao_proposition_duplicate:.*other-0\.md/);
+	for (let i = 0; i < MAX_DAO_ENTRIES - 1; i++) {
+		await writeFile(path.join(f.root, 'dao', `other-${i}.md`), `# 独立命题 ${i}\n`, 'utf8');
+	}
+	const review = await f.dao.execute(args, {});
+	assert.equal(review.status, 'candidate');
+	assert.equal(review.supersedes, 'prior');
+	assert.match(await readFile(review.path, 'utf8'), /拟取代：\[prior\]\(\.\.\/prior\.md\)/);
+	assert.equal(await readFile(old, 'utf8'), text);
+	const activation = { ...args, status: 'active' };
+	await assert.rejects(f.dao.execute(activation, {}), { code: 'f11_missing_ticket' });
+	assert.equal(await readFile(old, 'utf8'), text);
+	const ticket = await validTicket({ candidateDigest: axiomDigest({ ...activation, body: VALID_DAO_BODY.trim() }) });
+	const approved = await f.dao.execute({ ...activation, ticket }, {});
+	assert.equal(approved.name, args.name);
+	assert.match(await readFile(old, 'utf8'), /已被取代/);
+	assert.equal(await readFile(path.join(f.root, '.versions', 'dao', 'prior', `${hash(text)}.md`), 'utf8'), text);
+});
+
 test('F11: panel axiom-action confirm refuses without a ticket', async (t) => {
 	const f = await fixture(t);
-	await writeFile(path.join(f.root, 'dao', '_candidates', '测试道.md'), [
-		'# 候选公理 · 测试道', '', '## 命题', '', PROPOSITION, '',
-		VALID_DAO_BODY, '## 来源法', '',
-		...SOURCE_NAMES.map((n) => `- [法${n}](../insights/法${n}.md)`), '',
-	].join('\n'), 'utf8');
+	await f.dao.execute(writeArgs('candidate'), {});
 	const before = await snapshot(f.root);
 	const result = await f.tpost({ action: 'confirm', name: '测试道' });
 	const after = await snapshot(f.root);

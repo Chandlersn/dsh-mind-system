@@ -74,11 +74,14 @@ export class RuntimeScheduler {
   #probes = [];
   #nativeBinding;
   #nativeTask;
+  #nativeContextBinding;
+  #nativeContextTask;
   #bindGeneratedRecipes;
 
   constructor({ store, recipes, executor, tools, validateArguments, decisionClient = null,
     decisionPolicy = null, admission = admitCandidate, probes = [], now = Date.now, monotonicNow = () => performance.now(),
-    nativeBinding = undefined, nativeTask = undefined, nativeAuthority = undefined, bindGeneratedRecipes = false }) {
+    nativeBinding = undefined, nativeTask = undefined, nativeAuthority = undefined, bindGeneratedRecipes = false,
+    nativeContextBinding = undefined, nativeContextTask = undefined }) {
     if (!store || !executor || typeof executor.execute !== 'function' || !Array.isArray(recipes)
       || typeof admission !== 'function' || typeof validateArguments !== 'function') {
       fail('invalid_runtime', 'Store, registered recipes, executor, admission and argument validation are required.');
@@ -86,6 +89,12 @@ export class RuntimeScheduler {
     if (typeof bindGeneratedRecipes !== 'boolean') fail('invalid_runtime', 'Recipe binding mode must be a boolean.');
     this.#bindGeneratedRecipes = bindGeneratedRecipes;
     this.#store = store;
+    if ((nativeContextBinding === undefined) !== (nativeContextTask === undefined)) fail('invalid_runtime', 'Native context binding and task must be supplied together.');
+    this.#nativeContextTask = nativeContextTask === undefined ? undefined : snapshot(validateTask(nativeContextTask));
+    this.#nativeContextBinding = nativeContextBinding === undefined ? undefined : snapshot(nativeContextBinding);
+    if (this.#nativeContextBinding && this.#nativeContextBinding.nativeRef !== this.#nativeContextTask.taskId) {
+      fail('native_task_drift', 'Native context binding and task must match.');
+    }
     this.#nativeTask = nativeTask === undefined ? undefined : snapshot(validateTask(nativeTask));
     if ((nativeBinding === undefined) !== (this.#nativeTask === undefined)
       || (nativeBinding === undefined) !== (nativeAuthority === undefined)) fail('invalid_runtime', 'Native binding, task and authority must be supplied together.');
@@ -166,6 +175,7 @@ export class RuntimeScheduler {
   async #run(input, { authority, signal = new AbortController().signal, decisionMode = 'rules', distillationGoal } = {}, repairAnalysisId = null) {
     const task = snapshot(validateTask(input));
     if (this.#nativeTask && JSON.stringify(task) !== JSON.stringify(this.#nativeTask)) fail('native_task_drift', 'The native task changed.');
+    if (this.#nativeContextTask && !isDeepStrictEqual(task, this.#nativeContextTask)) fail('native_task_drift', 'The native context task changed.');
     const baseRecipe = this.#recipes.get(`${task.recipeId}:${task.recipeVersion}`);
     if (!baseRecipe) fail('recipe_not_registered', 'The task recipe version is not registered.');
     let recipe = baseRecipe;
@@ -212,6 +222,10 @@ export class RuntimeScheduler {
       if (this.#nativeBinding && (!isDeepStrictEqual(this.#store.getAcceptanceBinding(task.taskId), this.#nativeBinding)
         || !isDeepStrictEqual(current().task, this.#nativeTask))) {
         fail('native_binding_drift', 'Persisted native binding or task changed.');
+      }
+      if (this.#nativeContextBinding && (!isDeepStrictEqual(this.#store.getNativeContextBinding(task.taskId), this.#nativeContextBinding)
+        || !isDeepStrictEqual(current().task, this.#nativeContextTask))) {
+        fail('native_context_drift', 'Persisted native context binding or task changed.');
       }
     };
     const version = () => ({ expectedVersion: current().version, ...(fence === undefined ? {} : { fence }) });
@@ -303,6 +317,7 @@ export class RuntimeScheduler {
       } else {
         const identity = this.#recipeIdentities.get(`${task.recipeId}:${task.recipeVersion}`);
         this.#store.createRun(task, { ...(this.#nativeBinding === undefined ? {} : { acceptanceBinding: this.#nativeBinding }),
+          ...(this.#nativeContextBinding === undefined ? {} : { nativeContextBinding: this.#nativeContextBinding }),
           ...(distillationGoal === undefined ? {} : { distillationGoal }),
           ...(!this.#bindGeneratedRecipes || identity === undefined ? {} : { recipeBinding: { recipeId: baseRecipe.id, version: baseRecipe.version, identity } }) });
         created = true;

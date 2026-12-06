@@ -46,6 +46,22 @@ function* sections(raw, firstLine) {
   if (start < raw.length) yield { raw: raw.slice(start), startLine, endLine: line - 1 };
 }
 
+/**
+ * Pre-step checkpoint wording. A lexical candidate is not proof of a backlog,
+ * but a domain with enough material is a concrete, agent-owned action at
+ * session close. Keep the honesty boundary while making the trigger explicit;
+ * the agent decides, the timer never drives distillation.
+ */
+export function distillationCheckpointLine(entry) {
+  const days = Array.isArray(entry?.days) ? entry.days.length : 0;
+  const area = typeof entry?.area === 'string' ? entry.area : null;
+  const newest = typeof entry?.newestBlock === 'string' ? entry.newestBlock : null;
+  const head = area ? `蒸馏检查点：${area}` : '蒸馏检查点：未归属素材';
+  const body = `已有 ${days} 个主题相关素材日${newest ? `（功能域最新块 ${newest}）` : ''}；这些只是词法候选，是否成立需读原文核对。`;
+  const action = '本轮收尾时若确认主题相关且 ≥3 素材日，可自主用 memory_write 归纳一次；不足则继续积累，不强制、不机械执行。';
+  return `${head}：${body}${action}`;
+}
+
 export async function detectDistillationBacklog(root, opts = {}, options = {}) {
   const limit = Object.fromEntries(Object.entries(LIMITS).map(([key, max]) => [key, Number.isSafeInteger(options[key]) ? Math.max(1, Math.min(max, options[key])) : max]));
   const reasons = new Set(), issues = [], areas = [], groups = new Map();

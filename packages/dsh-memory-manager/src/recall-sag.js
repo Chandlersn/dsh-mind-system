@@ -109,6 +109,12 @@ async function collect(plan, root, search, signal, timeoutMs, budget, allowHit) 
 
 export async function recallSagPassages(plan, { root, search, signal, deadline, budget, onSearchStart, allowHit }) {
   const timeoutMs = Math.min(120, Math.floor(deadline - performance.now()) - 5);
+  // The budget must be a FINITE number. Comparing an unknown budget directly
+  // (`budget < 160`) let NaN and undefined through, because every comparison with
+  // NaN is false — so the guard fell open and the search was dispatched with no
+  // usable budget: an external call spent, an activity row written, and an empty
+  // result that later reads like "the search found nothing". Refuse instead.
+  if (!Number.isFinite(budget) || !Number.isFinite(timeoutMs)) return '';
   if (!plan || timeoutMs < 20 || budget < 160 || signal?.aborted) return '';
   const controller = new AbortController();
   let finishSearch, searchState = 'unknown';

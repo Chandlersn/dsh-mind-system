@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createPatternResolver, describePatternEvidence, evidenceFromRepairs } from '../src/pattern-resolver.js';
 import { confirmApproval, proposeApproval, revokeApproval } from '../src/pattern-approval.js';
 import { PATTERN_EVIDENCE_THRESHOLD } from '../src/repair-patterns.js';
+import { sourceContext, observeContext } from './helpers/pattern-context.js';
 
 /**
  * The resolver is where the self-iterating loop closes: evidence becomes a reusable decision without a
@@ -20,6 +21,7 @@ const identity = { recipeId: 'csv-normalize', recipeVersion: '1', scopeRef: 's',
 const patternBody = (overrides = {}) => ({ patternId: 'p1',
   statement: 'The verified output differs from the source projection.',
   negativeType: 'out_of_scope_scenario', keywords: ['output', 'mismatch'],
+  source_context: sourceContext(),
   ...identity, ...overrides });
 
 /** Build a confirmed approval through the real two-step gate, never by writing fields directly. */
@@ -37,10 +39,10 @@ function approved(patternBodyValue, now = () => 1000) {
 /** A store stub whose evidence we control; the resolver must not invent samples of its own. */
 function stubStore(entries) {
   return { readRepairTrace() { return []; }, listPatternEvidence() { return entries; },
-    getLatestAttempt() { return { candidate: { toolName: 'runtime_write_text' } }; } };
+    getLatestAttempt() { return { attemptId: 'attempt', candidate: { toolName: 'runtime_write_text' } }; } };
 }
 
-const run = (overrides = {}) => ({ status: 'waiting_analysis', reason: 'verification_failed',
+const run = (overrides = {}) => ({ status: 'waiting_analysis', reason: 'verification_failed', version: 1,
   task: { taskId: 't1', recipeId: 'csv-normalize', recipeVersion: '1', scopeRef: 's', ...overrides } });
 
 const samples = (patternId, runs, succeeded = true) => Array.from({ length: runs }, (_, index) => ({
@@ -49,7 +51,7 @@ const samples = (patternId, runs, succeeded = true) => Array.from({ length: runs
 test('a proven pattern is resolved from evidence without the caller naming it', () => {
   const body = patternBody();
   const resolve = createPatternResolver({ store: stubStore(samples('p1', PATTERN_EVIDENCE_THRESHOLD.minRuns)),
-    ...approved(body), now: () => 1000 });
+    ...approved(body), contextObserver: observeContext, now: () => 1000 });
   const found = resolve('t1', run());
   assert.ok(found, 'Threshold evidence with a live approval must be reusable.');
   assert.equal(found.patternId, 'p1');
@@ -68,7 +70,7 @@ const groupedSamples = (patternId, runs, succeeded = true) => [{
 test('a pattern is resolved from the real grouped store evidence shape', () => {
   const body = patternBody();
   const resolve = createPatternResolver({ store: stubStore(groupedSamples('p1', PATTERN_EVIDENCE_THRESHOLD.minRuns)),
-    ...approved(body), now: () => 1000 });
+    ...approved(body), contextObserver: observeContext, now: () => 1000 });
   const found = resolve('t1', run());
   assert.ok(found, 'Grouped store evidence must be flattened and reused, not rejected.');
   assert.equal(found.patternId, 'p1');
@@ -76,7 +78,7 @@ test('a pattern is resolved from the real grouped store evidence shape', () => {
 });
 
 test('the v1.1 default requires both independent runs and the unrounded success rate', () => {
-  const resolve = entries => createPatternResolver({ store: stubStore(entries), ...approved(patternBody()), now: () => 1000 });
+  const resolve = entries => createPatternResolver({ store: stubStore(entries), ...approved(patternBody()), contextObserver: observeContext, now: () => 1000 });
   assert.equal(resolve(samples('p1', 3))('t1', run()), null);
   const withFailures = (passes, failures) => [...samples('p1', passes), ...samples('p1', failures, false)
     .map((entry, index) => ({ ...entry, repairId: `failure-${index}`, taskId: `failure-${index}` }))];

@@ -23,12 +23,17 @@ test('skills route reports the same reason as the actual activation rejection', 
   let handler;
   const tools = new Map();
   const noop = () => {};
+  const connection = {
+    requestRejection() {},
+    browserPeer: { id: 'browser' },
+    admit(req) { return { peer: { id: req.headers['x-test-peer'] } }; },
+  };
   const ctx = {
     tools: { register(tool) { tools.set(tool.name, tool); return noop; } },
     systemPrompt: { getSectionOrder: () => 2900, section: () => noop },
     get: () => undefined, on: () => noop, set() {}, emit() {},
     inject(_names, run) {
-      run({ webServer: { register(route) { if (route.path === '/api/memory-org') handler = route.handler; return noop; } }, connection: { requestRejection() {} }, effect: (fn) => fn() });
+      run({ webServer: { register(route) { if (route.path === '/api/memory-org') handler = route.handler; return noop; } }, connection, effect: (fn) => fn() });
     },
   };
   let server;
@@ -47,6 +52,7 @@ test('skills route reports the same reason as the actual activation rejection', 
     // offer an action the backend will always refuse.
     assert.equal(body.activation.available, false);
     assert.equal(body.activation.reason, 'verified_skill_execution_unavailable');
+    assert.equal(body.retiredRestoration.available, false);
     assert.ok(typeof body.activation.detail === 'string' && body.activation.detail.length > 0);
     assert.ok(body.memory.some((item) => item.name === 'example' && item.status === 'candidate'));
     assert.ok(Array.isArray(body.host));
@@ -57,6 +63,35 @@ test('skills route reports the same reason as the actual activation rejection', 
       return true;
     });
     assert.equal(await readFile(bundle, 'utf8'), source);
+    await assert.rejects(tools.get('memory_skill').execute({ action: 'retire', name: 'example' }), /candidate_retirement_unavailable/);
+    assert.equal(await readFile(bundle, 'utf8'), source);
+    const restore = peer => fetch(`${base}/skill-action`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-peer': peer },
+      body: JSON.stringify({ action: 'restore-retired', name: 'example' }),
+    });
+    const candidateResponse = await restore('browser');
+    assert.equal(candidateResponse.status, 409);
+    assert.equal(await readFile(bundle, 'utf8'), source);
+    const retired = source.replace('status: candidate', 'status: retired');
+    await writeFile(bundle, retired);
+    const untrustedResponse = await restore('other');
+    assert.equal(untrustedResponse.status, 403);
+    assert.equal((await untrustedResponse.json()).error, 'browser_panel_decision_required');
+    assert.equal(await readFile(bundle, 'utf8'), retired);
+    await assert.rejects(tools.get('memory_skill').execute({ action: 'activate', name: 'example' }), { code: body.activation.reason });
+    assert.equal(await readFile(bundle, 'utf8'), retired);
+    const restoreResponse = await restore('browser');
+    assert.equal(restoreResponse.status, 409);
+    assert.deepEqual(await restoreResponse.json(), { error: body.retiredRestoration.reason, detail: body.retiredRestoration.detail });
+    assert.equal(await readFile(bundle, 'utf8'), retired);
+    const revision = await tools.get('memory_skill').execute({
+      action: 'crystallize', name: 'example', summary: '修订示例流程', when: '处理示例输入',
+      procedure: ['读取输入文件', '写出结果文件'], verification: '回读结果', sources: ['example'],
+    });
+    assert.equal(revision.status, 'candidate');
+    assert.match(await readFile(bundle, 'utf8'), /^status: candidate$/m);
+    assert.equal((await restore('browser')).status, 409);
   } finally {
     dispose?.();
     if (server) { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }

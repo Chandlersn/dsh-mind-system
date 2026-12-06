@@ -29,6 +29,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DEFAULT_THRESHOLDS } from './thresholds.js';
+import { unknownGenesis } from './predicates.js';
 
 /** 读 JSONL（坏行跳过；ENOENT → []；其它失败 → undefined，与 store 同纪律）。 */
 async function readJsonl(path) {
@@ -98,6 +99,7 @@ export function nominateForbidden(interventions, options = {}) {
 			evidence: agg.evidence,
 			// 可检验性如实声明：重放原始记录里的命令看退出码。
 			verifiable_by: '按 evidence 时间点回查会话转录中的原始命令与退出码，重放验证失败可复现',
+			genesis: unknownGenesis(),
 			origin: 'nomination',
 			...(isDegradedSignature(sig) ? { degraded_signature: true, warning: '泛化签名可能是无关错误攒的假重复（签名塌缩降级路径），人工确认前必须回查原始记录' } : {}),
 		});
@@ -146,6 +148,7 @@ export function nominateSkills(usageItems, options = {}) {
 			verifiable_by: '按 memory_skill 流程结晶后在真实任务照做，看外部结果（退出码/断言）是否达成',
 			needs_external_evidence: true,
 			success_evidence: 'self_report',
+			genesis: unknownGenesis(),
 			origin: 'nomination',
 		});
 	}

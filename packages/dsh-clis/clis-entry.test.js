@@ -67,6 +67,7 @@ test('bridge exploration publishes an optional observation frame and baseline fo
   assert.equal(frame.properties.criterion.type, 'string');
   assert.equal(baseline_id.type, 'string');
   assert.match(baseline_id.description, /existing hypothesis/i);
+  assert.deepEqual(parameters.properties.cases.items.properties.phase.enum, ['discovery', 'selection', 'validation']);
   assert.match(description, /predictions.*case outcomes/i);
   assert.match(description, /baseline.*held-out/i);
   assert.match(description, /actual intervention effects remain unknown/i);

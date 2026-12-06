@@ -5,6 +5,22 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, appendFileSync } from 'n
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { detectDistillationBacklog, apply, DEFAULTS, runHealthCheck, panelizeHealth } from '../server.js';
+import { distillationCheckpointLine } from '../src/distill-scan.js';
+
+test('distillation checkpoint stays agent-owned and keeps the unverified boundary', () => {
+  const line = distillationCheckpointLine({ area: 'memory-manager', days: ['a', 'b', 'c'], newestBlock: '2026-11-28' });
+  assert.match(line, /蒸馏检查点：memory-manager/);
+  assert.match(line, /3 个主题相关素材日/);
+  assert.match(line, /只是词法候选，是否成立需读原文核对/);
+  assert.match(line, /可自主用 memory_write 归纳一次/);
+  assert.match(line, /不强制、不机械执行/);
+  const orphan = distillationCheckpointLine({ days: ['a', 'b'] });
+  assert.match(orphan, /未归属素材/);
+  assert.match(orphan, /2 个主题相关素材日/);
+  const empty = distillationCheckpointLine(null);
+  assert.match(empty, /未归属素材/);
+  assert.match(empty, /0 个主题相关素材日/);
+});
 
 test('health preserves each review lead alongside independently actionable structural findings', async () => {
   const root = fixture();
@@ -79,7 +95,13 @@ test('a later unrelated iteration cannot make lexical candidates disappear', asy
     assert.equal(after.due[0].newestBlock, '2026-11-20');
     const text = await preStepText(root);
     assert.match(text, /未验证词法候选/);
+    // The candidate is never asserted as an established backlog: no imperative
+    // "按纪律用 memory_write / 收尾时一并蒸馏" that treats a lexical hit as fact.
     assert.doesNotMatch(text, /按纪律用 memory_write|收尾时一并蒸馏/);
+    // But the checkpoint is explicit and agent-owned, not silent noise.
+    assert.match(text, /蒸馏检查点：memory-manager/);
+    assert.match(text, /本轮收尾时若确认主题相关且 ≥3 素材日，可自主用 memory_write 归纳一次/);
+    assert.match(text, /不强制、不机械执行/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

@@ -66,7 +66,8 @@ export function createExecutionRuntimePlugin({ store, recipes, tasks, validateAr
     if (analyzer === null) return null;
     const resolver = extraResolvePattern ?? resolvePattern;
     return new AnalysisCoordinator({ store, analyzer, agent, maxBytes: analysisMaxBytes, bridgePolicy, recordBridgeCheck,
-      ...(resolver === null ? {} : { resolvePattern: resolver }) });
+      ...(resolver === null ? {} : { resolvePattern: resolver, verifyContextMatch: resolver === resolvePattern
+        ? resolvePattern.verifyContextMatch ?? null : null }) });
   };
 
   const statusTool = {
@@ -217,6 +218,17 @@ export function createExecutionRuntimePlugin({ store, recipes, tasks, validateAr
         try { return await work; } finally { active.delete(work); }
       }
       let scheduler = schedulerFor(exec.agent);
+      if (prepared.nativeContextBinding !== undefined && prepared.acceptanceBinding === undefined) {
+        const nativeContextTask = validateTask(prepared.task);
+        if (args.taskRef !== nativeContextTask.taskId || prepared.nativeContextBinding?.nativeRef !== args.taskRef) {
+          fail('native_task_drift', 'Native context task reference changed.');
+        }
+        const executor = new HostExecutor({ context: owner, tools: owner.get('tools'), agent: exec.agent });
+        executors.set(executor, executor);
+        scheduler = new RuntimeScheduler({ store, recipes, executor, tools: owner.get('tools'),
+          validateArguments, probes, decisionClient, decisionPolicy,
+          nativeContextBinding: prepared.nativeContextBinding, nativeContextTask });
+      }
       let expectedBinding;
       let expectedTask;
       if (prepared.acceptanceBinding !== undefined) {
@@ -231,7 +243,9 @@ export function createExecutionRuntimePlugin({ store, recipes, tasks, validateAr
         executors.set(executor, executor);
         scheduler = new RuntimeScheduler({ store, recipes, executor, tools: owner.get('tools'),
           validateArguments, probes, decisionClient, decisionPolicy,
-          nativeBinding: prepared.acceptanceBinding, nativeTask: expectedTask, nativeAuthority });
+          nativeBinding: prepared.acceptanceBinding, nativeTask: expectedTask, nativeAuthority,
+          ...(prepared.nativeContextBinding === undefined ? {} : { nativeContextBinding: prepared.nativeContextBinding,
+            nativeContextTask: expectedTask }) });
       }
       const authority = { ...prepared.authority, allowedTools: prepared.authority?.allowedTools?.slice() };
       const options = { authority, signal: exec.signal };

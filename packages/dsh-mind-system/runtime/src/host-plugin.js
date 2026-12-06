@@ -54,6 +54,8 @@ import { jsonNormalizeRepairPolicy } from '../recipes/json-repair.js';
 import { csvNormalizeRecipe } from '../recipes/csv-normalize.js';
 import { validateTask, validateAcceptanceContract } from './contracts.js';
 import { validateAuthoritySnapshot } from './store.js';
+import { createNativeContextBinding, createNativeContextObserver, createNativeContextTool } from './native-context-observer.js';
+import { createMainlineContextObserver, createMainlineContextTool } from './mainline-context-observer.js';
 
 const freezeTree = (value) => {
   if (value && typeof value === 'object') {
@@ -495,8 +497,14 @@ export async function apply(ctx, config = {}) {
               workspaceRoot: canonicalRoot, allowedTools }));
           } catch { /* Invalid authority remains unavailable to diagnosis and dispatch. */ }
         }
-        const registration = freezeTree({ task: template, autoRepair, acceptanceBinding: acceptanceBinding ?? null,
-          authority, canonicalRoot: canonicalRoot ?? null });
+        const registrationBase = { task: template, autoRepair, acceptanceBinding: acceptanceBinding ?? null,
+          authority, canonicalRoot: canonicalRoot ?? null, allowedTools };
+        let nativeContextBinding;
+        if (Object.hasOwn(entry, 'contextObservation')) {
+          try { nativeContextBinding = createNativeContextBinding(template.taskId, registrationBase, entry.contextObservation); }
+          catch { logger?.warn?.(`context observation unavailable for task ${template.taskId}`); }
+        }
+        const registration = freezeTree({ ...registrationBase, nativeContextBinding: nativeContextBinding ?? null });
         registrations.set(template.taskId, registration);
         tasks[template.taskId] = async ({ agent }) => {
           // A fresh executor per call: the caller identity is the one the host handed to this invocation.
@@ -504,6 +512,7 @@ export async function apply(ctx, config = {}) {
           executors.push(scoped);
           return { task: registration.task, autoRepair: registration.autoRepair,
             ...(registration.acceptanceBinding ? { acceptanceBinding: registration.acceptanceBinding } : {}),
+            ...(registration.nativeContextBinding ? { nativeContextBinding: registration.nativeContextBinding } : {}),
             authority: { scopeRef: registration.task.scopeRef, workspaceRoot: registration.task.workspaceRoot, allowedTools, agent } };
         };
       } catch (error) {
@@ -511,9 +520,15 @@ export async function apply(ctx, config = {}) {
         logger?.warn?.(`skipped task ${entry?.taskId}: ${error?.code ?? error?.message}`);
       }
     }
-    const patterns = Array.isArray(config?.patterns) ? config.patterns : [];
-    const approvals = Array.isArray(config?.approvals) ? config.approvals : [];
-    const runMainlineBuild = registerMainlineBuild(config?.mainlineBuildRoot, store, { patterns, approvals });
+    const patterns = freezeTree(structuredClone(Array.isArray(config?.patterns) ? config.patterns : []));
+    const approvals = freezeTree(structuredClone(Array.isArray(config?.approvals) ? config.approvals : []));
+    const nativeContextObserver = createNativeContextObserver({ store, registrations, patterns, approvals });
+    let runMainlineBuild;
+    const mainlineContextObserver = createMainlineContextObserver({ store, root: config?.mainlineBuildRoot,
+      context: config?.mainlineContextObservation, patterns, approvals,
+      getImplementation: () => runMainlineBuild?.inspectLearning()?.implementationSha256 });
+    runMainlineBuild = registerMainlineBuild(config?.mainlineBuildRoot, store,
+      { patterns, approvals, observeMainlineContext: mainlineContextObserver.observe });
     inspectMainlineLearning = runMainlineBuild?.inspectLearning;
     if (runMainlineBuild) lastSourceRun = store.getLatestSourceBuild(realpathSync(config.mainlineBuildRoot));
     if (runMainlineBuild) tasks[MAINLINE_BUILD] = () => ({ runMainlineBuild });
@@ -531,7 +546,8 @@ export async function apply(ctx, config = {}) {
       failure.code = 'schema_validator_unavailable';
       throw failure;
     }
-    const resolvePattern = createPatternResolver({ store, patterns, approvals, automation: config?.automation ?? null });
+    const resolvePattern = createPatternResolver({ store, patterns, approvals, automation: config?.automation ?? null,
+      contextObserver: nativeContextObserver.observe });
     base.patterns = true;
 
     // Analysis needs a reasoning transport. Explicit HTTP config still wins as an override; otherwise the
@@ -687,13 +703,16 @@ export async function apply(ctx, config = {}) {
       reviewAttribution: evidence => optional(ctx, 'executionDistillationAttribution')?.review?.(evidence),
     });
     const dynamicTools = [
+      createNativeContextTool(nativeContextObserver),
+      createMainlineContextTool(mainlineContextObserver),
       createExecuteTool({ store, schedulerFor: schedulerFactory, toolEffects, mount,
         registry: dynamicRegistry, library, distillationGoals, inspectDistillationTask: distillationVerifier.inspectTask,
         analyzeRun: async ({ taskId, authority, signal }) => {
           if (!allowDynamicAnalysis) return { status: 'analysis_disabled' };
           const scopedAnalyzer = dynamicAnalyzerFor(authority.agent);
           if (scopedAnalyzer === null) return { status: 'analysis_unavailable' };
-          const coordinator = new AnalysisCoordinator({ store, analyzer: scopedAnalyzer, agent: authority.agent, resolvePattern, ...bridgeOptions });
+          const coordinator = new AnalysisCoordinator({ store, analyzer: scopedAnalyzer, agent: authority.agent, resolvePattern,
+            verifyContextMatch: resolvePattern.verifyContextMatch, ...bridgeOptions });
           const result = await analyzeWithReassessment(coordinator, taskId, { authority, signal });
           return summarizeAnalysis(result, coordinator.lastRoute?.route ?? null);
         } }),
@@ -709,7 +728,7 @@ export async function apply(ctx, config = {}) {
       mountedDisposers.push(disposeTool);
     }
     base.dynamicTools = Array.isArray(base.dynamicTools) ? base.dynamicTools : [];
-    base.dynamicTools = ['runtime_execute', 'runtime_recipes', 'runtime_knowledge', 'runtime_pattern', 'runtime_verifiers']
+    base.dynamicTools = ['runtime_native_context', 'runtime_mainline_context', 'runtime_execute', 'runtime_recipes', 'runtime_knowledge', 'runtime_pattern', 'runtime_verifiers']
       .filter((name) => !base.dynamicToolsError);
     base.mount = { scopeRef: mount.scopeRef, workspaceRoot: mount.workspaceRoot,
       allowedTools: mount.allowedTools };

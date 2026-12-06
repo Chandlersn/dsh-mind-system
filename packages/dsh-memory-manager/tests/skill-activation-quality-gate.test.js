@@ -245,9 +245,13 @@ for (const variant of ['none', 'reason', 'feedback']) {
 test('retire then rewrite cannot activate without version-bound evidence', async (t) => {
 	const f = await fixture(t, { status: 'active' });
 	await f.tool.execute({ action: 'retire', name: 'example' });
-	await f.tool.execute({ action: 'crystallize', name: 'example', summary: 'Revision', when: 'When needed', procedure: ['Read the input', 'Write the output'], verification: 'Read the output', sources: ['functions/example.md'] });
-	await assert.rejects(f.tool.execute({ action: 'activate', name: 'example' }));
 	assert.match(await readFile(f.bundle, 'utf8'), /^status: retired$/m);
+	const rewrite = await f.tool.execute({ action: 'crystallize', name: 'example', summary: 'Revision', when: 'When needed', procedure: ['Read the input', 'Write the output'], verification: 'Read the output', sources: ['functions/example.md'] });
+	assert.equal(rewrite.status, 'candidate');
+	const before = await snapshot(f);
+	assert.match(await readFile(f.bundle, 'utf8'), /^status: candidate$/m);
+	await assert.rejects(f.tool.execute({ action: 'activate', name: 'example' }));
+	assert.deepEqual(await snapshot(f), before);
 });
 test('already active and externally owned skills retain their existing boundaries', async (t) => {
 	const active = await fixture(t, { status: 'active' });

@@ -69,8 +69,8 @@ test('candidate detail offers the exact reviewed publication only after every ta
 const DETAIL = '宿主尚无绑定技能版本和任务的独立执行验收证据';
 const baseSkills = () => ({
 	memory: [
-		{ name: '候选技能', status: 'candidate', description: '等待转正' },
-		{ name: '在用技能', status: 'active', description: '正在使用' },
+		{ name: '候选技能', status: 'candidate', source: 'user-dsh', description: '等待转正' },
+		{ name: '在用技能', status: 'active', source: 'user-dsh', description: '正在使用' },
 	],
 	host: [],
 });
@@ -97,14 +97,14 @@ test('available=false: activate disabled, backend detail shown verbatim, retire 
 	assert.equal(candidate.props.title, DETAIL, 'title must come from backend detail, not a client-hardcoded string');
 	assert.match(view.noteText, new RegExp(DETAIL), 'backend detail must be visible on the row');
 	assert.equal(active.props.disabled, false, 'retire of an active skill stays available');
-	assert.equal(active.props.title, '停用（retire）');
+	assert.equal(active.props.title, '停用');
 });
 
 test('available=true: candidate activate enabled, no disabled note', () => {
 	const view = library({ available: true, reason: '', detail: '' });
 	const candidate = candidateToggle(view);
 	assert.equal(candidate.props.disabled, false, 'backend authorization must enable activate');
-	assert.equal(candidate.props.title, '启用（activate）');
+	assert.equal(candidate.props.title, '启用');
 	assert.equal(view.notes.length, 0, 'no unavailable/unknown note when activation is available');
 });
 
@@ -114,6 +114,21 @@ test('activation missing: activate disabled and explicitly reported as unknown',
 	assert.equal(candidate.props.disabled, true, 'missing backend fact must never fabricate an available control');
 	assert.match(candidate.props.title, /未知/, 'title must state availability is unknown');
 	assert.match(view.noteText, /未知/, 'a visible note must state availability is unknown');
+});
+
+test('retired restoration is separate from candidate activation', () => {
+	const fixture = baseSkills();
+	fixture.memory.push({ name: 'retired', status: 'retired', source: 'user-dsh' }, { name: 'external', status: 'retired', source: 'user-agents' });
+	fixture.activation = { available: false, detail: DETAIL };
+	const detail = '请重新结晶为候选，完成独立验收后发布该版本。';
+	fixture.retiredRestoration = { available: false, detail };
+	const toggles = byMark(render(fixture), 'skill-toggle');
+	const byName = name => toggles.find(n => n.props['aria-label'].startsWith(`${name}：`));
+	assert.equal(byName('retired').props.disabled, true);
+	assert.equal(byName('external').props.disabled, true);
+	assert.equal(byName('候选技能').props.disabled, true);
+	assert.equal(byName('retired').props.title, detail);
+	assert.ok(render(fixture).includes(detail));
 });
 
 test('activation non-boolean: disabled as unknown, untrusted detail not shown', () => {

@@ -14,7 +14,8 @@ export function axiomDigest(candidate) {
 	const sources = Array.isArray(candidate?.extractedFrom)
 		? candidate.extractedFrom.map((s) => String(s)).sort()
 		: [];
-	return createHash('sha256').update(JSON.stringify({ name, proposition, extractedFrom: sources })).digest('hex');
+	const { body, source_context, source_versions, supersedes } = candidate ?? {};
+	return createHash('sha256').update(JSON.stringify({ name, proposition, extractedFrom: sources, body, source_context, source_versions, supersedes })).digest('hex');
 }
 
 /**

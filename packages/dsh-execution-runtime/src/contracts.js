@@ -4,6 +4,28 @@ import { ACCEPTANCE_PREDICATES, ACCEPTANCE_PREDICATE_IDS } from './acceptance-pr
 export { phase1Objects, phase1MetaRoute, phase1DecisionSchemas, phase1ExceptionSchema } from './phase1-contract.js';
 export { axiomCandidateDigest, issueAxiomTicket, verifyAxiomTicket, createAxiomTicketLedger, rejectEmbeddedAxiomTicket, admitAxiomWrite } from './f11-ticket.js';
 
+/**
+ * @typedef {object} RuleGenesis
+ * @property {string} original_problem
+ * @property {string} creator_context
+ * @property {string} origin_reference_frame
+ * @property {string[]} explicit_premises
+ * @property {string[]} unknown_boundaries
+ * @typedef {object} RuleSourceContext
+ * @property {RuleGenesis} genesis
+ * @property {string[]} validated_in
+ * @property {string[]} invalidated_in
+ * @property {string} last_context_check
+ * @typedef {object} RuleUsageRecord
+ * @property {string} rule_id
+ * @property {string} rule_version
+ * @property {string|null} current_context Registered observation digest, or null when unknown.
+ * @property {string|null} genesis_context Registered source digest, or null when unknown.
+ * @property {string[]|null} context_delta Null means the comparison was not observed.
+ * @property {'unknown'|'match'|'mismatch'} [context_status] Explicit comparison status; absent on legacy records.
+ * @property {boolean|null} context_mismatch Null means unknown; it is not a match.
+ * @property {string} [mismatch_reason]
+ */
 export class RuntimeContractError extends Error {
   constructor(code, message) {
     super(message);

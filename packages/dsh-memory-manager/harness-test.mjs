@@ -16,6 +16,11 @@ import { seedDistillationSources } from './tests/distill-fixture.js';
 import { mkdir, mkdtemp, rm, readFile, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { sourceVersions } from './src/source-context.js';
+const valvesRoot = [new URL('../dsh-valves/', import.meta.url), new URL('../valves/', import.meta.url)].find(existsSync);
+const { validateGenesis } = await import(new URL('src/predicates.js', valvesRoot));
+const sourceContext = { genesis: { original_problem: 'Fixture promotion', origin_reference_frame: 'Fixture evidence', explicit_premises: ['Source bytes are stable'], unknown_boundaries: [], creator_context: 'test fixture' }, validated_in: [], invalidated_in: [], last_context_check: '2026-12-06T00:00:00Z' };
 // Usage ledger reader: handles the legacy single file and the monthly shards.
 import { readUsageLedgerText } from './tests/usage-ledger-helper.mjs';
 
@@ -36,7 +41,7 @@ console.log('exports:', Object.keys(mod).join(','), '| inject:', mod.inject.join
 const registered = [];
 const noop = () => {};
 const fakeCtx = {
-	get: (name) => name === 'valves' ? { upward() {}, negativeRules() { return []; } } : undefined,
+	get: (name) => name === 'valves' ? { upward() {}, negativeRules() { return []; }, validateGenesis } : undefined,
 	tools: { register: (d) => (registered.push(d), noop) },
 	on: (name, listener) => {
 		if (name === 'agent/pre-step') globalThis.__preStepListener = listener;
@@ -636,7 +641,7 @@ ok(r14.some((r) => r.message.includes('摘要过长功能')), 'R14 flags the ove
 // rows carry it, and counting it flagged a 34-char principle as 129.
 const shortPrinciple = '跨功能写入接口必须成对实现进退两方向，否则副本与主行并存。'; // 35 chars
 await T.memory_insight.execute(
-	{ theme: '带长来源的主题', principle: shortPrinciple, summary: shortPrinciple, sources: ['测试功能', '冗长功能'] },
+	{ theme: '带长来源的主题', principle: shortPrinciple, summary: shortPrinciple, sources: ['测试功能', '冗长功能'], source_context: sourceContext, source_versions: await sourceVersions(root, 'functions', ['测试功能', '冗长功能']) },
 	exec,
 );
 await T.memory_index.execute(
@@ -929,7 +934,7 @@ ok(renderedRec.includes('已记录') && !renderedRec.includes('还没有使用�
 // evidence and stay one sentence; usage flips expose unstable conclusions.
 const i4 = await T.memory_insight.execute({ theme: '单源原则', principle: '只有一个来源的原则', summary: '单源测试', sources: ['测试功能'] }, exec);
 ok(i4.warnings.some((w) => w.includes('专项')), 'insight warns when it has only one source area (gateFa tiers it as 专项)');
-const i5 = await T.memory_insight.execute({ theme: '双源原则', principle: '两个来源支持的原则', summary: '双源测试', sources: ['测试功能', '检索目标'] }, exec);
+const i5 = await T.memory_insight.execute({ theme: '双源原则', principle: '两个来源支持的原则', summary: '双源测试', sources: ['测试功能', '检索目标'], source_context: sourceContext, source_versions: await sourceVersions(root, 'functions', ['测试功能', '检索目标']) }, exec);
 ok(!i5.warnings.some((w) => w.includes('专项')), 'no 专项 warning with two source areas');
 const i6 = await T.memory_insight.execute({ theme: '步骤原则', principle: '1. 先运行 npm test；2. 再部署上线', summary: '步骤测试', sources: ['测试功能'] }, exec);
 ok(i6.warnings.some((w) => w.includes('操作手册')), 'insight warns when the principle reads like a procedure');
@@ -1301,7 +1306,7 @@ for (const [form, bullet] of [
 	const lawSlugs = [];
 	for (let i = 1; i <= 5; i++) {
 		const slug = `道源${i}`;
-		await T.memory_insight.execute({ theme: slug, principle: `原则 ${i}：这件事总是不声不响地坏掉`, summary: `道源 ${i}`, sources: ['测试功能', '检索目标'] }, exec);
+		await T.memory_insight.execute({ theme: slug, principle: `原则 ${i}：这件事总是不声不响地坏掉`, summary: `道源 ${i}`, sources: ['测试功能', '检索目标'], source_context: sourceContext, source_versions: await sourceVersions(root, 'functions', ['测试功能', '检索目标']) }, exec);
 		lawSlugs.push(slug);
 	}
 	// 同一条法写 5 遍：硬闸门必须拒绝（这条此前是唯一能过的路）
@@ -1313,14 +1318,14 @@ for (const [form, bullet] of [
 	}
 	ok(dupThrew === 1, 'memory_dao rejects duplicate-only sources through the real execute path');
 	// 候选写入走真实插件工具，并登记到同一个自定义记忆根。
-	await T.memory_dao.execute({ name: '集成候选', status: 'candidate', proposition: '秩序与混乱会互相转化，各自演化出不同的结构', extractedFrom: lawSlugs, body: '## 三种形态\n\n- 一种：自证。\n- 两种：外物。\n\n## 依据展开\n\n这几条法共同指向同一件事，因此合起来成为一条道。\n\n## 边界\n\n- 当产出者不在回路之内时，此判据不成立。\n' }, exec);
+	await T.memory_dao.execute({ name: '集成候选', status: 'candidate', source_context: sourceContext, source_versions: await sourceVersions(root, 'insights', lawSlugs), proposition: '秩序与混乱会互相转化，各自演化出不同的结构', extractedFrom: lawSlugs, body: '## 三种形态\n\n- 一种：自证。\n- 两种：外物。\n\n## 依据展开\n\n这几条法共同指向同一件事，因此合起来成为一条道。\n\n## 边界\n\n- 当产出者不在回路之内时，此判据不成立。\n' }, exec);
 	const { readLedger: readCandidateLedger, contentHash: candidateHash } = await import('./src/write-ledger.js');
 	const candidateText = await readFile(path.join(root, 'dao', '_candidates', '集成候选.md'), 'utf8');
 	ok((await readCandidateLedger(root))?.get('dao/_candidates/集成候选.md')?.hash === candidateHash(candidateText), 'candidate tool records nested write under configured memory root');
 	// 5 条不同的法 → 写入 dao/<name>.md。Since 2026-12-01 a formal write must say
 	// status:'active' OUT LOUD; omitting it now lands in _candidates/ instead, so
 	// the promotion step cannot be skipped by silence.
-	await T.memory_dao.execute({ status: 'active', name: '集成之道', proposition: '秩序与混乱会互相转化，各自演化出不同的结构', extractedFrom: lawSlugs, body: '## 三种形态\n\n- 一种：自证。\n- 两种：外物。\n\n## 依据展开\n\n这几条法共同指向同一件事，因此合起来成为一条道。\n\n## 边界\n\n- 当产出者不在回路之内时，此判据不成立。\n' }, exec);
+	await T.memory_dao.execute({ status: 'active', name: '集成之道', source_context: sourceContext, source_versions: await sourceVersions(root, 'insights', lawSlugs), proposition: '秩序与混乱会互相转化，各自演化出不同的结构', extractedFrom: lawSlugs, body: '## 三种形态\n\n- 一种：自证。\n- 两种：外物。\n\n## 依据展开\n\n这几条法共同指向同一件事，因此合起来成为一条道。\n\n## 边界\n\n- 当产出者不在回路之内时，此判据不成立。\n' }, exec);
 	ok(await statExists(path.join(root, 'dao', '集成之道.md')), 'memory_dao writes dao/<name>.md through the execute path');
 	// 工具不写 MEMORY.md（description 曾谎称会写），所以体检必须点名未被登记的道
 	const cDao = await T.memory_check.execute({}, exec);

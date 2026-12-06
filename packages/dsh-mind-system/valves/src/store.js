@@ -23,6 +23,7 @@ import { join, resolve } from 'node:path';
 import { writeSnapshot, readLatestSnapshot, canRollback, markSnapshotConsumed } from './snapshot.js';
 // III-5 越权拦截：规则库写入必须出示人工通道签发的票。
 import { requirePermit, VIOLATIONS } from './guard.js';
+import { validateGenesis } from './predicates.js';
 
 export const LEDGER_FILE = 'mind-valves.jsonl';
 export const RULES_FILE = 'mind-negative-rules.json';
@@ -365,6 +366,17 @@ export async function confirmNegativeRule(storageDir, rule, options = {}) {
 	if (!id || !statement || !TYPES.includes(negativeType)) {
 		return { ok: false, error: 'rule 需要 id、statement 与合法 negative_type' };
 	}
+	if (rule.layer === 'L1' || rule.layer === 'L0') {
+		const checked = validateGenesis(rule.source_context?.genesis);
+		if (!checked.ok) return { ok: false, error: 'missing_or_incomplete_genesis', missing_fields: checked.missing_fields };
+	}
+	if (rule.source_context !== undefined) {
+		const context = rule.source_context;
+		const strings = value => Array.isArray(value) && value.every(item => typeof item === 'string' && item.trim());
+		if (!context || typeof context !== 'object' || Array.isArray(context) || !strings(context.validated_in) || !strings(context.invalidated_in) ||
+			typeof context.last_context_check !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(context.last_context_check) || !Number.isFinite(Date.parse(context.last_context_check)) ||
+			!context.genesis || typeof context.genesis !== 'object' || Array.isArray(context.genesis)) return { ok: false, error: 'invalid_source_context' };
+	}
 	// III-5 越权拦截：写入必须证明经过人工确认。
 	// 两种合法姿势：①带一张 issuePermit() 签发的票（生产路径，只能由
 	// confirm/rollback 通道签）；②显式声明 `human:true`（直接调用本函数的
@@ -383,6 +395,10 @@ export async function confirmNegativeRule(storageDir, rule, options = {}) {
 	// 写前快照：记下这条规则**改动前**的样子（不存在则记 null）。
 	// 快照失败就不写 —— 制造一个回不去的状态比这次没生效更糟。
 	const prev = existing.find((r) => r?.id === id) ?? null;
+	if (prev?.source_context && rule.source_context === undefined) return { ok: false, error: 'source_context_required_for_revision' };
+	if (prev && (prev.layer === 'L1' || prev.layer === 'L0') && rule.layer !== prev.layer) {
+		return { ok: false, error: 'protected_layer_change' };
+	}
 	const snap = await writeSnapshot(storageDir, id, prev);
 	if (!snap.ok) {
 		return { ok: false, error: `快照失败，拒绝写入（无法建立回退点）：${snap.error}` };
@@ -396,6 +412,7 @@ export async function confirmNegativeRule(storageDir, rule, options = {}) {
 		keywords: Array.isArray(rule.keywords) ? rule.keywords.filter((k) => typeof k === 'string' && k.trim()) : [],
 		confirmed_at: new Date().toISOString(),
 		source: typeof rule.source === 'string' ? rule.source : 'human_confirm',
+		...(rule.source_context === undefined ? {} : { source_context: rule.source_context }),
 		// IV-1 灰度：**不改 `status`**——status 是生命周期（active/sunk），沉底、
 		// 回滚、探针都按它判定，改动它会连带改掉那些语义（实测直接打红 2 条沉底用例）。
 		// 放量进度另立一个正交字段 `rollout`：staged → full。
@@ -464,6 +481,10 @@ export async function rollbackNegativeRule(storageDir, ruleId, options = {}) {
 	if (existing === undefined) return { ok: false, error: '负向规则库读取失败，拒绝盲写' };
 
 	const prev = latest.rule;
+	if (prev && (prev.layer === 'L1' || prev.layer === 'L0')) {
+		const genesis = validateGenesis(prev.source_context?.genesis);
+		if (!genesis.ok) return { ok: false, error: 'missing_or_incomplete_genesis', missing_fields: genesis.missing_fields };
+	}
 	const next = existing.filter((r) => r?.id !== id);
 	if (prev && typeof prev === 'object') next.push(prev);
 

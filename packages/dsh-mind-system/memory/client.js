@@ -186,6 +186,14 @@ window.__ModuleLoader__.load({
 .dmo-dot.ok i{background:var(--dsw-alias-state-success-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-success-primary) 18%,transparent)}
 .dmo-dot.warn i{background:var(--dsw-alias-state-warn-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-warn-primary) 18%,transparent)}
 .dmo-dot.fail i{background:var(--dsw-alias-state-error-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-error-primary) 18%,transparent)}
+/* Statusbar chips that HAVE something to show become buttons (2026-12-04 首屏收敛):
+   a coloured dot that reports a problem must lead to the problem. The button has
+   to look exactly like the static chip beside it, so only the interaction
+   affordance is added — no new box, no new colour. */
+.dmo-statusbar button.dmo-dot{appearance:none;-webkit-appearance:none;border:0;background:transparent;font:inherit;color:inherit;
+  padding:2px 6px;margin:-2px -6px;border-radius:999px;cursor:pointer}
+.dmo-statusbar button.dmo-dot:hover{background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 14%,transparent)}
+.dmo-statusbar button.dmo-dot:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 /* Sparkline: real series, no decoration. */
 .dmo-spark{display:flex;align-items:flex-end;gap:3px;height:34px;margin-top:10px}
 .dmo-spark b{flex:1;min-width:2px;border-radius:2px 2px 0 0;background:linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-state-business-primary) 85%,transparent),color-mix(in srgb,var(--dsw-alias-state-business-primary) 25%,transparent))}
@@ -205,6 +213,9 @@ window.__ModuleLoader__.load({
 [data-dmo=insight-detail] .dmo-gcard-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 [data-dmo=skill-row] .dmo-row-sum{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal}
 .dmo-arch-canvas{overflow-x:auto}
+.dmo-arch-list{display:none}
+@container dmo-panel (max-width:720px){.dmo-arch-canvas:not(.expanded) .dmo-arch-svg{display:none}.dmo-arch-list{display:grid;gap:6px}}
+.dmo-arch-list button{text-align:left}
 .dmo-arch-svg .dmo-edge,.dmo-arch-svg .dmo-flow-pulse,.dmo-arch-svg .dmo-edge-label{pointer-events:none}
 .dmo-arch-svg .dmo-node.clickable{outline:none;touch-action:manipulation;user-select:none}
 .dmo-arch-svg .dmo-node.clickable:focus-visible .dmo-node-box{stroke:var(--dsw-alias-state-business-primary);stroke-width:3}
@@ -399,9 +410,9 @@ window.__ModuleLoader__.load({
 .dmo-row{display:block;width:100%;text-align:left;padding:7px 8px;border:none;border-bottom:.5px solid var(--dsw-alias-border-l2);background:transparent;color:inherit;cursor:pointer;font:inherit}
 .dmo-row:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .dmo-row-top{display:flex;align-items:baseline;gap:8px}
-.dmo-row-name{min-width:0;overflow-wrap:anywhere;font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:14px;line-height:22px}
+.dmo-row-name{min-width:0;overflow-wrap:anywhere;font-family:inherit;font-size:14px;line-height:22px}
 .dmo-row-meta{margin-left:auto;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);flex-shrink:0;font-variant-numeric:tabular-nums}
-.dmo-row-sum{margin-top:2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dmo-row-sum{margin-top:2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 /* Skill pyramid: ONE horizontal row of filter buttons (2026-12-01).
    Stacked bars read as a diagram but were awkward to hit; a single row is the
    control it actually is. The hierarchy survives without the shape: colour pips
@@ -1428,6 +1439,30 @@ window.__ModuleLoader__.load({
 		const FLOW_FRESH_MS = 120_000;
 		const knownCount = (value) => Number.isFinite(value) ? value : null;
 		const displayCount = (value) => knownCount(value) ?? '未知';
+		/**
+		 * 首屏一句话状态（2026-12-04 首屏收敛）。
+		 *
+		 * 副标题原本把六个分区的计数再抄一遍，而导航栏已经带着同一组数字 ——
+		 * 同一屏里同源信息出现两次，真正需要人处理的事（体检失败、待处理收件箱）
+		 * 反而没有一句话。这里只说"现在有什么要处理"，分区计数仍然只住在导航上。
+		 *
+		 * 纯函数：只读 /overview 与 /inbox 已经拿到的字段。读不到就如实说未知，
+		 * 绝不把"没读到"写成"没问题"——那正是"静默失效"这条道禁止的事。
+		 */
+		function heroStatusLine({ ws, inboxOpen, loading, error } = {}) {
+			if (error) return '体检结果读取失败，稍后重试';
+			if (!ws) return loading ? '正在读取体检结果…' : '体检结果未知';
+			if (ws.initialized !== true) return '体检结果未知';
+			const fail = knownCount(ws.failCount);
+			const warn = knownCount(ws.warnCount);
+			if (fail > 0) return `${fail} 项体检失败待处理`;
+			if (warn > 0) return `${warn} 项体检警告待查看`;
+			if (fail === null || warn === null) return '体检结果未知';
+			const open = knownCount(inboxOpen);
+			if (open === null) return '体检通过 · 收件箱状态未知';
+			if (open > 0) return `体检通过 · 收件箱 ${open} 条待处理`;
+			return '体检通过 · 收件箱暂无未处理项';
+		}
 
 		const captureOutcomes = {
 			confirmed: ['写入已确认', 'ok', 'ok'], duplicate: ['重复，已跳过', 'warn', 'w'],
@@ -1777,6 +1812,9 @@ window.__ModuleLoader__.load({
 							h('span', null, '有底色的模块可以打开。也可按 Tab 聚焦模块，再按回车。'),
 							h('span', null, '流动的连线表示有活动经过。')),
 						h('button', { type: 'button', className: 'dmo-btn', 'aria-pressed': expanded, 'aria-label': '放大架构图', onClick: () => setExpanded(!expanded) }, expanded ? '恢复紧凑视图' : '放大全图')),
+					h('div', { className: 'dmo-arch-list', 'data-dmo': 'arch-list' },
+						m.layers.filter(layer => ARCH_NODE_TARGET[layer.key]).map(layer => h('button', { key: layer.key, type: 'button', className: 'dmo-btn', onClick: () => onZone(ARCH_NODE_TARGET[layer.key]) }, `${layer.name} · ${displayCount(layer.count)}`)),
+						h('div', { className: 'dmo-meta' }, currentFlows.length ? currentFlows.join('；') : '暂无近期活动观测')),
 					// The diagram itself.
 					h(
 						'svg',
@@ -1983,10 +2021,10 @@ window.__ModuleLoader__.load({
 			);
 		}
 
-		function Diagnostics({ onInbox, health, timeline, onOpen, open, onToggle }) {
+		function Diagnostics({ onInbox, health, timeline, onOpen, open, onToggle, sectionRef }) {
 			const problems = Array.isArray(health?.results) ? health.results : [];
 			const problemRow = (p, i) => h('li', { key: i }, `[${p.level}] ${p.rule}: ${p.message}`);
-			return h('details', { className: 'dmo-card', 'data-dmo': 'architecture-diagnostics', open, onToggle: (e) => onToggle(e.currentTarget.open) },
+			return h('details', { ref: sectionRef, className: 'dmo-card', 'data-dmo': 'architecture-diagnostics', open, onToggle: (e) => onToggle(e.currentTarget.open) },
 				h('summary', null, '诊断与最近改动'),
 				h('div', { style: { display: 'grid', gap: 12, marginTop: 12 } },
 					problems.length ? h('section', { 'data-dmo': 'health-details' },
@@ -2350,7 +2388,8 @@ window.__ModuleLoader__.load({
 				: activationAvailable === undefined
 					? '可用性状态未知：后端未提供可用事实，启用暂不可用'
 					: null;
-			const canActivate = (s) => s.status === 'active' || activationAvailable === true;
+			const restore = data?.retiredRestoration;
+			const canActivate = (s) => s.source === 'user-dsh' && (s.status === 'active' || (s.status === 'retired' ? restore?.available === true : s.status === 'candidate' && activationAvailable === true));
 
 			// ---- The pyramid shelf ----------------------------------------------
 			// Three bands, wide base narrow top, drawn from the tiers the SERVER
@@ -2426,9 +2465,10 @@ window.__ModuleLoader__.load({
 						exceptionRows.map((s2) => h(Chip, { key: s2.name, tone: TIER_META[tierOf(s2)].tone }, `${TIER_META[tierOf(s2)].label} · ${s2.name}`)))
 					: null,
 			);
-			const toggleTitle = (s) => s.status === 'active'
-				? '停用（retire）'
-				: canActivate(s) ? '启用（activate）' : (activationNote || '启用暂不可用');
+			const toggleTitle = (s) => s.source !== 'user-dsh' ? '请通过技能来源管理此技能'
+				: s.status === 'active' ? '停用'
+				: s.status === 'retired' ? (canActivate(s) ? '恢复已验收版本' : (restore?.detail || '恢复可用性未知'))
+				: canActivate(s) ? '启用' : (activationNote || '启用暂不可用');
 			const activationNoteNode = () => (tab !== 'memory' || !shown.some(s => !canActivate(s)))
 				? null
 				: h('span', { className: 'dmo-measure-x', 'data-dmo': 'skill-activation-note' }, activationNote);
@@ -2453,6 +2493,7 @@ window.__ModuleLoader__.load({
 					? h('div', { className: 'dmo-empty' }, '宿主技能根不可读，系统技能暂不可列；结晶技能不受影响。')
 					: null,
 				!error && data ? activationNoteNode() : null,
+				tab === 'memory' && shown.some(s => s.status === 'retired') ? h('span', { className: 'dmo-measure-x' }, restore?.detail || '恢复可用性未知') : null,
 				shelf,
 				actMsg ? h('div', { className: 'dmo-card tight', role: 'status', 'data-dmo': 'skill-actmsg' }, actMsg) : null,
 				error
@@ -2523,9 +2564,9 @@ window.__ModuleLoader__.load({
 													{
 														type: 'button', className: `dmo-switch${s.status === 'active' ? ' on' : ''}`,
 														'data-dmo': 'skill-toggle', role: 'switch', 'aria-checked': s.status === 'active',
-														title: toggleTitle(s),
-														onClick: () => onToggle(s.name, s.status === 'active' ? 'retire' : 'activate'),
-														disabled: toggleBusy === s.name || !canActivate(s),
+														title: toggleTitle(s), 'aria-label': `${s.name}：${toggleTitle(s)}`,
+														onClick: () => onToggle(s.name, s.status === 'active' ? 'retire' : s.status === 'retired' ? 'restore-retired' : 'activate'),
+														disabled: Boolean(toggleBusy) || !canActivate(s),
 													},
 													h('span', { className: 'dmo-switch-dot' }),
 												),
@@ -2534,7 +2575,7 @@ window.__ModuleLoader__.load({
 													{
 														type: 'button', className: 'dmo-row-del',
 														'data-dmo': 'skill-delete', title: `删除 ${s.name}（不可恢复，git 是档案）`,
-														onClick: () => onDelete(s.name),
+														onClick: () => onDelete(s.name), disabled: s.source !== 'user-dsh',
 													},
 													'×',
 												),
@@ -3133,7 +3174,8 @@ window.__ModuleLoader__.load({
 					setActMsg(j.message || '');
 					return j;
 				} catch (e) {
-					setActMsg(`操作失败：${String(e?.message ?? e)}`);
+					setTick((n) => n + 1);
+					setActMsg(`操作结果需核对，列表已刷新：${String(e?.message ?? e)}`);
 					return null;
 				} finally {
 					setToggleBusy('');
@@ -3231,14 +3273,24 @@ window.__ModuleLoader__.load({
 			// older `problems` spelling too so a stale server half cannot blank the
 			// health chips silently.
 			const health = ws ? { initialized: ws.initialized, failCount: ws.failCount, warnCount: ws.warnCount, results: ws.results ?? ws.problems ?? null } : null;
+			// 体检提示的唯一入口：状态栏的 FAIL/WARN 与导航里的"体检有提示"走同一条路
+			// —— 打开诊断折叠区并回到架构视图（提示就挂在那页底部）。
+			const openHealth = () => { setDiagnosticsOpen(true); setQuery(''); setLive(''); setView({ kind: 'arch' }); if (diagnosticsOpen && view.kind === 'arch' && !live) scrollToSection(diagnosticsRef.current); };
 			const indexText = indexFile.data?.text ?? '';
 			const indexSectionRef = useRef(null);
+			// 体检提示折叠区的锚点：状态栏的 FAIL/WARN 一点就展开它并滚过去，
+			// 否则"点了有反应"但提示在页面最底下，等于没反应。
+			const diagnosticsRef = useRef(null);
 			useEffect(() => {
 				const section = indexSectionRef.current;
 				if (!view.showIndex || !section) return;
 				section.focus({ preventScroll: true });
 				scrollToSection(section);
 			}, [view, live, Boolean(ws)]);
+			useEffect(() => {
+				if (!diagnosticsOpen || view.kind !== 'arch') return;
+				scrollToSection(diagnosticsRef.current);
+			}, [diagnosticsOpen, view.kind, live]);
 			const tables = parseIndexTables(indexText);
 			const lists = { functions: funcs.data?.files ?? [], insights: insights.data?.files ?? [], dao: daos.data?.files ?? [], capabilities: caps.data?.files ?? [], skills: skills.data?.files ?? [], daily: dailies.data?.files ?? [] };
 			// 月/周折叠方案（2026-11）：/list?zone=daily 额外返回月归档（YYYY-MM.md）。
@@ -3496,7 +3548,7 @@ window.__ModuleLoader__.load({
 						view.searchOrigin && h(Btn, { sm: true, onClick: back }, '← 返回搜索结果')),
 					indexText ? h(IndexNotes, { text: indexText, onNavigate: (target) => navigate(target, true) })
 						: h('p', { className: 'dmo-measure-x', role: 'status' }, indexFile.error ? '记忆索引暂时无法读取。' : indexFile.loading ? '正在读取记忆索引…' : '暂无索引内容。')),
-				h(Diagnostics, { onInbox: () => { setInboxFilter('pending'); setView({ kind: 'inbox' }); }, health, timeline, onOpen: openFile, open: diagnosticsOpen, onToggle: setDiagnosticsOpen }));
+				h(Diagnostics, { onInbox: () => { setInboxFilter('pending'); setView({ kind: 'inbox' }); }, health, timeline, onOpen: openFile, open: diagnosticsOpen, onToggle: setDiagnosticsOpen, sectionRef: diagnosticsRef }));
 			else if (view.kind === 'zone' && view.zone === 'skills')
 				main = h(SkillLibrary, {
 					data: skillLib.data, loading: skillLib.loading, error: skillLib.error,
@@ -3539,6 +3591,18 @@ window.__ModuleLoader__.load({
 			else if (fileText) main = h(Reader, { view, text: fileText, meta: fileMeta, kind, root: ws.root, onBack: back, onNavigate: navigate });
 			else main = h('div', { className: 'dmo-empty' }, fileRes.loading ? '读取文件…' : fileRes.error ? `读取失败：${fileRes.error}` : '文件为空。', h(Btn, { onClick: back }, view.searchOrigin ? '← 返回搜索结果' : view.fromIndex ? '← 返回记忆索引' : '← 返回'));
 
+			// 首屏状态句：只说"现在有什么要处理"；分区计数留在导航上，不再抄第二遍
+			// （2026-12-04 首屏收敛）。
+			const heroStatus = heroStatusLine({ ws, inboxOpen: inboxRes.error ? null : inboxRes.data?.counts?.open, loading: overview.loading, error: overview.error });
+			// 状态栏的体检芯片：有问题才可点（一点就展开体检提示）。"无 FAIL / 未知"
+			// 没有可展开的内容，保持静态文本——一个看起来像按钮却点了没反应的东西，
+			// 比没有按钮更糟。
+			const failKnown = knownCount(ws?.failCount);
+			const warnKnown = knownCount(ws?.warnCount);
+			const healthChip = (key, tone, known, label) => (known !== null && known > 0
+				? h('button', { type: 'button', key, className: `dmo-dot ${tone}`, 'data-dmo': `statusbar-${key}`, title: '展开体检提示', 'aria-label': `${label}，展开体检提示`, onClick: openHealth }, h('i'), label)
+				: h('span', { key, className: known === null ? 'dmo-dot' : 'dmo-dot ok' }, h('i'), label));
+
 			const searchIcon = h(
 				'svg',
 				{ viewBox: '0 0 24 24', width: 13, height: 13, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'aria-hidden': true },
@@ -3562,7 +3626,7 @@ window.__ModuleLoader__.load({
 							h('span', null, '心智系统'),
 						),
 						h('h1', { className: 'dmo-title' }, '心智管理'),
-						h('p', { className: 'dmo-sub' }, `${displayCount(counts.functions)} 功能 · ${displayCount(counts.insights)} 思想 · ${displayCount(counts.dao)} 道 · ${displayCount(counts.capabilities)} 能力 · ${displayCount(counts.skills)} 技能 · ${displayCount(counts.daily)} 日线索`),
+						h('p', { className: 'dmo-sub', 'data-dmo': 'hero-status' }, heroStatus),
 					),
 					h(
 						'div',
@@ -3570,8 +3634,8 @@ window.__ModuleLoader__.load({
 						h(
 							'div',
 							{ className: 'dmo-statusbar', 'data-dmo': 'statusbar' },
-							h('span', { className: knownCount(ws?.failCount) === null ? 'dmo-dot' : ws.failCount > 0 ? 'dmo-dot fail' : 'dmo-dot ok' }, h('i'), knownCount(ws?.failCount) === null ? 'FAIL 未知' : ws.failCount > 0 ? `FAIL ${ws.failCount}` : '无 FAIL'),
-							h('span', { className: knownCount(ws?.warnCount) === null ? 'dmo-dot' : ws.warnCount > 0 ? 'dmo-dot warn' : 'dmo-dot ok' }, h('i'), knownCount(ws?.warnCount) === null ? 'WARN 未知' : ws.warnCount > 0 ? `WARN ${ws.warnCount}` : '无警告'),
+							healthChip('fail', 'fail', failKnown, failKnown === null ? 'FAIL 未知' : failKnown > 0 ? `FAIL ${failKnown}` : '无 FAIL'),
+							healthChip('warn', 'warn', warnKnown, warnKnown === null ? 'WARN 未知' : warnKnown > 0 ? `WARN ${warnKnown}` : '无警告'),
 							h('button', { type: 'button', className: 'dmo-btn', 'data-dmo': 'header-inbox', onClick: () => { setFilter(''); setQuery(''); setLive(''); setInboxFilter('open'); setView({ kind: 'inbox' }); } },
 								`收件箱 · 未处理 ${displayCount(inboxRes.error ? null : inboxRes.data?.counts?.open)}`),
 						),
@@ -3666,7 +3730,7 @@ window.__ModuleLoader__.load({
 						}),
 						health?.initialized && (health.results ?? []).length
 							? h('div', { style: { marginTop: 8, borderTop: '.5px solid var(--dsw-alias-border-l2)', paddingTop: 8 } },
-									h('button', { type: 'button', className: 'dmo-nav', onClick: () => { setDiagnosticsOpen(true); setView({ kind: 'arch' }); setQuery(''); setLive(''); } }, h('span', { className: 'ico' }, '⚠'), '体检有提示', h('span', { className: 'cnt' }, String((health.results ?? []).length))))
+									h('button', { type: 'button', className: 'dmo-nav', onClick: openHealth }, h('span', { className: 'ico' }, '⚠'), '体检有提示', h('span', { className: 'cnt' }, String((health.results ?? []).length))))
 							: null,
 					),
 					h('div', { className: 'dmo-main', ref: mainRef, 'data-dmo': 'main' }, main),

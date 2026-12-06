@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { sourceVersions, contextSection, versionsSection } from '../src/source-context.js';
+const context = { genesis: { original_problem: 'problem', origin_reference_frame: 'frame', explicit_premises: ['premise'], unknown_boundaries: [], creator_context: 'unknown' }, validated_in: [], invalidated_in: [], last_context_check: '2026-12-06T00:00:00Z' };
+const hash = text => createHash('sha256').update(text).digest('hex');
+const fnVersions = { alpha: hash('# alpha\n'), zebra: hash('# zebra\n') };
 
 // Every invocation goes through the real registered tool and an isolated home.
 async function fixture(t) {
@@ -12,9 +17,9 @@ async function fixture(t) {
   for (const dir of ['functions', 'insights', 'dao']) await mkdir(path.join(root, dir), { recursive: true });
   await mkdir(skillRoot, { recursive: true });
   await writeFile(path.join(root, 'MEMORY.md'), '# 测试索引\n', 'utf8');
-  for (const name of ['来源甲', '来源乙']) await writeFile(path.join(root, 'functions', `${name}.md`), `# ${name}\n`, 'utf8');
+  for (const name of ['alpha', 'zebra']) await writeFile(path.join(root, 'functions', `${name}.md`), `# ${name}\n`, 'utf8');
   const laws = ['法甲', '法乙', '法丙', '法丁', '法戊'];
-  for (const name of laws) await writeFile(path.join(root, 'insights', `${name}.md`), `# ${name}\n\n## 核心原则\n\n- 互相独立的测试原则。\n`, 'utf8');
+  for (const name of laws) await writeFile(path.join(root, 'insights', `${name}.md`), `# ${name}\n\n> 来源：[functions/alpha.md](../functions/alpha.md)、[functions/zebra.md](../functions/zebra.md)\n\n## 核心原则\n\n- 互相独立的测试原则。\n\n${contextSection(context)}\n${versionsSection(fnVersions)}`, 'utf8');
   const previousHome = process.env.DSH_HOME;
   process.env.DSH_HOME = home;
   t.after(async () => {
@@ -28,6 +33,7 @@ async function fixture(t) {
   const ctx = {
     tools: { register(def) { tools.set(def.name, def); return noop; } },
     on: () => noop,
+    get(name) { return name === 'valves' ? { validateGenesis: () => ({ ok: true, missing_fields: [] }) } : undefined; },
     inject: (_names, fn) => fn({ webServer: undefined, workspaceRegistry: undefined }),
     systemPrompt: { getSectionOrder: () => 2900, section: () => noop },
   };
@@ -54,7 +60,7 @@ const body = '## 三种形态\n\n- 一种：自证。\n- 两种：外物。\n\n#
 function params(kind, target, supersedes, laws) {
   if (kind === 'memory_insight') return {
     theme: target, supersedes, principle: '互相独立的证据共同限制推断范围', summary: '测试摘要',
-    sources: ['来源甲', '来源乙'], applicability: '适用于多源判断；不适用于没有观测依据的情形。',
+    sources: ['alpha', 'zebra'], source_context: context, source_versions: fnVersions, applicability: '适用于多源判断；不适用于没有观测依据的情形。',
   };
   return {
     name: target, supersedes, status: 'active',
@@ -110,7 +116,9 @@ for (const [kind, zone] of [['memory_insight', 'insights'], ['memory_dao', 'dao'
     const old = path.join(f.root, zone, 'OldEntry.md');
     const target = path.join(f.root, zone, 'NewEntry.md');
     await writeFile(old, '# 旧条目\n\n旧正文仍须保留。\n');
-    const result = await f.tools.get(kind).execute(params(kind, 'NewEntry', 'OldEntry', f.laws), {});
+    const args = params(kind, 'NewEntry', 'OldEntry', f.laws);
+    if (kind === 'memory_dao') { args.source_context = context; args.source_versions = await sourceVersions(f.root, 'insights', f.laws); }
+    const result = await f.tools.get(kind).execute(args, {});
     assert.ok(result, '正常合法操作应返回结果');
     assert.ok((await readFile(target, 'utf8')).length > 0, '新条目应被真实写入');
     const oldText = await readFile(old, 'utf8');

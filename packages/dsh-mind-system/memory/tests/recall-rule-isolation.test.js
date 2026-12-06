@@ -21,7 +21,7 @@ async function fixture(t, rules) {
   const payload = { agent: { id: 'rule-isolation-agent' }, turn: 1, messages: [{ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'risky-key' }] }] };
   return { root, hook: hooks.get('agent/pre-step'), payload, probe: services.get('memory.healthProbe') };
 }
-const rule = { upward() {}, async negativeRules() { return [{ id: 'prevent-risk', statement: 'Do not perform this action', keywords: ['risky-key'] }]; } };
+const rule = { upward() {}, async negativeRules() { throw new Error('unexpected second read'); }, async matchNegativeDetails(input) { return input.includes('risky-key') ? [{ id: 'prevent-risk', statement: 'Do not perform this action', keywords: ['risky-key'] }] : []; } };
 function deferred() { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; }
 function text(result) { return result.messages?.map((m) => m.content?.[0]?.text ?? '').join('\n') ?? ''; }
 
@@ -57,7 +57,7 @@ for (const mode of ['EACCES', 'slow']) test(`index ${mode} cannot suppress an av
 
 test('rules timeout is visible, rejected steps do not consume, and late rules do not enter', async (t) => {
   const gate = deferred();
-  const f = await fixture(t, { upward() {}, negativeRules: () => gate.promise });
+  const f = await fixture(t, { upward() {}, negativeRules() { throw new Error('unexpected second read'); }, matchNegativeDetails: () => gate.promise });
   let calls = 0;
   const rejected = { kind: 'reject' };
   assert.strictEqual(await f.hook(f.payload, async () => { calls++; return rejected; }), rejected);
@@ -68,6 +68,15 @@ test('rules timeout is visible, rejected steps do not consume, and late rules do
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal((await readUsageLedgerText(f.root)).trim(), '');
   assert.equal((await f.probe.probe()).findings.some((x) => x.code === 'memory.recall-dual-side'), false);
+});
+
+test('legacy service recalls the rule and reports usage unobserved', async (t) => {
+  let reads = 0;
+  const f = await fixture(t, { upward() {}, negativeRules() { reads++; return [{ id: 'prevent-risk', statement: 'legacy rule', keywords: ['risky-key'] }]; } });
+  const result = await f.hook(f.payload, async () => ({ kind: 'enter', messages: [] }));
+  assert.match(text(result), /prevent-risk/);
+  assert.match(text(result), /使用情况未观察/);
+  assert.equal(reads, 1);
 });
 
 test('next exception propagates exactly once', async (t) => {

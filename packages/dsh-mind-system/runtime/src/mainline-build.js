@@ -68,7 +68,75 @@ async function invoke(root, args, signal) {
   return result;
 }
 
-export function registerMainlineBuild(configuredRoot, store, { patterns = [], approvals = [] } = {}) {
+export function observeMainlineDecision(observer, identity) {
+  const unknown = { status: 'unknown', identity, declarationSource: 'host_declared', semanticProof: false };
+  if (typeof observer !== 'function') return unknown;
+  try {
+    const result = observer(Object.freeze({ ...identity }));
+    const keys = Object.keys(identity);
+    if (!result || !result.identity || Object.keys(result.identity).length !== keys.length
+      || !keys.every((key) => result.identity[key] === identity[key])) return unknown;
+    const dimensions = ['original_problem', 'context', 'reference_frame', 'premises'];
+    const checks = {};
+    for (const dimension of dimensions) {
+      const item = result.checks?.[dimension];
+      if (!item || !HASH.test(item.expected) || !HASH.test(item.observed)
+        || typeof item.evidenceRef !== 'string' || !item.evidenceRef.trim() || item.evidenceRef.length > 512) return unknown;
+      checks[dimension] = { expected: item.expected, observed: item.observed, evidenceRef: item.evidenceRef };
+    }
+    return { status: 'observed', identity, checks, declarationSource: 'host_declared', semanticProof: false };
+  } catch { return unknown; }
+}
+
+export function diagnoseMainlineContext(pattern, observation) {
+  const unknown = reason => ({ context_status: 'unknown', context_mismatch: null, current_context: null,
+    genesis_context: null, context_delta: null, mismatch_reason: reason, basis: 'host_declared_digest_comparison',
+    semanticProof: false, authorization: false });
+  const source = pattern.source_context;
+  const genesis = source?.genesis;
+  const known = value => typeof value === 'string' && !!value.trim() && value.trim().toLowerCase() !== 'unknown';
+  if (!genesis) return unknown('no_genesis');
+  const complete = known(genesis.original_problem) && known(genesis.origin_reference_frame)
+    && typeof genesis.creator_context === 'string' && !!genesis.creator_context.trim()
+    && Array.isArray(genesis.explicit_premises) && genesis.explicit_premises.length > 0
+    && genesis.explicit_premises.every(known) && Array.isArray(genesis.unknown_boundaries)
+    && genesis.unknown_boundaries.every(value => typeof value === 'string' && value.trim())
+    && typeof source.last_context_check === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(source.last_context_check)
+    && Number.isFinite(Date.parse(source.last_context_check));
+  if (!complete) return unknown('incomplete_genesis');
+  const valid = values => Array.isArray(values) && values.length <= 64 && values.every(value =>
+    typeof value === 'string' && value.length > 0 && value.length <= 256);
+  if (!valid(source.validated_in) || !valid(source.invalidated_in)) return unknown('invalid_context');
+  const fields = ['scopeRef', 'trigger', 'toolName', 'recipeId', 'recipeVersion'];
+  const identifiers = new Set(fields.map(key => `${key}:${pattern[key]}`));
+  const invalidated = source.invalidated_in.filter(value => identifiers.has(value));
+  if (invalidated.length) return { ...unknown('invalidated_context_identifier'), context_status: 'mismatch',
+    context_mismatch: true, context_delta: invalidated, boundary_action: 'human_review' };
+  if (source.invalidated_in.some(value => !/^(scopeRef|trigger|toolName|recipeId|recipeVersion):.+$/.test(value))) {
+    return unknown('uncomparable_invalidated_context');
+  }
+  if (!known(genesis.creator_context)) return unknown('four_dimensions_unverified');
+  if (observation?.status !== 'observed') return unknown('context_unknown');
+  const expected = { original_problem: genesis.original_problem, context: genesis.creator_context,
+    reference_frame: genesis.origin_reference_frame, premises: genesis.explicit_premises };
+  const dimensions = Object.keys(expected);
+  if (dimensions.some(key => observation.checks?.[key]?.expected !== sha256(JSON.stringify(expected[key])))) {
+    return unknown('expected_digest_mismatch');
+  }
+  const delta = dimensions.filter(key => observation.checks[key].expected !== observation.checks[key].observed);
+  return { context_status: delta.length ? 'mismatch' : 'match', context_mismatch: delta.length > 0,
+    current_context: observation.checks.context.observed, genesis_context: observation.checks.context.expected,
+    context_delta: delta, ...(delta.length ? { mismatch_reason: 'registered_identifiers_differ' } : {}),
+    basis: 'host_declared_digest_comparison', semanticProof: false, authorization: false };
+}
+
+export function mainlineRuleUsage(patternId, patternVersion, diagnostic) {
+  const { current_context, genesis_context, context_delta, context_status, context_mismatch, mismatch_reason } = diagnostic;
+  return { rule_id: patternId, rule_version: patternVersion, current_context, genesis_context, context_delta,
+    context_status, context_mismatch, ...(mismatch_reason ? { mismatch_reason } : {}) };
+}
+
+export function registerMainlineBuild(configuredRoot, store, { patterns = [], approvals = [], observeMainlineContext = null } = {}) {
   if (typeof configuredRoot !== 'string' || !isAbsolute(configuredRoot)
     || (process.platform === 'win32' && parse(configuredRoot).root.length <= 1)) return null;
   let root;
@@ -91,12 +159,15 @@ export function registerMainlineBuild(configuredRoot, store, { patterns = [], ap
     const { patternId } = patternIdentity(context);
     const pattern = { ...context, patternId,
       statement: 'Repair confirmed build drift only for the checked target digest. Evidence counts distinct target snapshots; task independence is unknown.',
-      negativeType: 'out_of_scope_scenario', keywords: ['mainline-build', '--repair-target'], requiresHumanReview: true };
+      negativeType: 'out_of_scope_scenario', keywords: ['mainline-build', '--repair-target'], requiresHumanReview: true,
+      source_context: { genesis: { original_problem: 'unknown', creator_context: 'unknown', origin_reference_frame: 'unknown',
+        explicit_premises: ['unknown'], unknown_boundaries: ['unknown'] }, validated_in: [], invalidated_in: [],
+        last_context_check: 'unknown' } };
     const thresholdMet = evidence.thresholdMet === true;
     return { ...base, evidence, status: thresholdMet ? 'candidate' : 'insufficient_evidence',
       ...(thresholdMet ? { candidate: { ...pattern, patternVersion: patternVersionOf(pattern), activatable: false } } : {}) };
   }
-  function selectRepair(implementationSha256, targetSha256) {
+  function selectRepair(implementationSha256, targetSha256, run) {
     const learning = inspectLearning(implementationSha256);
     const fallback = { source: 'builtin_fallback', args: ['--repair'], targetSha256: targetSha256 ?? null, learning };
     if (!targetSha256 || !learning.candidate) return { ...fallback, reason: targetSha256 ? learning.status : 'target_unknown' };
@@ -111,14 +182,32 @@ export function registerMainlineBuild(configuredRoot, store, { patterns = [], ap
         !ticket.confirmedBy.startsWith('automation:') && typeof ticket.approvalId === 'string' && ticket.approvalId &&
         typeof ticket.reviewTicket === 'string' && HASH.test(ticket.reviewTicket)) {
       try {
-        hit = patternVersionOf(approved) === candidate.patternVersion &&
-          ['scopeRef', 'recipeId', 'recipeVersion', 'toolName', 'trigger', 'verifierId', 'verifierVersion'].every(
+        hit = ['scopeRef', 'recipeId', 'recipeVersion', 'toolName', 'trigger', 'verifierId', 'verifierVersion'].every(
             (field) => approved[field] === candidate[field]) &&
           approvalApplies(ticket, approved).applies;
       } catch { /* Malformed registered bodies cannot authorize a dispatch. */ }
     }
-    if (hit) return { source: 'approved_pattern', args: ['--repair-target', targetSha256], targetSha256,
-      patternId: candidate.patternId, patternVersion: candidate.patternVersion, approvalId: ticket.approvalId, learning };
+    if (hit) {
+      // Observation reports declarations only and never authorizes a different repair.
+      const source = approved.source_context;
+      const genesis = source?.genesis;
+      const known = value => typeof value === 'string' && value.trim() && value.trim().toLowerCase() !== 'unknown';
+      const complete = genesis && known(genesis.original_problem) && known(genesis.origin_reference_frame)
+        && typeof genesis.creator_context === 'string' && !!genesis.creator_context.trim()
+        && Array.isArray(genesis.explicit_premises) && genesis.explicit_premises.length > 0
+        && genesis.explicit_premises.every(known) && Array.isArray(genesis.unknown_boundaries)
+        && genesis.unknown_boundaries.every(value => typeof value === 'string' && value.trim())
+        && typeof source.last_context_check === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(source.last_context_check)
+        && Number.isFinite(Date.parse(source.last_context_check));
+      const reason = !genesis ? 'no_genesis' : complete ? 'context_unknown' : 'incomplete_genesis';
+      const identity = { kind: 'mainline_phase_decision', taskId: run.task.taskId, runVersion: run.version,
+        phase: 'repair', implementationSha256, targetSha256, patternId: approved.patternId, patternVersion: ticket.patternVersion };
+      const mainline_context_observation = observeMainlineDecision(observeMainlineContext, identity);
+      const diagnostic = diagnoseMainlineContext(approved, mainline_context_observation);
+      return { ...fallback, reason: diagnostic.context_status === 'unknown' ? reason :
+          diagnostic.context_status === 'match' ? 'context_declared_match' : 'context_mismatch', mainline_context_observation,
+        context_diagnostic: diagnostic, rule_usage: mainlineRuleUsage(approved.patternId, ticket.patternVersion, diagnostic) };
+    }
     return { ...fallback, reason: 'human_approval_required', nomination: proposeApproval(candidate, { requestedBy: MAINLINE_BUILD }) };
   }
   async function runMainlineBuild(callerSignal, trigger = 'runtime_run') {
@@ -142,8 +231,11 @@ export function registerMainlineBuild(configuredRoot, store, { patterns = [], ap
       for (const phase of ['initial_check', 'repair', 'verification']) {
         const currentDigest = implementationDigest(root);
         if (implementationSha256 !== currentDigest) return finish('failed', 'implementation_changed');
-        if (phase === 'repair') selection = selectRepair(implementationSha256, steps[0].targetSha256);
         run = store.setState(taskId, { phase, steps, selection }, { expectedVersion: run.version });
+        if (phase === 'repair') {
+          selection = selectRepair(implementationSha256, steps[0].targetSha256, run);
+          run = store.setState(taskId, { phase, steps, selection }, { expectedVersion: run.version });
+        }
         const result = await invoke(root, phase === 'repair' ? selection.args : ['--check'], signal);
         steps.push({ phase, ...result });
         if (result.error || result.signal !== null || result.exitCode === null) {

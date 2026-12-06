@@ -89,10 +89,13 @@ export class AnalysisCoordinator {
   #knownErrorCodes;
   #bridgePolicy;
   #recordBridgeCheck;
+  #verifyContextMatch;
 
   constructor({ store, analyzer, agent, maxBytes = 16_384, now = Date.now,
     monotonicNow = () => performance.now(), patterns = null, resolvePattern = null, metaObserver = null, knownErrorCodes = [],
-    bridgePolicy: settings, recordBridgeCheck = null }) {
+    bridgePolicy: settings, recordBridgeCheck = null, verifyContextMatch = null }) {
+    if (verifyContextMatch !== null && typeof verifyContextMatch !== 'function') throw new TypeError('Invalid host context verifier.');
+    this.#verifyContextMatch = verifyContextMatch;
     this.#bridgePolicy = bridgePolicy(settings);
     this.#recordBridgeCheck = recordBridgeCheck;
     if ((metaObserver !== null && typeof metaObserver !== 'function') || !Array.isArray(knownErrorCodes)
@@ -156,7 +159,8 @@ export class AnalysisCoordinator {
     }
     if (meta?.pattern) return { status: 'pattern_applied', decision: meta.pattern, meta, run };
     const previousCheck = meta?.checks.at(-1) ?? null;
-    if (run.status !== 'waiting_analysis') return { status: previousCheck?.action ?? previousCheck?.route ?? 'not_required', run, meta };
+    if (run.status !== 'waiting_analysis') return { status: run.reason === 'pattern_context_invalidated'
+      ? 'human_review' : previousCheck?.action ?? previousCheck?.route ?? 'not_required', run, meta };
     const attempt = this.#store.getLatestAttempt(taskId);
     const trigger = meta?.trigger ?? (detectDecisionFreeze({ run, freeze, attempt })
       ?? detectFrozenException(freeze, attempt, this.#knownErrorCodes,
@@ -200,14 +204,35 @@ export class AnalysisCoordinator {
     }
     // An approved pattern may answer this case directly; when it declines, analysis still runs as before.
     if (pattern !== null) {
-      const decision = this.#patterns ? this.#patterns(taskId, pattern, run) : resolvedByHost ? pattern?.decision : null;
-      if (decision?.hit === true) {
-        run = this.#store.recordMetaPattern(taskId, meta, decision, { expectedVersion: run.version });
-        return { status: 'pattern_applied', run, decision, meta: { ...meta, pattern: decision } };
+      let decision = this.#patterns ? this.#patterns(taskId, pattern, run) : resolvedByHost ? pattern?.decision : null;
+      const match = decision?.context_match_result;
+      const comparable = match?.status === 'known' && typeof match.matched === 'boolean' && !['no_genesis', 'incomplete_genesis'].includes(match.reason);
+      const usage = resolvedByHost && match && typeof pattern?.patternId === 'string' && typeof pattern?.patternVersion === 'string'
+        ? { rule_id: pattern.patternId, rule_version: pattern.patternVersion,
+          current_context: match.observation?.checks?.context?.observed ?? null,
+          genesis_context: match.observation?.checks?.context?.expected ?? null,
+          context_delta: comparable ? match.mismatched_items : null,
+          context_status: comparable ? (match.matched ? 'match' : 'mismatch') : 'unknown',
+          context_mismatch: comparable ? !match.matched : null,
+          ...(match.reason ? { mismatch_reason: match.reason } : {}) } : null;
+      if (decision?.context_match_result?.action === 'human_review') {
+        const recorded = resolvedByHost ? { ...decision, patternId: pattern.patternId, patternVersion: pattern.patternVersion,
+          ...(usage ? { rule_usage: usage } : {}) } : decision;
+        run = this.#store.recordPatternContextReview(taskId, meta, recorded, { expectedVersion: run.version });
+        return { status: 'human_review', run, decision, meta };
       }
+      if (decision?.hit === true && resolvedByHost && this.#verifyContextMatch?.(decision, { taskId, attemptId: attempt.attemptId, runVersion: run.version }) === true) {
+        const recorded = { ...decision, patternId: pattern.patternId, patternVersion: pattern.patternVersion,
+          ...(usage ? { rule_usage: usage } : {}) };
+        run = this.#store.recordMetaPattern(taskId, meta, recorded, { expectedVersion: run.version });
+        return { status: 'pattern_applied', run, decision: recorded, meta: { ...meta, pattern: recorded } };
+      }
+      if (decision?.hit === true) decision = { hit: false, reason: 'context_unverified', analysesSuppressed: false };
       if (decision) {
         // Recording the abstention advances the run version, so reserveAnalysis must use the fresh one.
-        const updated = this.#store.observe(taskId, 'pattern_abstained', { reason: decision.reason },
+        const updated = this.#store.observe(taskId, 'pattern_abstained', { reason: decision.reason, ...(usage ? { rule_usage: usage } : {}),
+          ...(resolvedByHost && decision.context_match_result?.observation ? { contextDecision: { ...decision,
+            patternId: pattern.patternId, patternVersion: pattern.patternVersion } } : {}) },
           { expectedVersion: run.version });
         run = updated;
       }

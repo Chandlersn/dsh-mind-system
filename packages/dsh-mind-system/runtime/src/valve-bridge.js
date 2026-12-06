@@ -1,4 +1,4 @@
-import { RuntimeContractError, requireString } from './contracts.js';
+import { RuntimeContractError, jsonSnapshot, requireString } from './contracts.js';
 import { approvalApplies, rejectBorrowedTicket } from './pattern-approval.js';
 
 const fail = (code, message) => { throw new RuntimeContractError(code, message); };
@@ -20,7 +20,8 @@ export function createValveWriter({ confirmRule } = {}) {
       fail('approval_not_effective', `Refusing to write: ${decision.reason}.`);
     }
     const rule = { id: pattern.patternId, statement: pattern.statement, negative_type: pattern.negativeType,
-      keywords: [...pattern.keywords], layer: pattern.layer ?? undefined, source: 'runtime_approved_pattern' };
+      keywords: [...pattern.keywords], layer: pattern.layer ?? undefined, source: 'runtime_approved_pattern',
+      ...(Object.hasOwn(pattern, 'source_context') ? { source_context: jsonSnapshot(pattern.source_context) } : {}) };
     let result;
     try {
       // No `human` flag and no permit are passed: the runtime has no authority to self-confirm.
@@ -39,5 +40,6 @@ export function createValveWriter({ confirmRule } = {}) {
 export function patternAllowsDecision(approval, pattern, { now = Date.now } = {}) {
   requireString(pattern?.patternId, 'patternId');
   const decision = approvalApplies(approval, pattern, { now });
-  return Object.freeze({ active: decision.applies, reason: decision.reason, patternId: pattern.patternId });
+  return Object.freeze({ active: decision.applies, reason: decision.reason, patternId: pattern.patternId,
+    scope: 'approval_only' });
 }

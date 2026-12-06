@@ -32,6 +32,7 @@ test('层递链：同一事实 L3→L2→L1→L0 逐层上行，每跳理由可�
 	try {
 		const rt = createRuntime({ storageDir: dir });
 		const evidence = 'tests/capture-intent-window-boundary.test.js 断言失败可见';
+		const genesis = { original_problem: 'fixture problem', origin_reference_frame: 'fixture frame', explicit_premises: ['fixture premise'], unknown_boundaries: [], creator_context: 'unknown' };
 
 		// ---- L3 → L2：原始观察结晶成可复跑的操作（器→术） ----
 		const hop1 = rt.upward('L3', 'L2', {
@@ -51,6 +52,7 @@ test('层递链：同一事实 L3→L2→L1→L0 逐层上行，每跳理由可�
 
 		// ---- L2 → L1：操作提炼成可重套的原则（术→法，五门量化） ----
 		const hop2 = rt.upward('L2', 'L1', {
+			genesis,
 			kind: 'positive',
 			rule_type: 'criterion',
 			skill_coverage: 3,
@@ -69,6 +71,7 @@ test('层递链：同一事实 L3→L2→L1→L0 逐层上行，每跳理由可�
 
 		// ---- L1 → L0：原则收敛成道（法→道，阀门侧只判"够不够格提交"） ----
 		const hop3 = rt.upward('L1', 'L0', {
+			genesis,
 			kind: 'positive',
 			rule_type: 'axiom',
 			evidence: [evidence],

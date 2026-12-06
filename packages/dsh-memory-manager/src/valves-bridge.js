@@ -43,13 +43,16 @@ export function probeValves(ctx) {
 export async function relevantNegativeRules(ctx, userText) {
 	const valves = probeValves(ctx);
 	if (!valves) return undefined;
+	if (typeof valves.matchNegativeDetails === 'function') {
+		const rules = await valves.matchNegativeDetails(String(userText ?? ''));
+		return Array.isArray(rules) ? rules : undefined;
+	}
 	const rules = await valves.negativeRules();
-	if (!Array.isArray(rules) || rules.length === 0) return rules === undefined ? undefined : [];
-	const t = String(userText ?? '').toLowerCase();
-	if (!t.trim()) return [];
-	return rules.filter((r) =>
-		Array.isArray(r?.keywords) && r.keywords.some((k) => typeof k === 'string' && k.trim() && t.includes(k.toLowerCase())),
-	);
+	if (!Array.isArray(rules)) return undefined;
+	const text = String(userText ?? '').toLowerCase();
+	const matches = text.trim() ? rules.filter(rule => Array.isArray(rule?.keywords) && rule.keywords.some(key => typeof key === 'string' && key.trim() && text.includes(key.toLowerCase()))) : [];
+	Object.defineProperty(matches, 'usageUnobserved', { value: true });
+	return matches;
 }
 
 /**

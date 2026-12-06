@@ -47,6 +47,9 @@ import { usagePath, appendUsage, usageWriteHealth, readUsage, createUsageSnapsho
 // SAG bridge (second recall channel): startSagService is fire-and-forget at
 // apply() time — `sag api start` measured 512ms and must never block the host.
 import { planSagRecall, recallSagPassages } from './src/recall-sag.js';
+import { createTaskFocus, focusInputAdmitted, recoverTaskRows, referentialGap, selectWorkingState } from './src/task-focus.js';
+import { checkDuplicate, duplicateMessage, templateLines } from './src/dedupe-admission.js';
+import { SOURCE_CONTEXT_SCHEMA, validateSourceContext, contextSection, parseContext, sourceVersions, verifySourceVersions, versionsSection, parseVersions, archiveVersion } from './src/source-context.js';
 import { recordSagActivity } from './src/sag-activity.js';
 import { sagSearch, sagPing, sagStatus, sagIsIndexed, startSagService, readSagEndpoint, resolveSagApiKey } from './src/sag.js';
 // Architecture-edge verdicts: shared with `npm run verify-graph` so the live
@@ -75,14 +78,14 @@ import { planMemoryDelete } from './src/memory-delete.js';
 import { selectCaptureEvents } from './src/capture-events.js';
 import { captureSelectedEvents } from './src/capture-service.js';
 import { inspectCaptureIntent } from './src/capture-intent.js';
-import { detectDistillationBacklog } from './src/distill-scan.js';
+import { detectDistillationBacklog, distillationCheckpointLine } from './src/distill-scan.js';
 import { AUTO_DAILY_ARCHIVE_ENABLED, archiveDailyMonths, readArchivedDay, readArchivedDayStrict, latestArchivedDay, setDeleteImplementation } from './src/daily-archive.js';
 import { createCaptureStatus } from './src/capture-status.js';
 import { createLiveFlow, MAINTENANCE_EDGES } from './src/live-flow.js';
 import { createClosureStream } from './src/closure-stream.js';
 import { installGrowthProjection } from './src/growth-cycle-host.js';
 import { memoryCycleTool } from './src/growth-cycle-tool.js';
-import { tokensOf, matchIndexRows, buildRecallMessage, buildBudgetedRecall, skillNameOf, archiveBlocks, eligibleIndexRows, RECALL_BUDGET_TOKENS } from './src/recall.js';
+import { approxTokens, tokensOf, matchIndexRows, buildRecallMessage, buildBudgetedRecall, skillNameOf, archiveBlocks, eligibleIndexRows, RECALL_BUDGET_TOKENS } from './src/recall.js';
 import { redactSecrets, scanSecrets } from './src/secrets.js';
 import { gateDao, gateFa, concreteMarkersOf, MIN_DAO_SOURCES, MAX_DAO_ENTRIES, daoSourceSlugs, daoReservedHeadingCollisions } from './src/layer-gate.js';
 // 层级自检（2026-11-02 用户要求）：落盘后回读产物，按该层自己的定义核一遍。
@@ -108,6 +111,11 @@ const SKILL_ACTIVATION = Object.freeze({
 	available: false,
 	reason: 'verified_skill_execution_unavailable',
 	detail: '转正暂不可用：尚无绑定技能版本和任务的独立执行验收机制。',
+});
+const SKILL_RESTORATION = Object.freeze({
+	available: false,
+	reason: 'verified_retired_version_unavailable',
+	detail: '退役文件无法直接恢复。请重新结晶为候选，完成独立验收后发布该版本。',
 });
 
 /**
@@ -2248,6 +2256,7 @@ function memoryReadTool(opts) {
 							}
 						}
 						result = { status: 'available', edges, dropped: snapshot.dropped,
+							...(opts.taskFollowupCounts && { taskFollowup: { ...opts.taskFollowupCounts } }),
 							closureEvidence: opts.closureReport?.({}) ?? { status: 'unavailable' },
 							taskEvidenceTool: 'memory_cycle',
 						};
@@ -4082,8 +4091,7 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				if (existing !== undefined && !/^(?:true|1)$/i.test(String(parseSkillText(existing).fields.agent_created ?? ''))) {
 					throw new Error(`${name} 已存在且不是本插件结晶的技能（frontmatter 无 agent_created）：不覆盖外来技能，请换名或先由它的来源渠道管理`);
 				}
-				// Preserve the existing lifecycle only for non-active rewrites.
-				let priorStatus = created ? 'candidate' : ((existing.match(/^status:\s*([a-z]+)/m) ?? existing.match(/^> 状态：([a-z]+)/m) ?? [])[1] ?? 'candidate');
+				const priorStatus = (existing?.match(/^status:\s*([a-z]+)/m) ?? existing?.match(/^> 状态：([a-z]+)/m) ?? [])[1] ?? 'candidate';
 				// Caller statements and feedback cannot validate a new active version.
 				// Refuse before creating snapshots or changing the published bundle.
 				if (priorStatus === 'active') {
@@ -4092,7 +4100,7 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 					throw error;
 				}
 				if (!created) {
-					warnings.push(`技能已存在：本次为整体重结晶（覆盖正文与程序），生命周期保留为 ${priorStatus}；旧版已存进 .history/（见下）`);
+					warnings.push(`本次重结晶生成待验收候选，原 ${priorStatus} 版本保存在 .history/。`);
 				}
 				// Router field (the skill-creator lesson): the frontmatter description
 				// decides WHEN the skill fires, so it embeds the trigger, third-person.
@@ -4124,7 +4132,7 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 					verification,
 					srcLines,
 				});
-				let body = buildBody(priorStatus) + programFence(args.program);
+				let body = buildBody('candidate') + programFence(args.program);
 				// Write the BUNDLE: <dshHome>/skills/<name>/SKILL.md. The directory is
 				// the host's discovery unit, so the tool creates exactly what the host
 				// (and the panel) reads — one storage location, no memory-root copy.
@@ -4163,14 +4171,14 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				await appendUsage(root, {
 					href: `skills/${name}/SKILL.md`,
 					kind: 'lifecycle',
-					note: created ? `结晶（${priorStatus}）` : `重结晶（保留 ${priorStatus}）`,
+					note: created ? '结晶（candidate）' : '重结晶（candidate）',
 					// The basis travels WITH the event: a later reader can tell why this
 					// revision replaced the previous one instead of trusting the note.
 					generation: skillGenerationOf(body),
 					...(oneLine(args.changeReason ?? '') ? { changeReason: oneLine(args.changeReason) } : {}),
 				});
 				const st = await stat(p);
-				const item = { name, status: priorStatus, summary, updated: st.mtime.toISOString() };
+				const item = { name, status: 'candidate', summary, updated: st.mtime.toISOString() };
 				await syncIndexRow(item);
 				// —— 写入后：从磁盘回读，按「技能层定义」自检（2026-11-02）——
 				// 技能是**宿主目录包**，靠 frontmatter 被宿主发现：缺 name/status
@@ -4178,11 +4186,11 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				const onDiskSkill = (await readIfExists(p)) ?? '';
 				const skillCheck = checkArtifact({ layer: '技能', content: onDiskSkill, relPath: `skills/${name}/SKILL.md` });
 				warnings.push(...selfCheckWarnings(skillCheck));
-				if (priorStatus === 'candidate' && skillCheck.ok && onDiskSkill === body) {
+				if (skillCheck.ok && onDiskSkill === body) {
 					try { await recordCrystallization(skillReviewOptions(opts, name), body); }
 					catch { warnings.push('生成记录不可用；复核受管来源后重新结晶，才能发布此版本。'); }
 				}
-				return { action: 'crystallize', file: p, created, status: priorStatus, items: [item], selfCheck: skillCheck, warnings };
+				return { action: 'crystallize', file: p, created, status: item.status, items: [item], selfCheck: skillCheck, warnings };
 			}
 			if (args.action === 'activate' || args.action === 'retire') {
 				const text = await readIfExists(p);
@@ -4195,7 +4203,7 @@ warnings: { type: 'array', required: true, items: { type: 'string' } },
 				const cur = (text.match(/^status:\s*([a-z]+)/m) ?? text.match(/^> 状态：[a-z]+/m) ?? [])[1] ?? 'candidate';
 				const note = oneLine(args.note ?? '');
 				if (cur === to) throw new Error(`${name} 已是 ${to}`);
-				if (to === 'retired' && cur === 'candidate') warnings.push('candidate 直接 retired：未经使用即放弃，确认是否应保留观察');
+				if (to === 'retired' && cur === 'candidate') throw new Error('candidate_retirement_unavailable: 候选技能不能通过停用转为可恢复状态。');
 				// Report authoring defects before refusing activation due to the
 				// unavailable version-bound independent execution evidence.
 				if (to === 'active') {
@@ -4454,6 +4462,20 @@ function memoryWriteTool(opts) {
 				}
 			}
 
+			// 0b) duplicate admission happens AFTER distillation, never before.
+			//
+			// The first version of this check was wrong and the user's correction is
+			// what exposed it: it compared the INCOMING INTENT (title + summary +
+			// change, one concatenated sentence) against the file's existing lines.
+			// Two problems, both fatal:
+			//   - it judged raw material before it was distilled, so a genuinely new
+			//     observation could be refused for resembling something already
+			//     concluded, and the upper layer would never see the raw evidence;
+			//   - an intent sentence and a conclusion line are different shapes, so the
+			//     similarity was almost never high enough to fire. A guard that cannot
+			//     fire while looking like it protects is worse than no guard.
+			// The check now runs on the DISTILLED BLOCK, below, after it is composed.
+
 			// 1) function file: create / refresh head summary / append iteration block
 			const fnPath = path.join(root, 'functions', `${feature}.md`);
 			let fnText = await readIfExists(fnPath);
@@ -4536,6 +4558,30 @@ function memoryWriteTool(opts) {
 					fnText = fnText.split(p.oldString).join(p.newString);
 				}
 			}
+			// 0b) duplicate admission on the DISTILLED BLOCK, after distillation and
+			// before the append. This is the position the user's rule requires: raw
+			// material is never filtered, so nothing important can be dropped before
+			// the upper layer sees it; only the conclusion is checked, and only
+			// against conclusions already written in this same file and this same day.
+			//
+			// A coincidence is a warning, not a refusal: the same conclusion can be
+			// legitimately re-derived after independent work, and the author is the
+			// only one who can tell "I restated this" from "this converged again".
+			{
+				const existingBlocks = fnText.split('\n').map((raw) => raw.trim())
+					.filter((line) => line.length >= 40 && !line.startsWith('#'));
+				const templates = templateLines([existingBlocks]);
+				const fresh = blockBody.split('\n').map((raw) => raw.trim()).filter((line) => line.length >= 40);
+				const day = args.date ?? localDateStr();
+				const hits = [];
+				for (const line of fresh) {
+					const result = checkDuplicate('functions', { text: line, file: `${feature}.md`, day },
+						existingBlocks.map((text) => ({ text, file: `${feature}.md`, day })), { templates });
+					if (result.duplicate) hits.push({ line, result });
+				}
+				if (hits.length) warnings.push(duplicateMessage(hits[0].result));
+			}
+
 			fnText = appendBlock(fnText, `\n${heading}\n\n${blockBody}\n`);
 			let distillationReceipt;
 			if (distillation) {
@@ -4601,6 +4647,8 @@ function memoryInsightTool(opts) {
 			principle: { type: 'string', required: true, description: '原则本体，具体地一句话说清（不要“注意性能”这类空话）。' },
 			summary: { type: 'string', required: true, description: '索引行的一行内涵：这个原则解决什么权衡。' },
 			sources: { type: 'array', required: true, description: '来源功能域 slug 列表（必须已存在于 functions/，用于回链）。', items: { type: 'string' } },
+			source_context: { ...SOURCE_CONTEXT_SCHEMA, description: '发生史与来源适用上下文；正式写入必填。' },
+			source_versions: { type: 'json', description: '来源 slug 到 SHA-256 的映射；正式写入时核对当前字节。' },
 			evolution: { type: 'string', description: '思想演进：取代了什么旧做法 / 为什么。' },
 			applicability: { type: 'string', description: '适用面：超出来源功能还适用于哪里。' },
 			open: { type: 'string', description: '待观察：下一步要验证什么。' },
@@ -4679,7 +4727,8 @@ function memoryInsightTool(opts) {
 				if (await statExists(path.join(root, 'functions', `${s}.md`))) linked.push(s);
 				else skipped.push(s);
 			}
-			if (skipped.length) warnings.push(`来源不存在，未回链：${skipped.join('、')}（先用 memory_write 建立功能文件）`);
+			if (skipped.length) throw new Error('source_versions_missing');
+			const insightVersions = await sourceVersions(root, 'functions', linked);
 			// 阀门证据落盘（2026-11-09 II-3 收口）：valve_evidence 此前只进账本
 			// 不进文件——criteria 通道从磁盘重跑时读不到它，头部原则永远
 			// downgrade（补了证据也白补）。现在持久化为「## 阀门证据」节：
@@ -4704,6 +4753,10 @@ function memoryInsightTool(opts) {
 			// （单源是合法的专项经验），但必须让调用方知道它进了哪一层。
 			const faVerdict = gateFa({ principle, sources: linked });
 			if (!faVerdict.ok) throw new Error(faVerdict.reason);
+			if (faVerdict.tier === '法') {
+				validateSourceContext(opts.ctx, args.source_context);
+				verifySourceVersions(insightVersions, args.source_versions);
+			}
 			for (const w of faVerdict.warnings) warnings.push(w);
 			if (charLen(principle) > MAX_PRINCIPLE_CHARS) {
 				warnings.push(`原则 ${charLen(principle)} 字 > ${MAX_PRINCIPLE_CHARS}：原则是判断，不是论述；推导留在来源功能文件里`);
@@ -4737,6 +4790,28 @@ function memoryInsightTool(opts) {
 						: `${text.replace(/\n*$/, '\n')}\n## 阀门证据\n\n${body}\n`;
 				}
 			}
+			// 1b) duplicate admission AFTER distillation, on the principle being written.
+			// Insight is the layer where the corpus actually repeats: measured 9 pairs,
+			// every one of the shape "the same principle with a date prefix added" —
+			// `## 思想演进` appends an "adjusted to" line while `## 核心原则` already
+			// holds the same text, so the file states it twice. This compares the new
+			// principle against the layer's conclusions and only warns: a principle
+			// that widened may legitimately resemble its previous form, and replacing
+			// it is the author's decision.
+			{
+				const zoneNames = (await readdir(path.join(root, 'insights')).catch(() => [])).filter((n) => n.endsWith('.md'));
+				const perFile = [];
+				for (const name of zoneNames) {
+					const body = await readIfExists(path.join(root, 'insights', name));
+					if (body === undefined) { perFile.push([]); continue; }
+					perFile.push(body.split('\n').map((raw) => raw.trim()).filter((line) => line.length >= 40 && !line.startsWith('#')));
+				}
+				const templates = templateLines(perFile);
+				const pool = perFile.flatMap((lines, index) => lines.map((text) => ({ text, file: zoneNames[index] })));
+				const result = checkDuplicate('insights', { text: principle, file: `${theme}.md` }, pool, { templates });
+				if (result.duplicate) warnings.push(duplicateMessage(result));
+			}
+
 			// Trust refresh (Hindsight-borrowed: beliefs carry proof counts and are
 			// REFINED, never silently replaced): recompute from .usage.jsonl on every
 			// insight write, so the head line is always the current evidence — and a
@@ -4747,6 +4822,10 @@ function memoryInsightTool(opts) {
 			if (trust.level === '动摇') {
 				warnings.push(`该思想正处于「动摇」（认可 ${trust.positives} · 纠正 ${trust.corrections}）：继续追加前先精炼原则本体或传 supersedes 取代它`);
 			}
+			if (args.source_context !== undefined) text = text.includes('## 来源上下文\n') ? replaceSection(text, '## 来源上下文', JSON.stringify(args.source_context)) : `${text.trimEnd()}\n\n${contextSection(args.source_context)}`;
+			text = text.includes('## 来源版本\n') ? replaceSection(text, '## 来源版本', JSON.stringify(insightVersions)) : `${text.trimEnd()}\n\n${versionsSection(insightVersions)}`;
+			verifySourceVersions(await sourceVersions(root, 'functions', linked), insightVersions);
+			if (existing !== undefined) await archiveVersion(root, 'insights', theme, existing);
 			await writeText(p, text, { memoryRoot: root });
 
 			// 1b) supersede (R12): stamp the old insight without deleting it.
@@ -4764,6 +4843,7 @@ function memoryInsightTool(opts) {
 					const stamp =
 						`> ⚠️ 已被取代 → [${theme}.md](${theme}.md)（${date}）。以下内容保留作为决策历史。`;
 					const stamped = oldText.replace(/^/, `${stamp}\n\n`);
+					await archiveVersion(root, 'insights', oldTheme, oldText);
 					await writeText(oldPath, appendUnderHeading(stamped, '## 思想演进', `- ${date} 被 [${theme}.md](${theme}.md) 取代`).text, { memoryRoot: root });
 					supersededFile = oldPath;
 				}
@@ -4820,6 +4900,14 @@ function memoryInsightTool(opts) {
  * 判据本体在 src/layer-gate.js（纯函数、可穷举测试），本工具只负责：
  * 读现有道条目 → 调 gateDao → 通过则写文件 + 更新 MEMORY.md 索引。
  */
+async function validateDaoLaw(root, ctx, text) {
+	const sourceLine = /^> 来源：(.*)$/m.exec(text)?.[1] ?? '';
+	const names = [...sourceLine.matchAll(/\[functions\/([^\]]+)\.md\]\(\.\.\/functions\/\1\.md\)/g)].map(match => safeSlug(match[1]));
+	if (gateFa({ principle: 'source', sources: names }).tier !== '法') throw new Error('dao_source_not_l1');
+	validateSourceContext(ctx, parseContext(text));
+	verifySourceVersions(await sourceVersions(root, 'functions', names), parseVersions(text));
+}
+
 // F11: the base version of an official dao entry is its current bytes' digest.
 // A fixed sentinel denotes "no official entry yet" (first-time activation);
 // ticket issuers bind to this sentinel when promoting a brand-new dao.
@@ -4839,6 +4927,8 @@ function memoryDaoTool(opts, axiomGate) {
 			name: { type: 'string', required: true, description: '道名 slug（文件名，不含 .md），如「静默失效」「判据在真实路径上」。status=list_candidates 时仍需传（工具契约统一，值会被忽略）。' },
 			proposition: { type: 'string', required: true, description: '命题本体：一句话说清"世界是怎样的"。不得含具体技术/项目/文件名，不得含操作步骤。status=list_candidates 时值会被忽略。' },
 			extractedFrom: { type: 'array', required: true, description: '萃取来源：insights/ 里的**法** slug 列表。至少 5 条（硬闸门）。道不直接从 functions/ 萃取——中间必须隔着法。status=list_candidates 时值会被忽略。', items: { type: 'string' } },
+			source_context: { ...SOURCE_CONTEXT_SCHEMA, description: '发生史与来源适用上下文；正式写入必填。' },
+			source_versions: { type: 'json', description: '来源 slug 到 SHA-256 的映射；正式写入时核对当前字节。' },
 			body: { type: 'string', required: true, description: '正文（Markdown）：三种形态 / 推理用法 / 依据展开 / 边界。命题一句话在这里展开成可用的推理前提。**不要再写「## 来源法」标题**——那一节由本工具按 extractedFrom 追加并读取，正文再写一个会被静默忽略（该用「## 依据展开」）。status=list_candidates 时值会被忽略。' },
 			date: { type: 'string', description: 'YYYY-MM-DD；缺省今天。' },
 			supersedes: { type: 'string', description: '可选：被本道取代的旧道名。旧文件保留并打取代标记。' },
@@ -5016,6 +5106,7 @@ function memoryDaoTool(opts, axiomGate) {
 			// （例如「## 来源法逐条」），它的链接**永远不会被读到** —— 作者以为
 			// 登记了依据、系统只看到模板那一节。这里直接拒绝，让它改名（例如
 			// 「## 依据展开」），而不是等体检报"依据不足"再回头猜。
+			if (/^## 来源(?:上下文|版本)\s*$/m.test(body)) throw new Error('reserved_source_context_heading');
 			const collisions = daoReservedHeadingCollisions(body);
 			if (collisions.length) {
 				throw new Error(
@@ -5055,6 +5146,7 @@ function memoryDaoTool(opts, axiomGate) {
 			// —— 校验来源法真实存在（目录校验不做进纯函数，这里做）——
 			const requested = (Array.isArray(args.extractedFrom) ? args.extractedFrom : []).map((s) => safeSlug(s));
 			const existingLaws = [];
+			const checkedLawVersions = {};
 			const missingLaws = [];
 			for (const s of requested) {
 				const p = path.join(root, 'insights', `${s}.md`);
@@ -5062,6 +5154,8 @@ function memoryDaoTool(opts, axiomGate) {
 				if (txt === undefined) { missingLaws.push(s); continue; }
 				// 已被取代的法不能作为道的来源：它不再代表当前认知。
 				if (/^>\s*⚠️\s*已被取代/m.test(txt)) { warnings.push(`来源法 insights/${s}.md 已被取代，不作为萃取依据`); continue; }
+				await validateDaoLaw(root, opts.ctx, txt);
+				checkedLawVersions[s] = createHash('sha256').update(txt).digest('hex');
 				existingLaws.push(s);
 			}
 			if (missingLaws.length) {
@@ -5073,19 +5167,26 @@ function memoryDaoTool(opts, axiomGate) {
 			// 只数在用的——6 条在用 + 2 条已取代 = 8 文件时，闸门判定「已达上限 7」
 			// 拒绝任何新增，R24 看到 6 条 → 零告警。层被永久锁死而体检全绿。
 			let existingCount = 0;
+			let replacesLiveEntry = false;
+			const replacesFile = (file) => oldName !== undefined && (process.platform === 'win32'
+				? file.toLowerCase() === `${oldName}.md`.toLowerCase() : file === `${oldName}.md`);
 			try {
 				const daoAll = (await readdir(daoDir)).filter((f) => f.endsWith('.md'));
 				for (const f of daoAll) {
 					const t = (await readIfExists(path.join(daoDir, f))) ?? '';
-					if (!/^>\s*⚠️\s*已被取代/m.test(t)) existingCount++;
+				if (!/^>\s*⚠️\s*已被取代/m.test(t)) {
+						existingCount++;
+					if (t && replacesFile(f)) replacesLiveEntry = true;
+					}
 				}
 			} catch {
 				/* dao/ 不存在 = 0 条 */
 			}
 			// 覆盖同名文件时它不算"新增"
 			const targetPath = path.join(daoDir, `${name}.md`);
-			const overwriting = await statExists(targetPath);
-			const countedFor = overwriting ? Math.max(0, existingCount - 1) : existingCount;
+			const existingDaoText = await readIfExists(targetPath);
+			const overwriting = existingDaoText !== undefined;
+			const countedFor = Math.max(0, existingCount - Number(overwriting) - Number(replacesLiveEntry));
 
 			// —— 硬闸门 ——
 			const verdict = gateDao({
@@ -5096,6 +5197,38 @@ function memoryDaoTool(opts, axiomGate) {
 			});
 			if (!verdict.ok) throw new Error(verdict.reason);
 			for (const w of verdict.warnings) warnings.push(w);
+
+			// —— 命题级去重（2026-12-03）：蒸馏之后、落盘之前 ——
+			// The gate above limits HOW MANY propositions exist; it cannot tell two
+			// that say the same thing apart. Measured on the real root: dao had zero
+			// duplicates in 13 content lines, so this is a guard for the future rather
+			// than a cleanup — but its rule is the strictest of the four layers,
+			// because a duplicated dao is worse than a duplicated anything else: the
+			// index would carry two competing uppermost claims and no way to tell
+			// which one governs.
+			//
+			// A dao must SUPERSEDE, never sit beside. A hit is therefore a refusal,
+			// not a warning: unlike a function block (one of several iterations), a
+			// parallel proposition is a structural contradiction.
+			{
+				const daoFiles = (await readdir(daoDir).catch(() => [])).filter((f) => f.endsWith('.md') && f !== `${name}.md` && !(replacesLiveEntry && replacesFile(f)));
+				const pool = [];
+				for (const file of daoFiles) {
+					const body = await readIfExists(path.join(daoDir, file));
+					if (body === undefined) continue;
+					if (/^>\s*⚠️\s*已被取代/m.test(body)) continue; // superseded text is history, not a competitor
+					pool.push(...body.split('\n').map((raw) => raw.trim())
+						.filter((line) => line.length >= 40 && !line.startsWith('#') && !line.startsWith('>'))
+						.map((text) => ({ text, file })));
+				}
+				const result = checkDuplicate('dao', { text: proposition, file: `${name}.md` }, pool,
+					{ templates: templateLines(daoFiles.map(() => [])) });
+				if (result.duplicate) {
+					const hit = result.matches[0];
+					throw new Error(`dao_proposition_duplicate: 命题与 ${hit.file} 重合 ${(hit.score * 100).toFixed(0)}%——` +
+						'道层同一命题只应存在一条；请用 supersedes 取代旧的，或改写命题说明差异');
+				}
+			}
 
 			// —— 候选公理（2026-11-10 用户要求）——
 			// 候选走**同一套闸门**（上面几行），只是落地位置不同：写到
@@ -5111,6 +5244,10 @@ function memoryDaoTool(opts, axiomGate) {
 			// the gate existed but was opt-in, which is not a gate. Formal now
 			// requires saying `status: 'active'` out loud.
 			const daoStatus = args.status === 'active' ? 'active' : 'candidate';
+			validateSourceContext(opts.ctx, args.source_context);
+			const daoVersions = await sourceVersions(root, 'insights', existingLaws);
+			verifySourceVersions(daoVersions, checkedLawVersions);
+			if (daoStatus === 'active') verifySourceVersions(daoVersions, args.source_versions);
 			if (daoStatus === 'candidate') {
 				const candDir = path.join(daoDir, '_candidates');
 				await mkdir(candDir, { recursive: true });
@@ -5120,6 +5257,7 @@ function memoryDaoTool(opts, axiomGate) {
 					'',
 					'> 性质：**候选公理**（未生效）。等用户确认后才转为正式道。',
 					'> 确认前：不进 MEMORY.md 索引、不进召回、不参与任何判定。',
+					...(oldName ? [`> 拟取代：[${oldName}](../${oldName}.md)。转正时需再次传入 \`supersedes\`。`] : []),
 					`> 萃取自 ${existingLaws.length} 条法，已过道层三关（≥5 法 / 无具体标记 / 非操作手册）。`,
 					'',
 					'## 命题',
@@ -5132,6 +5270,8 @@ function memoryDaoTool(opts, axiomGate) {
 					'',
 					lawLinesC,
 					'',
+					contextSection(args.source_context),
+					versionsSection(daoVersions),
 					'## 待决策',
 					'',
 					'- 这个命题成立吗？站得住「换一个领域依然成立」这条判据吗？',
@@ -5148,6 +5288,7 @@ function memoryDaoTool(opts, axiomGate) {
 					proposition,
 					source_count: existingLaws.length,
 					sources: [...existingLaws],
+					...(oldName ? { supersedes: oldName } : {}),
 					...(warnings.length ? { warnings } : {}),
 					note:
 						'已写入候选区（dao/_candidates/），**未生效**。请主动把这个候选公理呈现给用户：命题 + 来源法 + 为什么它够格，' +
@@ -5160,7 +5301,7 @@ function memoryDaoTool(opts, axiomGate) {
 			// The digest binds the exact candidate; the ticket must match its
 			// digest, the current official version and the requested operation.
 			if (axiomGate?.enabled) {
-				const digest = axiomGate.digestOf({ name, proposition, extractedFrom: existingLaws });
+				const digest = axiomGate.digestOf({ name, proposition, extractedFrom: existingLaws, body, source_context: args.source_context, source_versions: daoVersions, supersedes: oldName });
 				const verdict = axiomGate.verify({
 					digest,
 					baseVersion: await readOfficialVersion(root, name),
@@ -5194,7 +5335,11 @@ function memoryDaoTool(opts, axiomGate) {
 				'',
 				lawLines,
 				'',
+				contextSection(args.source_context),
+				versionsSection(daoVersions),
 			].join('\n');
+			verifySourceVersions(await sourceVersions(root, 'insights', existingLaws), daoVersions);
+			if (existingDaoText !== undefined) await archiveVersion(root, 'dao', name, existingDaoText);
 			await writeText(targetPath, text, { memoryRoot: root });
 
 			let supersededFile;
@@ -5207,6 +5352,7 @@ function memoryDaoTool(opts, axiomGate) {
 					warnings.push(`supersedes: dao/${oldName}.md 已带取代标记`);
 				} else {
 					const stamp = `> ⚠️ 已被取代 → [${name}.md](${name}.md)（${date}）。以下内容保留作为决策历史。`;
+					await archiveVersion(root, 'dao', oldName, oldText);
 					await writeText(oldPath, oldText.replace(/^/, `${stamp}\n\n`), { memoryRoot: root });
 					supersededFile = oldPath;
 				}
@@ -6645,7 +6791,7 @@ async function overviewPayload(root, opts) {
 		})(),
 		patrolDelivery: opts.patrolDelivery?.() ?? { status: 'unavailable' },
 		runtimeSnapshot: await opts.runtimeSnapshot(),
-		recallDiagnostics: livePreStepCensus(),
+		recallDiagnostics: { ...livePreStepCensus(), taskFollowup: { ...opts.taskFollowupCounts } },
 		env,
 	};
 }
@@ -7198,7 +7344,15 @@ function memoryPanelApi(opts, connection, inbox) {
 					if (safeSlug(source) !== source) return json(res, 400, { error: '来源法名称无效' });
 					const law = await readIfExists(path.join(root, 'insights', `${source}.md`));
 					if (law === undefined || /^>\s*⚠️\s*已被取代/m.test(law)) return json(res, 400, { error: `来源法不存在或已被取代：${source}` });
+					try { await validateDaoLaw(root, opts.ctx, law); }
+					catch (error) { return json(res, 409, { error: String(error.message) }); }
 					validSources.push(source);
+				}
+				try {
+					validateSourceContext(opts.ctx, parseContext(text));
+					verifySourceVersions(await sourceVersions(root, 'insights', validSources), parseVersions(text));
+				} catch (error) {
+					return json(res, 409, { error: String(error.message) });
 				}
 				const daoDir = path.join(root, 'dao');
 				let existing = 0;
@@ -7209,18 +7363,6 @@ function memoryPanelApi(opts, connection, inbox) {
 				}
 				const targetPath = path.join(daoDir, `${slug}.md`);
 				if (await statExists(targetPath)) return json(res, 409, { error: '同名正式道已存在，不能覆盖' });
-				// Phase 1 F11: a panel promotion is an official L0 write and needs
-				// a trusted ticket when the gate is enabled. Fail closed.
-				if (opts.axiomGate?.enabled) {
-					const digest = opts.axiomGate.digestOf({ name: slug, proposition, extractedFrom: validSources });
-					const verdict = opts.axiomGate.verify({
-						digest,
-						baseVersion: await readOfficialVersion(root, slug),
-						operation: 'confirm',
-						principal: body?.issuer,
-					}, body?.ticket);
-					if (!verdict.ok) return json(res, 403, { error: `f11_${verdict.reason}`, reason: verdict.reason });
-				}
 				const gate = gateDao({ name: slug, proposition, extractedFrom: validSources, existing });
 				if (!gate.ok) return json(res, 400, { error: gate.reason });
 				const propHeading = /^##\s*命题[ \t]*\r?\n/gm;
@@ -7234,6 +7376,11 @@ function memoryPanelApi(opts, connection, inbox) {
 				const bodyEnd = sourceMatches[0].index;
 				if (bodyStart >= bodyEnd) return json(res, 400, { error: '候选正文和来源法顺序无效' });
 				const candidateBody = text.slice(bodyStart, bodyEnd);
+				if (opts.axiomGate?.enabled) {
+					const digest = opts.axiomGate.digestOf({ name: slug, proposition, extractedFrom: validSources, body: candidateBody.trim(), source_context: parseContext(text), source_versions: parseVersions(text) });
+					const verdict = opts.axiomGate.verify({ digest, baseVersion: await readOfficialVersion(root, slug), operation: 'confirm', principal: body?.issuer }, body?.ticket);
+					if (!verdict.ok) return json(res, 403, { error: `f11_${verdict.reason}`, reason: verdict.reason });
+				}
 				if (daoReservedHeadingCollisions(candidateBody).length || !philosophicalShape(proposition).ok || checkDaoBody(candidateBody).findings.length) {
 					return json(res, 400, { error: '候选命题或正文不符合正式道的形态要求' });
 				}
@@ -7295,7 +7442,12 @@ function memoryPanelApi(opts, connection, inbox) {
 						return json(res, 200, { alias, message: '已发布 ' + alias });
 					} catch (error) { return json(res, 409, { error: String(error.message) }); }
 				}
-				if (!['activate', 'retire', 'delete'].includes(action)) return json(res, 400, { error: `action must be activate|retire|delete (got ${action})` });
+				if (!['activate', 'retire', 'restore-retired', 'delete'].includes(action)) return json(res, 400, { error: `action must be activate|retire|restore-retired|delete (got ${action})` });
+				if (action === 'restore-retired') {
+					const admission = connection?.admit?.(req);
+					if (!connection?.browserPeer?.id || admission?.peer?.id !== connection.browserPeer.id) return json(res, 403, { error: 'browser_panel_decision_required' });
+					return json(res, 409, { error: SKILL_RESTORATION.reason, detail: SKILL_RESTORATION.detail });
+				}
 				// Same hook the registered tool carries (3217's onSkillChange): the
 				// panel writes through a fresh tool instance, and without the hook
 				// the host's cached skill catalog would keep advertising a bundle
@@ -7400,7 +7552,7 @@ function memoryPanelApi(opts, connection, inbox) {
 				const pyramid = buildSkillPyramid(tiered.map((r) => ({ ...r, name: r.name, status: r.status, uses: r.uses ?? 0, last: r.last ?? 0 })));
 				memory.sort((a, b) => a.name.localeCompare(b.name));
 				host.sort((a, b) => a.name.localeCompare(b.name));
-				return json(res, 200, { memory: tiered, host, activation: SKILL_ACTIVATION, pyramid: { counts: pyramid.counts, tiers: pyramid.tiers, exceptions: pyramid.exceptions } });
+				return json(res, 200, { memory: tiered, host, activation: SKILL_ACTIVATION, retiredRestoration: SKILL_RESTORATION, pyramid: { counts: pyramid.counts, tiers: pyramid.tiers, exceptions: pyramid.exceptions } });
 			}
 			// One stored skill's bundle: the SERVER resolves it from the known roots;
 			// the request only names the skill directory. No paths travel in.
@@ -8093,6 +8245,11 @@ export function apply(ctx, config, dependencies = {}) {
 	// clears the threshold. Waterfall listener returning next() unchanged when
 	// nothing matches or the batch was already served a recall (per-agent
 	// signature dedupe). Registration is global; dispatch is agent-scoped.
+	const taskFocus = createTaskFocus(session => {
+		try { return ctx.get?.('workingDirectory')?.get(session); } catch { return undefined; }
+	});
+	disposers.push(ctx.on('session/event', taskFocus.observe));
+	const followupCounts = opts.taskFollowupCounts = { admitted: 0, added: 0 };
 	const sagAttempts = new Map();
 	const sagLifetime = new AbortController();
 	disposers.push(() => sagLifetime.abort());
@@ -8254,7 +8411,7 @@ export function apply(ctx, config, dependencies = {}) {
 			// outside the guard, so a downstream error propagates (instead of the
 			// waterfall being re-entered by a catch that calls next() again).
 			let recall = null;
-			let sagCandidate;
+			let sagCandidate, focusInput, focusAnchor, focusCandidate;
 			let recallNullReason = 'none'; // diagnostic only; set at each null exit
 			let inputClassHint = 'none'; // diagnostic only; set once classified is available
 			let ruleStatus;
@@ -8340,7 +8497,7 @@ export function apply(ctx, config, dependencies = {}) {
 					try {
 						const result = await Promise.race([
 							Promise.resolve().then(() => relevantNegativeRules(opts.ctx, allUserText)).then(
-								(value) => Array.isArray(value) ? { status: 'ok', rules: value } : { status: 'unavailable', rules: [] },
+								(value) => Array.isArray(value) ? { status: 'ok', rules: value, usageUnobserved: value.usageUnobserved === true } : { status: 'unavailable', rules: [] },
 								() => ({ status: 'unavailable', rules: [] }),
 							),
 							new Promise((resolve) => { timer = setTimeout(() => resolve({ status: 'timeout', rules: [] }), budgetMs); }),
@@ -8354,13 +8511,14 @@ export function apply(ctx, config, dependencies = {}) {
 					// A notification-only step gets no index recall and no recall ledger
 					// row, but negative rules still match its full text below. Keeping
 					// this branch inside buildRecall leaves next() to run exactly once.
+					focusInput = taskFocus.inspect(payload);
+					// The index is always read: whether this utterance needs the working
+					// state is a measurement against it, not a decision made before it.
 					const indexRead = notificationOnly ? { text: '', source: null } : await readIndexCached(optionalCurrent);
 					const indexText = indexRead.text;
 					if (!optionalCurrent()) { recallNullReason = 'budget_expired'; return null; }
 					// A missing index must not suppress separately configured negative rules.
-					// RRF fusion: lexical IDF rank + usage-heat rank (see
-					// matchIndexRows). Signals already exist in .usage.jsonl;
-					// without this they were collected but never used to rank.
+					// Lexical IDF sets relevance. Engagement can boost a score by up to 15%.
 					// A notification-only step needs no usage data; a read failure
 					// there must not suppress the negative-rule channel.
 					let usage;
@@ -8387,6 +8545,26 @@ export function apply(ctx, config, dependencies = {}) {
 					// 三档 + 双侧账本挂在返回数组上，filter 会丢掉自定义属性，先取下来。
 					const recallStats = matchedRows.stats ?? null;
 					const recallHeld = matchedRows.heldRows ?? [];
+					// Two runtime variables collide here. A = how far this utterance's own
+					// wording reaches the live index; B = the pool of evidence earlier own
+					// turns selected. A thin utterance asks the reasoner to pick ONE from B
+					// after next(), under the same admission, deadline and budget checks as
+					// any other optional evidence. An ambiguous pool yields nothing.
+					const pool = focusInput?.candidates() ?? [];
+					if (pool.length && !prior.foreground && recallStats && referentialGap(recallStats, recallHeld) &&
+						!matchedRows.some(row => pool.some(entry => entry.hrefs.includes(row.href)))) {
+						// Read the index from disk, not from the 10s cache: the staged versions
+						// were recorded earlier, so checking them against a cached copy of that
+						// same earlier state would let the cue verify itself.
+						const fresh = (await readIfExists(path.join(rowOptions.memoryRoot, 'MEMORY.md'))) ?? '';
+						if (fresh && optionalCurrent()) {
+							const liveRows = eligibleIndexRows(fresh, rowOptions);
+							const choice = selectWorkingState(pool, { now: performance.now(), text: userText, rows: liveRows });
+							const rows = choice ? await recoverTaskRows(choice.candidate, liveRows, rowOptions.memoryRoot) : [];
+							if (rows.length) focusCandidate = { rows, choice, pointer: choice.candidate, deadline, signature, sourceTrace, recallStats };
+						}
+					}
+					if (focusInput && matchedRows.length) focusAnchor = { input: focusInput, rows: matchedRows };
 					const base = matchedRows
 						// Pointer dedupe: when the user's own text already cites a memory
 						// file (they quoted an earlier recall or wrote the link), re-
@@ -8429,6 +8607,7 @@ export function apply(ctx, config, dependencies = {}) {
 					if (includeScan && distillPromptCache?.readUnknown) backlogLines.push(`⚠ 候选扫描不完整：${distillPromptCache.readUnknown} 项读取或解析失败，结果可能漏项。`);
 					for (const b of (includeScan ? distillPromptCache?.due : []) ?? []) {
 						backlogLines.push(`待审阅 · 未验证词法候选：${b.area} 在 ${b.days.length} 个日期有关键词命中（${b.days.join('、')}）；最新块日期 ${b.newestBlock ?? '（无）'} 不证明素材是否已处理。`);
+						backlogLines.push(distillationCheckpointLine(b));
 					}
 					for (const b of (includeScan ? distillPromptCache?.orphan : []) ?? []) {
 						backlogLines.push(`待审阅 · 未验证未匹配汇总：${b.days.length} 个日期共 ${b.bytes} 字节的部分段落未命中现有关键词；这些段落可能互不相关，不能据此判定结构缺口。`);
@@ -8509,6 +8688,7 @@ export function apply(ctx, config, dependencies = {}) {
 					? `⚠ 负向规则状态未知（${ruleResult.status === 'timeout' ? '读取超时' : '服务不可用或读取失败'}）。` : '';
 				const blocks = [];
 				if (ruleWarning) blocks.push(ruleWarning);
+				if (ruleResult.usageUnobserved && rules.length) blocks.push('⚠ 旧版 valves 不提供规则使用记录；本次使用情况未观察。');
 				if (rules.length) blocks.push([
 					'### ⛔ 负向规则（valves · 已人工确认）', '',
 					'以下禁令与本轮输入相关，动手前先核对，命中即换路径：',
@@ -8579,7 +8759,7 @@ export function apply(ctx, config, dependencies = {}) {
 			// from one that built but was never admitted, and from an admitted
 			// recall that did/did not light an architecture edge. Counts stay in
 			// memory and never alter the recall result or the step decision.
-			{
+			const recordOutcome = () => {
 				let outcome = 'not_entered';
 				if (decision?.kind === 'enter') {
 					if (!recall) outcome = 'no_recall';
@@ -8590,7 +8770,7 @@ export function apply(ctx, config, dependencies = {}) {
 				// Input class tells a human-input turn apart from a tool-driven step.
 				// Only human/trusted turns are expected to drive index recall.
 				recordPreStepOutcome(outcome, recallNullReason, inputClassHint);
-			}
+			};
 			// Only admitted batches are eligible. Source and message IDs are host
 			// declarations, not proof of a human sender or durable delivery.
 			if (decision.kind === 'enter' && opts.captureUserTurns) {
@@ -8616,6 +8796,39 @@ export function apply(ctx, config, dependencies = {}) {
 			}
 			const inboxHint = await inboxWorkHint(payload, batch, decision);
 			if (inboxHint) decision = { ...decision, messages: [inboxHint, ...decision.messages] };
+			if (decision.kind === 'enter' && focusInput && focusInputAdmitted(decision.messages, focusInput.message) &&
+				!payload.signal?.aborted && !sagLifetime.signal.aborted) {
+				if (focusInput.candidates().length) followupCounts.admitted++;
+				// The working state advances from what this turn ACTUALLY carried: the rows
+				// that reached the model, whichever channel selected them. Staging the raw
+				// matches instead would record evidence the budget had already dropped.
+				if (focusAnchor) focusInput.stage(focusAnchor.rows.filter(row => recall?.rows.some(chosen => chosen.href === row.href)));
+				if (focusCandidate && performance.now() < focusCandidate.deadline &&
+					focusInput.candidates().some(entry => entry === focusCandidate.pointer) &&
+					!focusCandidate.rows.some(row => recall?.rows.some(chosen => chosen.href === row.href))) {
+					const { rows, pointer, signature, sourceTrace, recallStats } = focusCandidate;
+					const budget = recallStats?.budget ?? RECALL_BUDGET_TOKENS;
+					const used = recallStats?.usedTokens ?? 0;
+					const previous = recall?.message.content[0]?.text;
+					const evidence = `上条任务的线索（本会话已提交消息序号 ${pointer.seq}，是上一轮选中的证据，请先核对是否仍适用）：${rows.map(row => `${row.summary} → [${row.href}](${row.href})`).join('；')}`;
+					const addedBytes = byteLen(evidence) + (previous ? 2 : 0);
+					const cost = approxTokens(evidence);
+					if (cost + used <= budget && addedBytes + (recall?.optionalBytes ?? 0) <= opts.recallOptionalBudgetBytes) {
+						const message = createUserMessage({ role: 'user', source: { kind: 'memory-manager/recall', form: 'recall' },
+							content: [{ type: 'text', text: [evidence, previous].filter(Boolean).join('\n\n') }] });
+						recall ??= { signature, sourceTrace, recallStats, rows: [], archivesCount: 0, rulesCount: 0, optionalBytes: 0,
+							budgetOmitted: { rows: 0, repairs: 0, held: 0, archives: 0 } };
+						recall.message = message;
+						recall.rows.push(...rows);
+						recall.recallStats = { ...(recallStats ?? { injected: 0, held: 0, dropped: 0, budget, usedTokens: 0 }), usedTokens: used + cost };
+						recall.optionalBytes += addedBytes;
+						recall.foreground = true;
+						recall.indexMatchSource = 'disk';
+						followupCounts.added++;
+					}
+				}
+			}
+			recordOutcome();
 			if (decision.kind === 'enter' && ruleStatus === 'ok') rulesUnknownReported.delete(payload.agent.id);
 			if (!recall || decision.kind !== 'enter') return decision;
 			if (recall.indexMatchSource) {

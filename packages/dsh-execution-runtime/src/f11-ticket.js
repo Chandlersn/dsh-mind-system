@@ -24,6 +24,8 @@ export function axiomCandidateDigest(candidate) {
     name: value.name,
     proposition: value.proposition,
     extractedFrom: [...value.extractedFrom].sort(),
+    body: value.body, source_context: value.source_context,
+    source_versions: value.source_versions, supersedes: value.supersedes,
   })).digest('hex');
 }
 

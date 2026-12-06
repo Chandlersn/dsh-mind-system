@@ -44,6 +44,7 @@ export function applyBridgeCheck(check, { run, attempt, store, caseRef, policy }
       || ['L0', 'L1'].includes(value?.target_layer));
   let trigger = 'skipped';
   if (manual) trigger = 'manual';
+  else if (proposal?.bridge_evidence && Object.hasOwn(proposal.bridge_evidence, 'context_adaptation')) trigger = 'context_adaptation';
   else if (proposal != null && (highRisk || policy.isHighRisk?.({ run, attempt, proposal, check }) === true)) trigger = 'high_risk';
   else if (proposal != null) {
     const failures = hasPair ? store.countBridgeFailures(run.task, caseRef, from, to) : 0;
@@ -57,7 +58,7 @@ export function applyBridgeCheck(check, { run, attempt, store, caseRef, policy }
     causal_type: ['structural_duality', 'cyclic', 'nested', 'unidirectional'].includes(proposal?.causal_type) ? proposal.causal_type : 'unknown',
     ...(decision?.missing_intermediate ? { missing_intermediate: decision.missing_intermediate } : {}),
     causal_type_misjudged: decision?.causal_type_misjudged === true, policy_version: policy.policyVersion, trigger_reason: trigger };
-  const needsReview = trace.result === 'blocked' || trace.result === 'construct_first' || trace.causal_type_misjudged;
+  const needsReview = ['blocked', 'construct_first', 'context_construct_first'].includes(trace.result) || trace.causal_type_misjudged;
   return { ...check, ...(hasPair ? { from_axis: from, to_axis: to } : {}), bridge_check: trace,
     bridge_check_result: decision, action: needsReview ? 'human_review' : check.route };
 }

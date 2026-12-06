@@ -21,6 +21,22 @@ test('F11 digest binds the candidate name, proposition and sorted law sources', 
   assert.notEqual(axiomCandidateDigest(candidate({ extractedFrom: ['失败被伪装成成功'] })), digest);
 });
 
+test('F11 binds content and context to the same digest used by memory', async () => {
+  const { axiomDigest } = await import('../../dsh-memory-manager/src/f11-gate.js');
+  const full = candidate({ body: 'body', source_context: { origin: 'review' },
+    source_versions: { law: 'a'.repeat(64) }, supersedes: 'old' });
+  const digest = axiomCandidateDigest(full);
+  assert.equal(digest, axiomDigest(full));
+  const issued = issueAxiomTicket({ issuer: 'human-gate', candidateDigest: digest, baseVersion: base,
+    operation: 'activate', now: () => 1000 });
+  for (const change of [{ body: 'changed' }, { source_context: { origin: 'other' } },
+    { source_versions: { law: 'b'.repeat(64) } }, { supersedes: 'other' }]) {
+    const changed = candidate({ ...full, ...change });
+    assert.equal(axiomCandidateDigest(changed), axiomDigest(changed));
+    assert.equal(verifyAxiomTicket(issued, ctx({ candidateDigest: axiomCandidateDigest(changed) })).reason, 'digest_mismatch');
+  }
+});
+
 test('F11 ticket carries issuer, digest, base version, operation and expiry', () => {
   const t = ticket({ ttlMs: 100 });
   assert.equal(t.issuer, 'human-gate');

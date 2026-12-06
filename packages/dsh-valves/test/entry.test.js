@@ -303,6 +303,8 @@ test('桥：无服务/ctx 抛错 → 全 undefined，不抛', async () => {
 	assert.equal(recordUpwardWrite({}, { rule_type: 'criterion' }), undefined);
 });
 
+const genesisFixture = { original_problem: 'fixture problem', origin_reference_frame: 'fixture frame', explicit_premises: ['fixture premise'], unknown_boundaries: [], creator_context: 'unknown' };
+
 test('桥：服务在 → 关键词命中返回规则；upward 留痕走真运行时', async () => {
 	const { dir, cleanup } = tempDir();
 	try {
@@ -313,7 +315,7 @@ test('桥：服务在 → 关键词命中返回规则；upward 留痕走真运�
 		assert.equal(hits.length, 1);
 		assert.equal(hits[0].id, 'r1');
 		assert.deepEqual(await relevantNegativeRules(ctx, '无关'), []);
-		const d = recordUpwardWrite(ctx, { rule_type: 'axiom', evidence: ['insights/a.md'], verifiable_by: '人工' });
+		const d = recordUpwardWrite(ctx, { rule_type: 'axiom', genesis: genesisFixture, evidence: ['insights/a.md'], verifiable_by: '人工' });
 		assert.equal(d.action, 'human_gate');
 		assert.equal(d.reason, 'axiom_human_only');
 	} finally {
@@ -328,7 +330,7 @@ test('桥：字段映射不编造——缺 verifiable_by 就如实 downgrade 落
 		const ctx = { get: (k) => (k === 'valves' ? rt : undefined) };
 		const entry = upwardEntryFromWrite('criterion', { theme: 'x' }, ['functions/a.md']);
 		assert.equal(entry.verifiable_by, undefined, '不得编造默认检验方式');
-		const d = recordUpwardWrite(ctx, entry);
+		const d = recordUpwardWrite(ctx, { ...entry, genesis: genesisFixture });
 		assert.equal(d.action, 'downgrade');
 		// 显式证据白名单透传
 		const e2 = upwardEntryFromWrite('criterion', {
@@ -336,7 +338,7 @@ test('桥：字段映射不编造——缺 verifiable_by 就如实 downgrade 落
 			valve_evidence: { verifiable_by: '对照实验', skill_coverage: 3, scenario_coverage: 2, anti_example_count: 1, predict_rate: 0.7, made_up_key: 1 },
 		}, ['functions/b.md']);
 		assert.equal(e2.made_up_key, undefined, '白名单外的键不得进账本');
-		assert.equal(recordUpwardWrite(ctx, e2).action, 'human_gate');
+		assert.equal(recordUpwardWrite(ctx, { ...e2, genesis: genesisFixture }).action, 'human_gate');
 	} finally {
 		cleanup();
 	}

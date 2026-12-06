@@ -11,7 +11,9 @@ import { currentOperationId } from '../src/operation-context.js';
 import fs, { existsSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 const valvesRoot = [new URL('../../dsh-valves/', import.meta.url), new URL('../../valves/', import.meta.url)].find(existsSync);
-const { createRuntime } = await import(new URL('index.js', valvesRoot));
+const { createRuntime, validateGenesis } = await import(new URL('index.js', valvesRoot));
+const { sourceVersions, contextSection, versionsSection } = await import('../src/source-context.js');
+const sourceContext = { genesis: { original_problem: 'Fixture promotion', origin_reference_frame: 'Fixture evidence', explicit_premises: ['Source bytes are stable'], unknown_boundaries: [], creator_context: 'test fixture' }, validated_in: [], invalidated_in: [], last_context_check: '2026-12-06T00:00:00Z' };
 const { readDecisions } = await import(new URL('src/store.js', valvesRoot));
 
 const mappings = [
@@ -48,7 +50,7 @@ async function fixture(t, factory) {
   process.env.DSH_HOME = home;
   const calls = [];
   const service = factory ? factory(home) : {
-    negativeRules: async () => [], upward: () => undefined,
+    negativeRules: async () => [], upward: () => undefined, validateGenesis,
     downward: (from, to, data) => { calls.push({ from, to, data }); return { action: 'deny' }; },
   };
   const tools = new Map();
@@ -237,7 +239,7 @@ test('superseding insight retains separate physical rows while index admission s
   await writeFile(path.join(root, 'insights/old.md'), '# Old principle\n');
   await tools.get('memory_insight').execute({ theme: 'replacement', supersedes: 'old',
     principle: 'Independent evidence limits the scope of conclusions', summary: 'Evidence boundaries',
-    sources: ['one', 'two'], applicability: '适用于多源判断；不适用于没有观测依据的情形。' });
+    sources: ['one', 'two'], source_context: sourceContext, source_versions: await sourceVersions(root, 'functions', ['one', 'two']), applicability: '适用于多源判断；不适用于没有观测依据的情形。' });
   const ledgerPath = path.join(root, '.write-ledger.jsonl');
   const before = await readFile(ledgerPath, 'utf8');
   const operations = before.trim().split('\n').map(JSON.parse);
@@ -258,11 +260,14 @@ test('candidate and active dao writes keep separate keys and invocation identiti
   const { root, tools, calls } = await fixture(t);
   await mkdir(path.join(root, 'insights'));
   const laws = ['law-one', 'law-two', 'law-three', 'law-four', 'law-five'];
-  for (const law of laws) await writeFile(path.join(root, `insights/${law}.md`), `# ${law}\n\n## 核心原则\n\n- 互相独立的测试原则。\n`);
+  await mkdir(path.join(root, 'functions'));
+  for (const name of ['one', 'two']) await writeFile(path.join(root, `functions/${name}.md`), `# ${name}\n`);
+  const versions = await sourceVersions(root, 'functions', ['one', 'two']);
+  for (const law of laws) await writeFile(path.join(root, `insights/${law}.md`), `# ${law}\n\n> 来源：[functions/one.md](../functions/one.md)、[functions/two.md](../functions/two.md)\n\n## 核心原则\n\n- 互相独立的测试原则。\n\n${contextSection(sourceContext)}\n${versionsSection(versions)}`);
   const args = { name: 'same-dao', proposition: '秩序与混乱会互相转化，各自演化出不同的结构', extractedFrom: laws,
     body: '## 三种形态\n\n- 一种：自证。\n- 两种：外物。\n\n## 依据展开\n\n这几条法共同指向同一件事，因此合起来成为一条道。\n\n## 边界\n\n- 当产出者不在回路之内时，此判据不成立。\n' };
-  await tools.get('memory_dao').execute({ ...args, status: 'candidate' });
-  await tools.get('memory_dao').execute({ ...args, status: 'active' });
+  await tools.get('memory_dao').execute({ ...args, status: 'candidate', source_context: sourceContext, source_versions: await sourceVersions(root, 'insights', laws) });
+  await tools.get('memory_dao').execute({ ...args, status: 'active', source_context: sourceContext, source_versions: await sourceVersions(root, 'insights', laws) });
   const operations = (await readFile(path.join(root, '.write-ledger.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
   assert.deepEqual(operations.map(row => row.key), ['dao/_candidates/same-dao.md', 'dao/same-dao.md']);
   assert.notEqual(operations[0].request_id, operations[1].request_id);

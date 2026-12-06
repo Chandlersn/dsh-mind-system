@@ -1,4 +1,4 @@
-export const POLICY_VERSION = 'causal-chain-integrity/1.0.0';
+export const POLICY_VERSION = 'causal-chain-integrity/1.1.0';
 const EXPLORATION_VERSION = 'bridge-exploration/1';
 
 const axis = value => typeof value === 'string' && value.trim().length > 0;
@@ -37,7 +37,7 @@ function explorationPlan(causalType, from, to, intermediate) {
     instructions: [
       '给出 2–4 个可观测的中间维度假设，为同一上游状态下结果不同的案例逐一写出预测。',
       '可用 frame.observer 和 frame.criterion 声明观察者和判断标准，用 baseline_id 指定已登记的基线假设。',
-      '在独立的 validation 案例上比较候选与基线的预测，记录分歧的反例、回退及预测一致的保留用例，并注明观测和证据引用。',
+      '发现组打平时，可用单列的 selection 案例对照基线并选出候选。用独立的 validation 案例复核候选，记录反例、回退与保留用例。',
       '用全部案例检查同一 source_state 是否对应不同结果。未观察到反例时，投影的充分性仍未知。比较结果仅描述所报告的预测。',
     ],
   };
@@ -81,7 +81,7 @@ function comparePredictions(validation, candidate_id, baseline_id) {
   return { basis: 'reported_predictions', candidate_id, baseline_id, disagreements, agreements, regression };
 }
 
-/** Compare caller-declared predictions with discovery and held-out observations. */
+/** Compare caller-declared predictions with separate discovery, selection and validation observations. */
 export function reviewBridgeHypotheses({ hypotheses, cases, frame, baseline_id } = {}) {
   if (!Array.isArray(hypotheses) || hypotheses.length < 2 || hypotheses.length > 4
       || !hypotheses.every(h => record(h) && boundedText(h.id, 64) && boundedText(h.axis, 256))
@@ -95,12 +95,14 @@ export function reviewBridgeHypotheses({ hypotheses, cases, frame, baseline_id }
   if (baseline_id !== undefined && !ids.has(baseline_id)) throw new TypeError('Unknown baseline hypothesis ID.');
   const caseIds = new Set();
   const refs = new Set();
-  const discovery = [];
-  const validation = [];
+  const groups = new Map([['discovery', []], ['selection', []], ['validation', []]]);
+  const discovery = groups.get('discovery');
+  const selection = groups.get('selection');
+  const validation = groups.get('validation');
   for (const item of cases) {
     if (!record(item) || !boundedText(item.id, 64) || caseIds.has(item.id)
         || !boundedText(item.evidence_ref, 512) || refs.has(item.evidence_ref)
-        || !['discovery', 'validation'].includes(item.phase)
+        || !groups.has(item.phase)
         || !boundedText(item.source_state, 256) || !boundedText(item.observed_outcome, 256)
         || !record(item.predictions) || Object.keys(item.predictions).length !== ids.size
         || !Object.entries(item.predictions).every(([id, value]) => ids.has(id) && boundedText(value, 256))) {
@@ -108,7 +110,7 @@ export function reviewBridgeHypotheses({ hypotheses, cases, frame, baseline_id }
     }
     caseIds.add(item.id);
     refs.add(item.evidence_ref);
-    (item.phase === 'discovery' ? discovery : validation).push(item);
+    groups.get(item.phase).push(item);
   }
 
   const witness = projectionWitness(cases);
@@ -122,7 +124,7 @@ export function reviewBridgeHypotheses({ hypotheses, cases, frame, baseline_id }
     return {
       version: EXPLORATION_VERSION, status, reason,
       basis: frame ? 'caller_declared_with_frame' : 'caller_declared',
-      discovery_cases: discovery.length, validation_cases: validation.length,
+      discovery_cases: discovery.length, selection_cases: selection.length, validation_cases: validation.length,
       judgement_frame: frame ? { observer: frame.observer, criterion: frame.criterion } : null,
       projection: { status: witness ? 'counterexample_observed' : 'no_counterexample_observed', witness },
       behavior_comparison: comparison,
@@ -134,17 +136,15 @@ export function reviewBridgeHypotheses({ hypotheses, cases, frame, baseline_id }
   const matchesId = (item, id) => item.predictions[id] === item.observed_outcome;
   let fitted = hypotheses.filter(h => discovery.every(item => matchesId(item, h.id)));
   let tieBroken = false;
-  // System-theory gate: when projection alone leaves several candidates tied,
-  // a frame-enabled held-out comparison against the baseline can break the tie.
-  // Without frame/baseline this is inert, preserving the old inconclusive result.
-  if (fitted.length > 1 && comparisonEnabled && validation.length) {
+  // The selection group can break a discovery tie. Validation stays unused until a candidate is fixed.
+  if (fitted.length > 1 && comparisonEnabled && selection.length) {
     const scored = fitted.map(h => {
-      const comparison = comparePredictions(validation, h.id, baseline_id);
+      const comparison = comparePredictions(selection, h.id, baseline_id);
       return {
         h,
         regressions: comparison.disagreements.filter(row => row.classification === 'regression').length,
         improvements: comparison.disagreements.filter(row => row.classification === 'baseline_counterexample').length,
-        matches: validation.filter(item => matchesId(item, h.id)).length,
+        matches: selection.filter(item => matchesId(item, h.id)).length,
       };
     });
     const best = scored.slice().sort((a, b) =>
@@ -159,7 +159,10 @@ export function reviewBridgeHypotheses({ hypotheses, cases, frame, baseline_id }
   if (fitted.length !== 1) return report('inconclusive', fitted.length ? 'multiple_discovery_matches' : 'no_discovery_match');
   const [candidate] = fitted;
   const selected = { candidate_id: candidate.id, candidate_axis: candidate.axis,
-    ...(tieBroken ? { tie_broken_by: 'held_out_baseline_comparison' } : {}) };
+    ...(tieBroken ? {
+      tie_broken_by: 'selection_baseline_comparison',
+      selection_comparison: comparePredictions(selection, candidate.id, baseline_id),
+    } : {}) };
   if (!validation.length) return report('needs_evidence', 'missing_validation', selected);
   if (!validation.every(item => matchesId(item, candidate.id))) return report('inconclusive', 'validation_mismatch', selected);
   const alternatives = hypotheses.filter(h => h !== candidate);
@@ -173,6 +176,10 @@ export function reviewBridgeHypotheses({ hypotheses, cases, frame, baseline_id }
  * bridge_evidence describes the proposed from-to segment, supplied by its caller.
  * path is the complete ordered segment including its endpoints. known_axes is unordered.
  * irreversible is { status: 'none' | 'unresolved' | 'identified', axis?: string }.
+ * Optional context_adaptation is { from_context, to_context, adaptation? }.
+ * Different contexts require adaptation: { status: 'required' | 'complete', evidence_ref,
+ * missing_intermediate? }; required additionally needs a nonempty missing_intermediate.
+ * Omission preserves the legacy decision; these fields are caller-declared evidence.
  * from_independent_without_to is the observed result of removing the target axis.
  * modules is an array of { name, axes, causal_type, bridge_evidence?, clis_hints? }.
  * A nested module supplies its own evidence and hints for the same two endpoints.
@@ -300,5 +307,23 @@ export function checkCausalChainIntegrity(input, options = {}) {
     evidence.push('bridge_context.has_unresolved_intermediate=true');
     return { ...decision, result: 'blocked', reason: '分类上下文仍有未展开的中间环节', evidence: [...evidence] };
   }
-  return decision;
+  if (!['direct_bridge', 'transfer'].includes(decision.result)) return decision;
+  const contextual = input?.bridge_evidence?.context_adaptation;
+  if (contextual === undefined) return decision;
+  if (!record(contextual) || !axis(contextual.from_context) || !axis(contextual.to_context)) {
+    return blocked('情境适配证据不完整');
+  }
+  evidence.push(`context_adaptation=${contextual.from_context}->${contextual.to_context}`);
+  if (contextual.from_context === contextual.to_context) return { ...decision, evidence: [...evidence] };
+  const adaptation = contextual.adaptation;
+  if (!record(adaptation) || !['required', 'complete'].includes(adaptation.status)
+      || !axis(adaptation.evidence_ref)
+      || (adaptation.status === 'required' && !axis(adaptation.missing_intermediate))) {
+    return blocked('不同情境的适配证据不完整');
+  }
+  evidence.push(`context_adaptation.status=${adaptation.status}`, `context_adaptation.evidence_ref=${adaptation.evidence_ref}`);
+  if (adaptation.status === 'complete') return { ...decision, evidence: [...evidence] };
+  return { ...decision, result: 'context_construct_first', reason: '不同情境需要先构建适配环节',
+    evidence: [...evidence], missing_intermediate: adaptation.missing_intermediate,
+    exploration: explorationPlan(input.causal_type, from, to, adaptation.missing_intermediate) };
 }

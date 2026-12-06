@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { RuntimeStore } from '../src/store.js';
 import { createPatternResolver } from '../src/pattern-resolver.js';
 import { proposeApproval, confirmApproval, revokeApproval } from '../src/pattern-approval.js';
+import { sourceContext, observeContext } from './helpers/pattern-context.js';
 
 const SIG = 'pattern:e2e-signature';
 const candidate = { candidateId: 'retry', toolName: 'runtime_write_text', arguments: { path: 'out.txt', content: 'ok' },
@@ -56,19 +57,19 @@ function settle(store, taskId, signature, succeeded = true, root = process.cwd()
 const body = { patternId: SIG, statement: 'The verified output differs from the source projection.',
   negativeType: 'out_of_scope_scenario', keywords: ['output', 'mismatch'], recipeId: 'csv-normalize',
   recipeVersion: '1', scopeRef: 's', verifierId: 'csv-source-output', verifierVersion: '1',
-  trigger: 'repair_proposed', toolName: 'runtime_write_text' };
+  trigger: 'repair_proposed', toolName: 'runtime_write_text', source_context: sourceContext() };
 function approved() {
   const pending = proposeApproval({ ...body, activatable: false }, { requestedBy: 'test', now: () => 1000 });
   return { approvals: [confirmApproval(pending, { confirmedBy: 'boss', human: true,
     patternVersion: pending.patternVersion, now: () => 2000 })], patterns: [body] };
 }
-const sixthRun = { status: 'waiting_analysis', reason: 'repair_proposed',
+const sixthRun = { status: 'waiting_analysis', reason: 'repair_proposed', version: 1,
   task: { taskId: 'task-5', recipeId: 'csv-normalize', recipeVersion: '1', scopeRef: 's' } };
-const latest = { candidate: { toolName: 'runtime_write_text' } };
+const latest = { attemptId: 'attempt', candidate: { toolName: 'runtime_write_text' } };
 const resolverFor = (store, auth, now = () => 3000) => createPatternResolver({
   store: { readRepairTrace() { return []; }, listPatternEvidence() { return store.listPatternEvidence(); },
     getLatestAttempt() { return latest; } },
-  ...auth, now });
+  ...auth, now, contextObserver: observeContext });
 
 test('five real settled repairs reuse on the sixth same-signature task with no approval gap', (t) => {
   const f = fixture(t);

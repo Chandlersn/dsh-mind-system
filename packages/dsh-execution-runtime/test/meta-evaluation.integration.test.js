@@ -10,6 +10,9 @@ import { RuntimeScheduler } from '../src/scheduler.js';
 import { HostExecutor } from '../src/executor.js';
 import { AnalysisCoordinator, summarizeAnalysis } from '../src/exceptions.js';
 import { Analyzer } from '../src/analyzer.js';
+import { createHostContextMatcher } from '../src/pattern-runtime.js';
+import { proposeApproval, confirmApproval } from '../src/pattern-approval.js';
+import { sourceContext, observeContext } from './helpers/pattern-context.js';
 
 async function setup(t) {
   let store, executor, analyzer;
@@ -154,6 +157,34 @@ test('manual and high risk trigger existing pairs; a misjudged direct bridge sto
   assert.equal(env.inputs.length, calls);
 });
 
+test('context adaptation routes both exception and decision freeze to review and counts history', async t => {
+  const env = await setup(t);
+  const bridge = proposal();
+  bridge.bridge_evidence.context_adaptation = { from_context: 'source', to_context: 'target',
+    adaptation: { status: 'required', evidence_ref: 'evidence:adapter', missing_intermediate: 'adapter' } };
+  const first = await env.newCase({ bridge });
+  assert.equal(first.meta.checks[0].bridge_check.result, 'context_construct_first');
+  assert.equal(first.meta.checks[0].action, 'human_review');
+  assert.equal(first.run.status, 'waiting_human');
+  assert.equal(env.inputs.length, 0);
+  const later = await env.newCase({ bridge: proposal('A', 'B', true) });
+  assert.equal(later.meta.checks[0].bridge_check.trigger_reason, 'history_failure');
+  const reused = { ...bridge, existing_bridges: [{ from: 'A', to: 'B', type: 'unidirectional' }] };
+  const priorBridge = await env.decisionStop({ bridge: reused });
+  assert.equal(priorBridge.meta.checks[0].bridge_check.trigger_reason, 'context_adaptation');
+  assert.equal(priorBridge.meta.checks[0].bridge_check.result, 'context_construct_first');
+  assert.equal(priorBridge.status, 'human_review');
+  const malformed = { ...reused, bridge_evidence: { ...reused.bridge_evidence,
+    context_adaptation: { from_context: 'source', to_context: 'target' } } };
+  const rejected = await env.decisionStop({ bridge: malformed });
+  assert.equal(rejected.meta.checks[0].bridge_check.trigger_reason, 'context_adaptation');
+  assert.equal(rejected.meta.checks[0].bridge_check.result, 'blocked');
+  assert.equal(rejected.status, 'human_review');
+  const stopped = await env.decisionStop({ bridge });
+  assert.equal(stopped.meta.checks[0].bridge_check.result, 'context_construct_first');
+  assert.equal(stopped.run.status, 'waiting_human');
+});
+
 test('ordinary task skips the strategy and history entirely', () => {
   let evaluations = 0;
   const check = applyBridgeCheck({ answers: { requiresHuman: false }, route: 'pass' },
@@ -279,12 +310,74 @@ test('one remeasurement supports a single analysis across a database reopen', as
   assert.equal(env.events().filter(event => event.kind === 'analysis_reserved').length, 1);
 });
 
+test('a host-bound observation reaches pattern application on the real exception path', async t => {
+  const env = await setup(t);
+  const pattern = { patternId: 'host-pattern', statement: 'Example', negativeType: 'out_of_scope_scenario',
+    keywords: [], scopeRef: 'integer-reader', source_context: { validated_in: [], invalidated_in: [],
+      genesis: { original_problem: 'problem', origin_reference_frame: 'frame', creator_context: 'context', explicit_premises: ['premise'], unknown_boundaries: [] }, last_context_check: '2026-01-01T00:00:00Z' } };
+  const request = proposeApproval({ ...pattern, activatable: false }, { requestedBy: 'host', now: () => 1000 });
+  const approval = confirmApproval(request, { confirmedBy: 'boss', human: true, patternVersion: request.patternVersion, now: () => 2000 });
+  const values = { original_problem: 'problem', context: 'context', reference_frame: 'frame', premises: ['premise'] };
+  const matcher = createHostContextMatcher(binding => ({ ...binding, checks: Object.fromEntries(
+    Object.entries(values).map(([key, value]) => { const hash = createHash('sha256').update(JSON.stringify(value)).digest('hex');
+      return [key, { expected: hash, observed: hash, evidenceRef: `host:${key}` }]; })) }));
+  const result = await env.analyze({ metaObserver: env.observe, verifyContextMatch: matcher.verify, resolvePattern(id, run) {
+    const attempt = env.store().getLatestAttempt(id);
+    const decision = matcher.match({ taskId: id, attemptId: attempt.attemptId, runVersion: run.version, pattern, approval,
+      context: { scopeRef: 'integer-reader', trigger: 'execution_error', toolName: attempt.candidate.toolName,
+        recipeId: run.task.recipeId, recipeVersion: run.task.recipeVersion },
+      evidence: { eligible: true, independentRuns: 5, successRate: 1 }, now: () => 3000 });
+    return { patternId: pattern.patternId, patternVersion: approval.patternVersion, decision };
+  } });
+  assert.equal(result.status, 'pattern_applied');
+  assert.equal(result.decision.rule_usage.rule_version, approval.patternVersion);
+  assert.equal(result.decision.rule_usage.context_mismatch, false);
+  assert.equal(result.decision.rule_usage.context_status, 'match');
+  assert.equal(env.inputs.length, 0);
+  env.restart();
+  assert.equal((await env.analyze({ metaObserver: env.observe })).status, 'pattern_applied');
+});
+
+test('exception usage records unknown and observed mismatch through the host matcher', async t => {
+  const env = await setup(t);
+  for (const [source, expected, mismatch] of [[undefined, 'unknown', null], [{...sourceContext(), genesis:{}}, 'unknown', null], [sourceContext(), 'mismatch', true]]) {
+    const pattern = { patternId:'usage-pattern', statement:'Example', negativeType:'out_of_scope_scenario', keywords:[], scopeRef:'integer-reader', ...(source ? {source_context:source} : {}) };
+    const request = proposeApproval({...pattern, activatable:false}, {requestedBy:'test', now:() => 1000});
+    const approval = confirmApproval(request, {confirmedBy:'boss', human:true, patternVersion:request.patternVersion, now:() => 2000});
+    const matcher = createHostContextMatcher(binding => {
+      const observed = observeContext(binding);
+      if (expected === 'mismatch') observed.checks.context.observed = '0'.repeat(64);
+      return observed;
+    });
+    const result = await env.newCase({}, {verifyContextMatch:matcher.verify, resolvePattern(id, run) {
+      const attempt = env.store().getLatestAttempt(id);
+      const decision = matcher.match({taskId:id, attemptId:attempt.attemptId, runVersion:run.version, pattern, approval,
+        context:{scopeRef:'integer-reader', trigger:'execution_error', toolName:attempt.candidate.toolName, recipeId:run.task.recipeId, recipeVersion:run.task.recipeVersion},
+        evidence:{eligible:true, independentRuns:5, successRate:1}, now:() => 3000});
+      return {patternId:pattern.patternId, patternVersion:approval.patternVersion, decision};
+    }});
+    const row = env.store().readEvents(result.run.task.taskId).find(event => event.kind === 'pattern_abstained');
+    assert.equal(row.payload.rule_usage.context_status, expected);
+    assert.equal(row.payload.rule_usage.context_mismatch, mismatch);
+  }
+});
+
 test('only the host resolver can return an already-matched decision; replay consumes no second hit', async t => {
   const env = await setup(t);
   let resolutions = 0;
-  const options = { metaObserver: env.observe, resolvePattern() {
+  const pattern = { patternId: 'owned', statement: 'Owned pattern', negativeType: 'out_of_scope_scenario',
+    keywords: [], scopeRef: 'integer-reader', source_context: sourceContext() };
+  const request = proposeApproval({ ...pattern, activatable: false }, { requestedBy: 'test', now: () => 1000 });
+  const approval = confirmApproval(request, { confirmedBy: 'boss', human: true, patternVersion: request.patternVersion, now: () => 2000 });
+  const matcher = createHostContextMatcher(observeContext);
+  const options = { metaObserver: env.observe, verifyContextMatch: matcher.verify, resolvePattern(id, run) {
     resolutions++;
-    return { decision: { hit: true, reason: 'approved_pattern_hit', patternId: 'owned', patternVersion: 'v1' } };
+    const attempt = env.store().getLatestAttempt(id);
+    return { patternId: pattern.patternId, patternVersion: approval.patternVersion,
+      decision: matcher.match({ taskId: id, attemptId: attempt.attemptId, runVersion: run.version, pattern, approval,
+        context: { scopeRef: 'integer-reader', trigger: 'execution_error', toolName: attempt.candidate.toolName,
+          recipeId: run.task.recipeId, recipeVersion: run.task.recipeVersion },
+        evidence: { eligible: true, independentRuns: 5, successRate: 1 }, now: () => 3000 }) };
   } };
   assert.equal((await env.analyze(options)).status, 'pattern_applied');
   env.restart();

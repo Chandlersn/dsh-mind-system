@@ -28,6 +28,22 @@ function layerIndex(layers, layer) {
 
 const isCount = (n) => Number.isInteger(n) && n >= 0;
 const isRate = (n) => Number.isFinite(n) && n >= 0 && n <= 1;
+const text = value => typeof value === 'string' && value.trim().length > 0;
+const known = value => text(value) && value.trim().toLowerCase() !== 'unknown';
+
+export function unknownGenesis() {
+	return { original_problem: 'unknown', origin_reference_frame: 'unknown', explicit_premises: ['unknown'], unknown_boundaries: ['unknown'], creator_context: 'unknown' };
+}
+
+export function validateGenesis(genesis) {
+	const missing_fields = [];
+	if (!known(genesis?.original_problem)) missing_fields.push('original_problem');
+	if (!known(genesis?.origin_reference_frame)) missing_fields.push('origin_reference_frame');
+	if (!Array.isArray(genesis?.explicit_premises) || !genesis.explicit_premises.length || !genesis.explicit_premises.every(known)) missing_fields.push('explicit_premises');
+	if (!Array.isArray(genesis?.unknown_boundaries) || !genesis.unknown_boundaries.every(text)) missing_fields.push('unknown_boundaries');
+	if (!text(genesis?.creator_context)) missing_fields.push('creator_context');
+	return { ok: missing_fields.length === 0, missing_fields };
+}
 
 /**
  * J1 防伪：一条证据是否**可外部检验**。
@@ -120,6 +136,10 @@ export function admitUpward(from, to, candidate, options = {}) {
 	if (fi === -1 || ti === -1) return reject('unknown_layer');
 	// 上行只能相邻逐层：器直接提法 = 跳层，说明书 §9.2 判无效。
 	if (ti !== fi - 1) return reject('non_adjacent_ascent');
+	if ((from === 'L2' && to === 'L1') || (from === 'L1' && to === 'L0')) {
+		const genesis = validateGenesis(candidate?.genesis ?? candidate?.source_context?.genesis);
+		if (!genesis.ok) return { ...reject('missing_or_incomplete_genesis'), missing_fields: genesis.missing_fields };
+	}
 
 	// 反例/证据检索记录强制（F12）：无记录拒绝入库，正向负向同规。
 	if (!Array.isArray(candidate?.evidence) || candidate.evidence.length === 0) {

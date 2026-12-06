@@ -18,7 +18,9 @@ export function patternVersionOf(pattern) {
     requireString(value?.[key], key);
   }
   return createHash('sha256').update(JSON.stringify({ patternId: value.patternId, statement: value.statement,
-    negativeType: value.negativeType, keywords: [...value.keywords].sort(), scopeRef: value.scopeRef })).digest('hex');
+    negativeType: value.negativeType, keywords: [...value.keywords].sort(), scopeRef: value.scopeRef,
+    ...(Object.hasOwn(value, 'source_context') ? { source_context: value.source_context, trigger: value.trigger,
+      toolName: value.toolName, recipeId: value.recipeId, recipeVersion: value.recipeVersion, layer: value.layer } : {}) })).digest('hex');
 }
 
 /**
@@ -36,7 +38,11 @@ export function proposeApproval(candidate, { requestedBy, ttlMs = 86_400_000, no
   }
   const version = patternVersionOf({ patternId: value.patternId, statement: value.statement,
     negativeType: value.negativeType ?? 'out_of_scope_scenario', keywords: value.keywords ?? [],
-    scopeRef: value.scopeRef ?? 'global' });
+    scopeRef: value.scopeRef ?? 'global',
+    ...(Object.hasOwn(value, 'source_context') ? { source_context: value.source_context,
+      ...(value.trigger !== undefined ? { trigger: value.trigger } : {}), ...(value.toolName !== undefined ? { toolName: value.toolName } : {}),
+      ...(value.recipeId !== undefined ? { recipeId: value.recipeId } : {}), ...(value.recipeVersion !== undefined ? { recipeVersion: value.recipeVersion } : {}),
+      ...(value.layer !== undefined ? { layer: value.layer } : {}) } : {}) });
   return Object.freeze({ approvalId: `approval:${randomUUID()}`, patternId: value.patternId,
     patternVersion: version, requestedBy, requestedAt: now(), expiresAt: now() + ttlMs,
     // A review requirement must survive into the request: if it were dropped here, an automatic policy

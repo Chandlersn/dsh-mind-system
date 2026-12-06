@@ -34,6 +34,14 @@ Over time, recorded decisions and outcomes can become material for reuse. Memory
 
 Review records count only calls that can become evidence (memory reads, changes, cycle control and bound questions); ordinary tool traffic no longer exhausts the bounded ledger, so a long session cannot lock itself out of review. An already-overflowed session does not recover from a code update, and its old state is not cleared to fake recovery.
 
+## Rule origins and context evidence
+
+When provided, a rule's `source_context` records its genesis: the original problem, reference frame, creator context, explicit premises and unknown boundaries. It also records contexts in which the rule was validated or invalidated and the last context check. These are declarations to review, not authenticated history or proof that a rule works. For upward admission from L2 to L1 or L1 to L0, Valves requires a complete genesis for both positive and negative candidates, alongside the applicable evidence and review gates. Admission alone does not activate a rule. Formal insight and active dao writes also check source context and the supplied source-version hashes against current source bytes; missing or changed evidence is not silently filled in.
+
+When an approved repair pattern is considered for reuse, the context result distinguishes **match**, **mismatch** and **unknown**. A match requires the applicable approval, scope and evidence gates as well as matching host-bound declarations for the original problem, context, reference frame and premises. An identified invalidated context calls for human review; other mismatches are downgraded or sent for human review depending on the rule layer and effect. Missing, incomplete or incomparable context remains unknown and does not suppress analysis. Matching identifiers and hashes establish consistency of declarations, not their semantic truth.
+
+For registered native tasks, `runtime_native_context` can inspect a declaration bound to the task, attempt, run and pattern versions. For a mainline build repair decision, `runtime_mainline_context` can inspect a version- and digest-bound observation, including recorded history when available. These tools return unknown when their required binding or evidence cannot be established. Historical consistency does not authenticate the declaration, prove the task goal, or establish that a rule caused an improvement. The deployed default has no native-task or mainline context declarations; without host configuration these observations remain unknown. No live outcome is implied by the availability of these paths.
+
 ## What you can do with it
 
 - **Recover a decision and its constraints.** If a team chose a storage engine for an offline deployment, Memory Manager can find the original entry by topic or date. Open it to see which requirements drove the choice. Optional SAG-Wiki integration extends passage search to indexed project directories.
