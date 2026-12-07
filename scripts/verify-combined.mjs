@@ -34,11 +34,16 @@ const DEPENDENCIES = [
 		pkg: join(pkgRoot, 'meta', 'node_modules', '@causal-layers', 'meta-framework', 'package.json'),
 		entry: join(pkgRoot, 'meta', 'node_modules', '@causal-layers', 'meta-framework', 'dist', 'src', 'index.js'),
 	},
+	{
+		label: 'meta/node_modules/@causal-layers/contracts',
+		pkg: join(pkgRoot, 'meta', 'node_modules', '@causal-layers', 'contracts', 'package.json'),
+		entry: join(pkgRoot, 'meta', 'node_modules', '@causal-layers', 'contracts', 'dist', 'index.js'),
+	},
 ];
 const depFailures = [];
 for (const dep of DEPENDENCIES) {
 	if (!existsSync(dep.pkg)) { depFailures.push(`${dep.label} 缺 package.json`); continue; }
-	if (!existsSync(dep.entry)) { depFailures.push(`${dep.label} 缺入口 dist/src/index.js`); continue; }
+	if (!existsSync(dep.entry)) { depFailures.push(`${dep.label} 缺入口 ${dep.entry}`); continue; }
 	try {
 		const pkg = JSON.parse(readFileSync(dep.pkg, 'utf8'));
 		if (!pkg.version) depFailures.push(`${dep.label} 的 package.json 没有 version（包被掏空）`);

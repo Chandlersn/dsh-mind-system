@@ -7,6 +7,30 @@ import { join } from 'node:path';
 
 import { recordSample, readTrend, trendLine, sampleFilePath, sampleKey, redactInput } from '../src/sampling.js';
 
+import { explainSituation, registerSignal, __clearSignalsForTest } from '../src/dispatch.js';
+import { SITUATIONS } from '../src/orchestrate.js';
+
+test('ambiguous decisions produce redacted samples without becoming unknown', async () => {
+  const dir = sandbox();
+  __clearSignalsForTest();
+  try {
+    registerSignal({ name: 'sample-a', situation: SITUATIONS.retrieve, weight: 2, words: ['甲'] });
+    registerSignal({ name: 'sample-b', situation: SITUATIONS.recall, weight: 2, words: ['乙'] });
+    const text = '甲乙 https://example.com/private';
+    const decision = explainSituation(text);
+    assert.equal(decision.ambiguous, true);
+    assert.equal(decision.unknown, false);
+    await recordSample(dir, { ...decision, text });
+    const sample = JSON.parse(readFileSync(sampleFilePath(dir), 'utf8'));
+    assert.ok(sample.digest);
+    assert.ok(!sample.digest.includes('https://example.com/private'));
+    assert.equal(sample.unknown, false);
+  } finally {
+    __clearSignalsForTest();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function sandbox() {
 	return mkdtempSync(join(tmpdir(), 'mind-sampling-'));
 }

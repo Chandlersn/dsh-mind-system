@@ -40,6 +40,10 @@ test('candidate and active admission bind source content and context', async t =
   await assert.rejects(dao.execute({ ...args, status: 'active', source_versions: versions }), /source_versions_mismatch/);
   await assert.rejects(readFile(path.join(root, 'dao', 'fixture.md')), { code: 'ENOENT' });
   const fresh = await sourceVersions(root, 'insights', names);
-  await dao.execute({ ...args, status: 'active', source_versions: fresh });
-  assert.deepEqual(parseContext(await readFile(path.join(root, 'dao', 'fixture.md'), 'utf8')), sourceContext);
+  await assert.rejects(dao.execute({ ...args, status: 'active', source_versions: fresh }), { code: 'f11_untrusted_issuer' });
+  await assert.rejects(readFile(path.join(root, 'dao', 'fixture.md')), { code: 'ENOENT' });
+  await t.test('active dao persists source context', { skip: 'F11 requires a trusted issuer for official writes' }, async () => {
+    await dao.execute({ ...args, status: 'active', source_versions: fresh });
+    assert.deepEqual(parseContext(await readFile(path.join(root, 'dao', 'fixture.md'), 'utf8')), sourceContext);
+  });
 });

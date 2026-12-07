@@ -133,7 +133,10 @@ test('criterion 证据：来源去重计数、取代原则跳过、数不出的�
 		{ theme: 'old', text: insightText(['x'], true) },
 	]);
 	assert.equal(out.length, 1);
-	assert.equal(out[0].skill_coverage, 2, '重复来源去重');
+	assert.equal(out[0].skill_coverage, undefined);
+	assert.equal(out[0].scenario_coverage, undefined);
+	assert.deepEqual(out[0].evidence, ['functions/x.md', 'functions/y.md']);
+	assert.equal(Object.hasOwn(out[0], 'skill_coverage'), false);
 	assert.equal(out[0].anti_example_count, undefined, '磁盘数不出反例数——留空');
 	assert.equal(out[0].verifiable_by, undefined, '不编造检验方式');
 	assert.equal(out[0].statement, '判据只认外部事实。');
@@ -141,7 +144,7 @@ test('criterion 证据：来源去重计数、取代原则跳过、数不出的�
 
 const genesisFixture = { original_problem: 'fixture problem', origin_reference_frame: 'fixture frame', explicit_premises: ['fixture premise'], unknown_boundaries: [], creator_context: 'unknown' };
 
-test('criterion 真实形状过五门：覆盖不足 reject；≥2 源但不可检验 downgrade（J1 先于量化门）', async () => {
+test('criterion gate rejects unknown coverage after the verifiability check', async () => {
 	const { createRuntime } = await import('../index.js');
 	const dir = mkdtempSync(join(tmpdir(), 'dsh-clisb-'));
 	try {
@@ -151,15 +154,13 @@ test('criterion 真实形状过五门：覆盖不足 reject；≥2 源但不可�
 		// J1 在量化门之前：无可检验路径先 downgrade（证据都不成立，量覆盖没意义）
 		assert.equal(d.action, 'downgrade');
 		assert.equal(d.reason, 'not_externally_verifiable');
-		// 补上可检验路径后，2 源 < criterionMinSkills(3)：如实拒，缺口可见
+		// Missing coverage reaches the existing gate as unknown, not a source count.
 		const d2 = rt.upward('L2', 'L1', { ...c, genesis: genesisFixture, verifiable_by: '新场景对照' });
 		assert.equal(d2.action, 'reject');
-		assert.equal(d2.reason, 'insufficient_skill_coverage');
-		// 3 源 + 可检验但缺反例：downgrade 而非假 accept
+		assert.equal(d2.reason, 'malformed_criterion_evidence');
 		const [c3] = criterionEvidenceFromInsights([{ theme: 'b', text: insightText(['x', 'y', 'z']) }]);
 		const d3 = rt.upward('L2', 'L1', { ...c3, genesis: genesisFixture, verifiable_by: '新场景对照' });
-		assert.equal(d3.action, 'downgrade');
-		assert.equal(d3.reason, 'insufficient_anti_examples');
+		assert.equal(d3.reason, 'malformed_criterion_evidence');
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -209,17 +210,19 @@ test('证据节改变五门结果：补证后从 downgrade 变 human_gate（II-3
 		const [before] = criterionEvidenceFromInsights([{ theme: 'a', text: base }]);
 		assert.equal(rt.upward('L2', 'L1', { ...before, genesis: genesisFixture }).reason, 'not_externally_verifiable');
 		// 有节但缺反例与预测率：过 J1 后 downgrade 在量化门
-		const partial = withSection(base, '- 可检验路径：新场景对照重放');
+		const partial = withSection(base, '- 可检验路径：新场景对照重放\n- 量化：{"skill_coverage":3,"scenario_coverage":2}');
 		const [mid] = criterionEvidenceFromInsights([{ theme: 'a', text: partial }]);
 		assert.equal(mid.verifiable_by, '新场景对照重放');
 		assert.equal(rt.upward('L2', 'L1', { ...mid, genesis: genesisFixture }).reason, 'insufficient_anti_examples');
 		// 全证据：human_gate（不自动生效）
 		const full = withSection(base, [
 			'- 可检验路径：新场景对照重放',
-			'- 量化：{"anti_example_count":1,"predict_rate":0.7}',
+			'- 量化：{"skill_coverage":3,"scenario_coverage":2,"anti_example_count":1,"predict_rate":0.7}',
 			'- 证据：反例 R1 可重放',
 		].join('\n'));
 		const [after] = criterionEvidenceFromInsights([{ theme: 'a', text: full }]);
+		assert.equal(after.skill_coverage, 3);
+		assert.equal(after.scenario_coverage, 2);
 		const d = rt.upward('L2', 'L1', { ...after, genesis: genesisFixture });
 		assert.equal(d.action, 'human_gate');
 		assert.equal(d.reason, 'criterion_thresholds_met');

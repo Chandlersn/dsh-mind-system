@@ -221,11 +221,10 @@ export async function reframe(args, session, traceWriteOptions = {}, clisUnavail
   const validatedType = rawCausalType === undefined ? undefined : knownCausalType(rawCausalType);
   const offContractType = rawCausalType !== undefined && validatedType === undefined ? rawCausalType : undefined;
 
-  /** 交给下游的 definition：离契约的类型不能让 customize() 撞上。 */
-  const safeDefinition =
-    offContractType === undefined
-      ? definition
-      : { ...definition, causal_type_hint: undefined };
+  // Rebuild the generic definition because the library embeds the invalid type in its reason.
+  const safeDefinition = offContractType === undefined
+    ? definition
+    : (await meta.redefine(problem)).definition;
 
   const boundary = meta.customize(safeDefinition);
 
@@ -364,10 +363,10 @@ export async function reframe(args, session, traceWriteOptions = {}, clisUnavail
   return {
     problem_id: problem.problem_id,
     /** 重定义后的定义；缺省表示维持原定义。 */
-    reframed: definition.new_definition ?? null,
-    original_definition: definition.original_definition,
-    boundary_declaration: definition.boundary_declaration,
-    redefine_reason: definition.redefine_reason,
+    reframed: safeDefinition.new_definition ?? null,
+    original_definition: safeDefinition.original_definition,
+    boundary_declaration: safeDefinition.boundary_declaration,
+    redefine_reason: safeDefinition.redefine_reason,
     /** CLIS 判出的因果类型；未判出时为 null。 */
     causal_type: validatedType ?? null,
     /**

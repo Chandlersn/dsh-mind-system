@@ -111,7 +111,7 @@ for (const [kind, zone] of [['memory_insight', 'insights'], ['memory_dao', 'dao'
     assert.deepEqual(await snapshot(f.home), before);
   });
 
-  test(`${kind}: 正常不同名 supersedes 可以完成`, async (t) => {
+  test(`${kind}: 正常不同名 supersedes 可以完成`, { skip: kind === 'memory_dao' ? 'F11 requires a trusted issuer for official writes' : false }, async (t) => {
     const f = await fixture(t);
     const old = path.join(f.root, zone, 'OldEntry.md');
     const target = path.join(f.root, zone, 'NewEntry.md');

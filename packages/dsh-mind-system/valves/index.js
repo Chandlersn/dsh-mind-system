@@ -65,9 +65,6 @@ import {
 	findSinkCandidates,
 	sinkRules,
 	sunkRules,
-	// IV-1 灰度：staged → full 的转正（依据是真实命中数），写回规则库。
-	promoteStagedRules,
-	writeNegativeRules,
 } from './src/store.js';
 // V-1 LayerTrace: the four-field execution record (layer_path / rule_versions /
 // budget_usage / gate_decisions) that rides the same decision ledger.
@@ -244,6 +241,24 @@ function adoptionReport(adoption) {
  */
 export function createRuntime(options = {}) {
 	const storageDir = options.storageDir ?? defaultStorageDir();
+	// This function is supplied by the host, never by tool arguments or configuration.
+	const authorizeMutation = typeof options.authorizeMutation === 'function' ? options.authorizeMutation : undefined;
+	async function authorize(action, payload) {
+		if (!authorizeMutation) return false;
+		try {
+			const freeze = value => {
+				if (value && typeof value === 'object') {
+					for (const child of Object.values(value)) freeze(child);
+					Object.freeze(value);
+				}
+				return value;
+			};
+			const request = freeze(structuredClone({ action, payload }));
+			return await authorizeMutation(request) === true;
+		} catch {
+			return false;
+		}
+	}
 	const distillation = createDistillationGate(storageDir, options);
 	const thresholds = mergeThresholds(options.thresholds);
 	const layers = Array.isArray(options.layers) && options.layers.length >= 2 ? [...options.layers] : [...DEFAULT_LAYERS];
@@ -814,31 +829,7 @@ export function createRuntime(options = {}) {
 					} });
 				}
 			}
-			// IV-1 灰度转正：命中攒够阈值 → staged 转 full。只在这里做，因为
-			// 「被真实语料命中过」是转正唯一正当依据；定时器或人工批量转正
-			// 都会绕开这条证据。失败静默：转正不成功只是继续 staged，不影响拦截。
-			if (Array.isArray(rules) && hits?.length) {
-				void (async () => {
-					try {
-						const triggers = await readRuleTriggers(storageDir);
-						const { rules: promoted, promoted: ids } = promoteStagedRules(rules, triggers, { stagedHits: thresholds.negativeRuleStagedHits });
-						if (ids.length) {
-							await writeNegativeRules(storageDir, promoted);
-							void appendDecision(storageDir, {
-								gate: 'gradual_rollout',
-								direction: 'internal',
-								outcome: 'admitted',
-								action: 'promote',
-								reason: 'staged_hits_reached',
-								rules: ids,
-								origin: 'daily',
-							});
-						}
-					} catch {
-						/* 转正失败不影响拦截 */
-					}
-				})();
-			}
+			// Matching never rewrites the rule store; hit counts do not establish false-positive rates.
 			return hits === undefined ? undefined : rules.filter(rule => hits.includes(rule?.id));
 		},
 		/** IV-3 检索沉底规则（反例资产）：不参与拦截，但可查。 */
@@ -869,7 +860,9 @@ export function createRuntime(options = {}) {
 		 * 移出拦截但保留内容，写前快照，因此可回退（回退=重新激活）。
 		 */
 		async sink(ruleIds, options = {}) {
-			const ids = Array.isArray(ruleIds) ? ruleIds : [ruleIds];
+			const ids = (Array.isArray(ruleIds) ? ruleIds : [ruleIds]).map(id => String(id ?? ''));
+			const reason = typeof options.reason === 'string' ? options.reason : undefined;
+			if (!await authorize('sink', { ids, reason })) return { ok: false, error: 'trusted_authorization_required' };
 			// 票只能由人工通道签：这里就是 valve_confirm 本身。
 			const permits = [];
 			for (const id of ids) {
@@ -879,21 +872,23 @@ export function createRuntime(options = {}) {
 			}
 			const result = await sinkRules(storageDir, ids, {
 				permits,
-				reason: typeof options.reason === 'string' ? options.reason : undefined,
+				reason,
 			});
 			void appendDecision(storageDir, {
 				gate: 'sink',
-				direction: 'human',
+				direction: 'host_authorized',
 				outcome: result.ok ? 'admitted' : 'skipped',
 				action: result.ok ? 'sank' : 'sink_refused',
-				reason: result.ok ? 'human_sink_stale_rule' : String(result.error ?? 'sink_failed'),
+				reason: result.ok ? 'host_authorized_sink' : String(result.error ?? 'sink_failed'),
 				candidate_id: ids.join(','),
 			});
 			return result;
 		},
-		async confirm(rule) {
-			// III-5：签票只能走人工通道。这里就是人工通道本身（valve_confirm），
-			// 所以由它签发给 store —— 任何其它路径想写库都拿不到票。
+		async confirm(input) {
+			let rule;
+			try { rule = structuredClone(input); } catch { return { ok: false, error: 'trusted_authorization_required' }; }
+			if (!await authorize('confirm', rule)) return { ok: false, error: 'trusted_authorization_required' };
+			// Permit issuance follows the host's authorization of this exact request.
 			const permit = issuePermit({ via: 'confirm', ruleId: String(rule?.id ?? '') });
 			const result = await confirmNegativeRule(storageDir, rule, {
 				...(permit.ok ? { permit: permit.token } : {}),
@@ -901,10 +896,10 @@ export function createRuntime(options = {}) {
 			// 确认事件本身也进账本：生效通道被使用过几次，是审计的一部分。
 			void appendDecision(storageDir, {
 				gate: 'confirm',
-				direction: 'human',
+				direction: 'host_authorized',
 				outcome: result.ok ? 'admitted' : 'skipped',
 				action: result.ok ? 'confirmed' : 'confirm_failed',
-				reason: result.ok ? 'human_confirmed' : 'confirm_write_failed',
+				reason: result.ok ? 'host_authorized_confirmation' : 'confirm_write_failed',
 				candidate_id: rule?.id,
 			});
 			return result;
@@ -916,17 +911,19 @@ export function createRuntime(options = {}) {
 		 * 改规则库**的动作，区别只是方向。超过上限时返回 human_gate_required
 		 * 而不是静默失败——上限不是错误，是"这条规则该由人重新想一遍"。
 		 */
-		async rollback(ruleId) {
+		async rollback(input) {
+			const ruleId = String(input ?? '');
+			if (!await authorize('rollback', { ruleId })) return { ok: false, error: 'trusted_authorization_required' };
 			const permit = issuePermit({ via: 'rollback', ruleId: String(ruleId ?? '') });
 			const result = await rollbackNegativeRule(storageDir, ruleId, {
 				...(permit.ok ? { permit: permit.token } : {}),
 			});
 			void appendDecision(storageDir, {
 				gate: 'rollback',
-				direction: 'human',
+				direction: 'host_authorized',
 				outcome: result.ok ? 'admitted' : 'skipped',
 				action: result.ok ? result.action : 'rollback_refused',
-				reason: result.ok ? 'human_rollback' : String(result.error ?? 'rollback_failed'),
+				reason: result.ok ? 'host_authorized_rollback' : String(result.error ?? 'rollback_failed'),
 				candidate_id: ruleId,
 			});
 			return result;
@@ -957,6 +954,7 @@ export function createRuntime(options = {}) {
 				clis_event_flow: this.clisEventStatus(),
 				negative_rules: rules === undefined ? null : rules.length,
 				negative_store: rules === undefined ? 'unreadable' : 'ok',
+				automatic_promotion: { status: 'paused', reason: 'cross_process_update_and_false_positive_evidence_unavailable' },
 				last_patrol: {
 					weekly: weeklyPatrol ? { at: weeklyPatrol.at, ok: weeklyPatrol.ok, findings: weeklyPatrol.findings?.length ?? 0 } : 'never',
 					quarterly: quarterlyPatrol ? { at: quarterlyPatrol.at, ok: quarterlyPatrol.ok, findings: quarterlyPatrol.findings?.length ?? 0 } : 'never',
@@ -1200,6 +1198,7 @@ export function apply(ctx, config = {}, overrides = {}) {
 		getDistillationVerifier: () => ctx.get?.('executionDistillationEvidence'),
 		getDistillationReview: () => ctx.get?.('clisDistillationReview'),
 		getClisOutbox: () => ctx.get?.('clisEventOutbox'),
+		authorizeMutation: overrides.authorizeMutation,
 	});
 	const correlationStorageDir = runtime.storageDir;
 	const correlationPeerGate = createCorrelationPeerGate(overrides.correlationPeerGateOptions);
@@ -1610,8 +1609,8 @@ export function apply(ctx, config = {}, overrides = {}) {
 	const confirmTool = defineTool({
 		name: TOOL_NAMES.confirm,
 		description:
-			'人工确认一条负向规则并写入生效库（唯一生效通道）。调用前提：用户已在对话中明确确认这条禁令/证伪/越界标记。' +
-			'未经用户确认不得调用——这是人工闸门的语义，不是自动流程的一步。' +
+			'负向规则写操作需要宿主提供的可信授权；未接入授权时确认、回退和沉底均拒绝。' +
+			'授权的身份保障取决于宿主实现，工具参数和对话声明本身不能认证身份。' +
 			'生效后下行准入与 memory 召回自动使用它（零配合：不需要其它插件改代码）。' +
 			'**回退**：传 action=rollback 与 rollback_rule_id，把该规则退到上一版快照（写入前已自动快照）。' +
 			'同一规则回退满 3 次后拒绝自动回退并转人工——反复回退说明判据本身不稳，该由人重新想一遍。' +

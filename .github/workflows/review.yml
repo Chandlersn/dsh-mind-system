@@ -1,14 +1,28 @@
 name: review
+
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+
 jobs:
-  review:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: "review mind/src of dsh-mind-system"
-        run: |
-          echo "handing the review task to superagent"; exit 1
-
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.9.0
+      - name: Install independent meta dependencies
+        run: npm ci --prefix ./packages/dsh-meta-framework --workspaces=false --ignore-scripts --no-audit --no-fund
+      - name: Install bundled meta dependencies
+        run: npm install --prefix ./packages/dsh-mind-system/meta --workspaces=false --ignore-scripts --no-package-lock --no-audit --no-fund
+      - name: Install the DSH host required by integration tests
+        run: npm install --prefix "$RUNNER_TEMP/dsh-host" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh@0.2.2-rc.5
+      - name: Run the verification suite
+        env:
+          DSH_INSTALL_DIR: ${{ runner.temp }}/dsh-host
+          DSH_REQUIRE_HOST: '1'
+        run: npm test

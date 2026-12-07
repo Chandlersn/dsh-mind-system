@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 账本与负向规则库测试 —— 全部用临时目录，绝不碰真实 <dshHome>。
  *
  * 重点盯三件容易撒谎的事：
@@ -57,6 +57,24 @@ test('汇总：双侧成对，missRate = skipped/evaluated，按 reason/gate 分
 	assert.equal(s.byReason.negative_rule_hit, 1);
 	assert.equal(s.byGate.upward_L3_L2, 2);
 	assert.equal(summarizeDecisions([]).missRate, null, '没数据时 missRate 是 null 不是 0（0 会被读成完美）');
+});
+
+test('fast-track audit rows are counted separately from admission decisions', () => {
+	const s = summarizeDecisions([
+		{ gate: 'upward_L3_L2', outcome: 'admitted', reason: 'skill_fast_track', origin: 'daily' },
+		{ gate: 'skill_fast_track', outcome: 'admitted', action: 'audit_selected' },
+		{ gate: 'skill_fast_track', outcome: 'admitted', action: 'audit_skipped', origin: 'daily' },
+		{ gate: 'upward_L3_L2', outcome: 'skipped', reason: 'insufficient_repeats', origin: 'daily' },
+		{ gate: 'skill_fast_track', outcome: 'admitted', action: 'accept', origin: 'daily' },
+	]);
+	assert.deepEqual(s.skillFastTrackAudit, { selected: 1, skipped: 1 });
+	assert.equal(s.evaluated, 3);
+	assert.equal(s.admitted, 2);
+	assert.equal(s.skipped, 1);
+	assert.equal(s.missRate, 0.333);
+	assert.equal(s.calibration.evaluated, 3);
+	assert.equal(s.byGate.skill_fast_track, 1);
+	assert.deepEqual(summarizeDecisions([]).skillFastTrackAudit, { selected: 0, skipped: 0 });
 });
 
 test('负向库：ENOENT → []，损坏 JSON → undefined（没查成 ≠ 没命中）', async () => {

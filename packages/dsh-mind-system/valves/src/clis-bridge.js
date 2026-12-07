@@ -140,15 +140,14 @@ export function consumeClisHistory(history) {
  *
  * 输入是磁盘上的 insights 正文数组（调用方读盘），输出每条原则的
  * criterion 候选量化字段——**只数可数的**：
- * - skill_coverage ← 来源功能域数（functions/ 回链，每个域是一个"术"单元）
- * - scenario_coverage ← 来源域数（同一保守口径：一个域至少一个场景；
- *   不编造"场景"计数，README 里如实声明这是下界）
+ * - skill_coverage / scenario_coverage are omitted unless explicitly declared.
+ *   Function backlinks identify sources, not independent skills or scenarios.
  * - anti_example_count / predict_rate ← 无数据源，缺省不填（阀门会 downgrade）
  *
  * 「## 阀门证据」节（2026-11-09 II-3 收口）：memory_insight 显式提供的
  * valve_evidence 持久化在该节（可检验路径/量化 JSON/证据引用）。这里读回：
  * - 可检验路径 → verifiable_by（人工写的，不是编的）
- * - 量化 JSON → 白名单字段覆盖（人工声明优先于回链下界）
+ * - Quantitative JSON provides explicitly declared whitelisted fields.
  * - 证据引用 → 并入 evidence（保留回链，去重）
  * 节不存在 → 行为与旧版一致（downgrade not_externally_verifiable）。
  *
@@ -220,9 +219,8 @@ export function collideNoteToCandidate(note) {
 	//
 	// NARROW ON PURPOSE. A first draft matched any A/B or percentage and counted
 	// "10:00" (a scheduled time in the note about the weekly patrol) as evidence.
-	// A time is not a measurement, and a false observation inflates
-	// skill_coverage — the very number the gate uses. So require either an
-	// explicit ratio form (A比B / A/B) or a percentage, and exclude clock times.
+	// A time is not a measurement. Require an explicit ratio or percentage,
+	// and exclude clock times from the evidence.
 	const isClock = (s) => /^\d{1,2}[:：]\d{2}$/.test(s);
 	const observations = [...text.matchAll(/(\d+\s*[／/比:：]\s*\d+|\d+(?:\.\d+)?\s*%)/g)]
 		.map((m) => m[0].replace(/\s+/g, ''))
@@ -231,8 +229,7 @@ export function collideNoteToCandidate(note) {
 	// Chinese numerals in the same ratio shape (`三比零`, `五比五`). These are
 	// measurements the author actually wrote down — the real note says "三比零"
 	// where the rest of it says "5/5", and matching only ASCII digits silently
-	// dropped one of its two observations, understating coverage against a gate
-	// that counts exactly this number. Narrow on purpose: a numeral before 比 and
+	// dropped one of its two observations. Narrow on purpose: a numeral before 比 and
 	// another after, so ordinary prose containing 比 ("compared to") is untouched.
 	const cnDigits = { 零: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
 	const cnNumeral = (s) => [...s].reduce((n, ch) => n * 10 + cnDigits[ch], 0);
@@ -261,11 +258,7 @@ export function collideNoteToCandidate(note) {
 		rule_type: 'criterion',
 		genesis: unknownGenesis(),
 		statement: theme,
-		// Coverage counts only what is demonstrably present. A note that mentions
-		// no quantified observation gets 0, not a guess — the valve then refuses,
-		// and that refusal is the record we want.
-		skill_coverage: uniqueObs.length,
-		scenario_coverage: uniqueObs.length,
+		// Observations do not establish independent skill or scenario coverage.
 		evidence,
 		// Deliberately omitted (not defaulted): the valve downgrades on missing
 		// verifiable_by / anti_example_count, and that downgrade is the honest账.
@@ -294,8 +287,8 @@ export function criterionEvidenceFromInsights(insightFiles) {
 			rule_type: 'criterion',
 		genesis: unknownGenesis(),
 			statement: principle ?? String(theme),
-			skill_coverage: ve?.skill_coverage ?? unique.length,
-			scenario_coverage: ve?.scenario_coverage ?? unique.length, // 保守下界，见函数头
+			...(ve?.skill_coverage === undefined ? {} : { skill_coverage: ve.skill_coverage }),
+			...(ve?.scenario_coverage === undefined ? {} : { scenario_coverage: ve.scenario_coverage }),
 			evidence,
 			// 无阀门证据节时留空：磁盘数不出"怎么推翻这条原则"——那要人工写。
 			// 阀门会如实 downgrade(not_externally_verifiable)，正是该记的账。

@@ -59,7 +59,8 @@ const suites = [
 let failed = 0;
 for (const { name, files } of suites) {
   if (files.length === 0) {
-    console.log(`[${name}] no test files — SKIP`);
+    console.error(`[${name}] no test files — FAILED`);
+    failed++;
     continue;
   }
   // memory patches process-global builtins (fs.promises.readFile via

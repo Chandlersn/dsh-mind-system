@@ -59,7 +59,7 @@ test('运行时：allow/deny 双侧落账，metrics 报 missRate 与分布', asy
 test('运行时：确认生效 → 下行黑名单命中（闭环：向上产物改变向下行为）', async () => {
 	const { dir, cleanup } = tempDir();
 	try {
-		const rt = createRuntime({ storageDir: dir });
+		const rt = createRuntime({ storageDir: dir, authorizeMutation: () => true });
 		const c = await rt.confirm({
 			id: 'no-blind-retry', negative_type: 'forbidden_skill',
 			statement: '禁止原样重试', keywords: ['原样重试'],
@@ -79,7 +79,7 @@ test('运行时：确认生效 → 下行黑名单命中（闭环：向上产物
 test('IV-3 运行时闭环：确认→命中→沉底→放行，且沉底规则仍可查回', async () => {
 	const { dir, cleanup } = tempDir();
 	try {
-		const rt = createRuntime({ storageDir: dir });
+		const rt = createRuntime({ storageDir: dir, authorizeMutation: () => true });
 		await rt.confirm({
 			id: 'stale-guard', negative_type: 'forbidden_skill',
 			statement: '过期的禁令', keywords: ['过期令牌'],
@@ -308,7 +308,7 @@ const genesisFixture = { original_problem: 'fixture problem', origin_reference_f
 test('桥：服务在 → 关键词命中返回规则；upward 留痕走真运行时', async () => {
 	const { dir, cleanup } = tempDir();
 	try {
-		const rt = createRuntime({ storageDir: dir });
+		const rt = createRuntime({ storageDir: dir, authorizeMutation: () => true });
 		await rt.confirm({ id: 'r1', negative_type: 'forbidden_skill', statement: '禁止 X', keywords: ['关键词甲'] });
 		const ctx = { get: (k) => (k === 'valves' ? rt : undefined) };
 		const hits = await relevantNegativeRules(ctx, '本轮提到关键词甲的任务');

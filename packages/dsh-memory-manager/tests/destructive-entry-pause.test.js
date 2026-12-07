@@ -224,7 +224,7 @@ test('axiom-action reject pauses at HTTP 500 and leaves the root byte-identical'
 	assert.equal(await readFile(path.join(f.root, 'dao', '_candidates', '暂停候选.md'), 'utf8'), text, 'the candidate must survive');
 });
 
-test('axiom-action confirm pauses at HTTP 500 and leaves the root byte-identical', async (t) => {
+test('axiom-action confirm pauses at HTTP 500 and leaves the root byte-identical', { skip: 'F11 rejects before the safe-delete guard until a trusted verifier is connected' }, async (t) => {
 	const f = await fixture(t);
 	const text = candidateText('转正候选');
 	await writeFile(path.join(f.root, 'dao', '_candidates', '转正候选.md'), text, 'utf8');
@@ -234,6 +234,17 @@ test('axiom-action confirm pauses at HTTP 500 and leaves the root byte-identical
 	assert.match(String(result.body.error), /axiom-action:confirm/);
 	assert.equal(await readFile(path.join(f.root, 'dao', '_candidates', '转正候选.md'), 'utf8'), text, 'the candidate must survive');
 	await assert.rejects(readFile(path.join(f.root, 'dao', '转正候选.md')), { code: 'ENOENT' }, 'no formal dao may be created');
+});
+
+test('axiom-action confirm is rejected by F11 before any side effect', async (t) => {
+	const f = await fixture(t);
+	const text = candidateText('转正候选');
+	await writeFile(path.join(f.root, 'dao', '_candidates', '转正候选.md'), text, 'utf8');
+	const result = await assertNoSideEffect(f.home, () => f.tpost('/api/memory-org/axiom-action', { action: 'confirm', name: '转正候选' }));
+	assert.equal(result.status, 403);
+	assert.equal(result.body.error, 'f11_untrusted_issuer');
+	assert.equal(await readFile(path.join(f.root, 'dao', '_candidates', '转正候选.md'), 'utf8'), text);
+	await assert.rejects(readFile(path.join(f.root, 'dao', '转正候选.md')), { code: 'ENOENT' });
 });
 
 // ---- 5) POST /api/memory-org/dao-action delete -------------------------

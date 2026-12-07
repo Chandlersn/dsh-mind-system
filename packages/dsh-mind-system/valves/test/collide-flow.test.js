@@ -16,7 +16,7 @@
  * ## 一个实测订正
  *
  * 第一版用宽松正则抓 A/B 与百分比，把 `10:00`（周检时间）算成了量化观测。
- * 时间不是测量。假观测会抬高 skill_coverage——那正是判据要数的东西。
+ * Clock times are not observations, and observations do not establish coverage.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,17 +52,18 @@ test('真实量化观测被提取；时钟时间不算证据', () => {
 		text: '召回 5/5 命中，排在结果前面的——三比零——是那份已经删掉的。每周一 10:00 会跑。命中率 91.7% 。',
 	});
 	// 5/5, 三比零 and 91.7% are measurements; 10:00 is a schedule.
-	assert.equal(c.skill_coverage, 3, `应只数真观测，实际证据：${c.evidence.join(',')}`);
+	assert.equal(c.skill_coverage, undefined);
+	assert.equal(c.scenario_coverage, undefined);
 	assert.ok(c.evidence.includes('collide-observation:5/5'));
 	assert.ok(c.evidence.includes('collide-observation:91.7%'));
 	assert.ok(c.evidence.includes('collide-observation:3:0'), '中文数字的比分也是观测');
 	assert.ok(!c.evidence.some((e) => e.includes('10:00')), '时钟时间不是量化观测');
 });
 
-test('没有量化观测时 coverage 为 0，不猜数字', () => {
+test('coverage remains unknown without quantified observations', () => {
 	const c = collideNoteToCandidate({ theme: 't', text: '一段只有感慨没有数字的笔记。' });
-	assert.equal(c.skill_coverage, 0, '数不出就是 0，不能给个好看的下界');
-	assert.equal(c.scenario_coverage, 0);
+	assert.equal(c.skill_coverage, undefined);
+	assert.equal(c.scenario_coverage, undefined);
 });
 
 test('作者写的"会失败的观测"被当作可检验路径', () => {

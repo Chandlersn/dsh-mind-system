@@ -439,7 +439,7 @@ const SITUATION_VETOES = [
   },
   {
     situation: SITUATIONS.recall,
-    patterns: [/(?:别|不要|不用|不必|无需)(?:再)?(?:查|翻|看|用)(?:记忆|回忆|历史记录)/u],
+    patterns: [/(?:别|不要|不用|不必|无需)(?:再)?(?:(?:查|翻|看|用|使用|调用|检索|读取)(?:一下)?(?:记忆|回忆|历史记录)|记忆(?:召回)?)/u],
   },
   {
     situation: SITUATIONS.retrieve,
@@ -814,8 +814,9 @@ export function explainSituation(text) {
     const score = scoreOf(signal, count);
     evidence[signal.name] = count;
     hits.push(signal.name);
-    const bucket = bySituation.get(signal.situation) ?? { score: 0, signals: [] };
+    const bucket = bySituation.get(signal.situation) ?? { score: 0, maxScore: 0, signals: [] };
     bucket.score += score;
+    bucket.maxScore = Math.max(bucket.maxScore, score);
     bucket.signals.push(signal.name);
     bySituation.set(signal.situation, bucket);
     // `>=` 而非 `>`：同分时**后遍历到的胜出**。遍历顺序是"内置在前、注册在后"，
@@ -857,13 +858,16 @@ export function explainSituation(text) {
     };
   }
 
-  // 势均力敌：存在**另一个**处境，得分达到最高分的 85% 以上。
+  // Compare the strongest signal in each situation on the same scale.
+  // Aggregate intent scores remain available for diagnostics.
   // 阈值不是拍出来的：低于它，两类差一档权重就足以区分（意图族权重 2
   // 对执行族 1 是 50% 差）；达到它，说明两族证据强度相当，此时引导
   // 等于赌，而赌错的代价是模型被推向错误的工具族。
   const AMBIGUITY_RATIO = 0.85;
-  let runnerUp = intents.find((i) => i.situation !== best.situation);
-  let ambiguous = runnerUp !== undefined && runnerUp.score >= bestScore * AMBIGUITY_RATIO;
+  const runnerUpScore = Math.max(0, ...[...bySituation.entries()]
+    .filter(([situation]) => situation !== best.situation)
+    .map(([, bucket]) => bucket.maxScore));
+  let ambiguous = runnerUpScore > 0 && runnerUpScore >= bestScore * AMBIGUITY_RATIO;
 
   /**
    * 「先查再做」的处置顺序（2026-11-03 实测补）。
@@ -897,7 +901,6 @@ export function explainSituation(text) {
     situation = SITUATIONS.execute;
     bestScore = bySituation.get(SITUATIONS.execute).score;
     ambiguous = false;
-    runnerUp = intents.find((i) => i.situation === SITUATIONS.recall);
     override = RECALL_PRECEDES_EXECUTE;
   }
 
@@ -935,7 +938,6 @@ export function explainSituation(text) {
     situation = SITUATIONS.execute;
     bestScore = bySituation.get(SITUATIONS.execute).score;
     ambiguous = false;
-    runnerUp = intents.find((i) => i.situation === SITUATIONS.diagnose);
     override = SOFT_INTENT_YIELDS;
   }
 

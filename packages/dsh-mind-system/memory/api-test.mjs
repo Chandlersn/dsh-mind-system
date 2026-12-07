@@ -428,7 +428,9 @@ ok(badRel2.status === 400, 'skillfile rejects backslashes in the relative path')
 	// removed) are unreachable while the pause holds; they stay in this comment so
 	// the intent is not lost: 确认转正返回 200 / 转正后正式道文件存在 / 转正后候选文件已移除.
 	const confirmed = await tpost('/api/memory-org/axiom-action', { action: 'confirm', name: 'apitest候选' });
-	ok(confirmed.status === 500 && String(JSON.parse(confirmed.body).error).includes('safe_delete_unavailable'), `确认转正已暂停并明确报错（${confirmed.status}: ${confirmed.body}）`);
+	ok(confirmed.status === 403 && JSON.parse(confirmed.body).error === 'f11_untrusted_issuer', `F11 rejects confirmation without a trusted issuer (${confirmed.status}: ${confirmed.body})`);
+	console.log('  SKIP confirmation reaches safe_delete_unavailable: F11 rejects the request first');
+	if (false) ok(confirmed.status === 500 && String(JSON.parse(confirmed.body).error).includes('safe_delete_unavailable'), `确认转正已暂停并明确报错（${confirmed.status}: ${confirmed.body}）`);
 	const daoAfter = await readdir(daoDir).catch(() => []);
 	ok(!daoAfter.includes('apitest候选.md'), '转正暂停时不得创建正式道文件');
 	const candAfter = await readdir(candDir).catch(() => []);
@@ -579,7 +581,10 @@ ok(badRel2.status === 400, 'skillfile rejects backslashes in the relative path')
 	const badShape = candidateTemplate.replace(validBody, '## 依据展开\n\n简短正文。\n\n');
 	await writeFile(path.join(candDir, `${shapeName}.md`), badShape, 'utf8');
 	const shapeResult = await tpost('/api/memory-org/axiom-action', { action: 'confirm', name: shapeName });
-	ok(shapeResult.status === 400 && await readFile(path.join(candDir, `${shapeName}.md`), 'utf8') === badShape, '正文缺少必要章节时拒绝转正并保留候选');
+	ok(shapeResult.status === 403 && JSON.parse(shapeResult.body).error === 'f11_untrusted_issuer' && await readFile(path.join(candDir, `${shapeName}.md`), 'utf8') === badShape, 'F11 rejects the malformed candidate and preserves its bytes');
+	ok(checkDaoBody(badShape).findings.length > 0, 'Independent shape validation detects missing sections');
+	console.log('  SKIP confirmation reports missing sections: F11 rejects the request first');
+	if (false) ok(shapeResult.status === 400 && await readFile(path.join(candDir, `${shapeName}.md`), 'utf8') === badShape, '正文缺少必要章节时拒绝转正并保留候选');
 }
 const getOnly = await tcall('/api/memory-org/skill-action');
 ok(getOnly.status === 405, 'skill-action is POST-only (past the fence)');

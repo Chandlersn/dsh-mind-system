@@ -1,5 +1,5 @@
 - insert:
-    # 心智系统 · 合成包（四家源码并入，一个包一次装齐）
+    # Mind system bundle: six components loaded through one package.
     # 顺序不能随意：
     # 1. clis 四组件 → clis 工具包（工具包 inject 依赖那四个服务，
     #    服务没就位时工具包不激活）
@@ -31,11 +31,7 @@
       config: {}
     - id: memory-manager
       name: 'dsh-mind-system/memory-manager'
-      config:
-        # LOCAL-ONLY absolute path for the agent-insight (collide) notes.
-        # The host cwd is D:\dsh, not the SAG-wiki workspace, so the panel needs
-        # an explicit root. Do NOT publish this machine-specific value.
-        collideRoot: 'D:\个人开发\SAG-wiki\collide'
+      config: {}
     - id: mind
       name: 'dsh-mind-system/agent-mind'
       config: {}

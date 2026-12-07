@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { apply } from '../server.js';
@@ -43,8 +44,17 @@ test('real valves and real recall record usage from the matched snapshot', async
   const storageDir = path.join(home, 'valves');
   await mkdir(root, { recursive: true });
   await writeFile(path.join(root, 'MEMORY.md'), '# index\n');
-  const { createRuntime } = await import('../../dsh-valves/index.js');
-  const { confirmNegativeRule, readDecisions } = await import('../../dsh-valves/src/store.js');
+  const valveEntry = [
+    new URL('../../valves/index.js', import.meta.url),
+    new URL('../../dsh-valves/index.js', import.meta.url),
+  ].find((url) => existsSync(url));
+  const valveStore = [
+    new URL('../../valves/src/store.js', import.meta.url),
+    new URL('../../dsh-valves/src/store.js', import.meta.url),
+  ].find((url) => existsSync(url));
+  assert.ok(valveEntry && valveStore, 'Could not locate the valves module');
+  const { createRuntime } = await import(valveEntry.href);
+  const { confirmNegativeRule, readDecisions } = await import(valveStore.href);
   const runtime = createRuntime({ storageDir });
   t.after(async () => { runtime.dispose(); await rm(home, { recursive: true, force: true }); });
   await confirmNegativeRule(storageDir, { id: 'real-rule', statement: 'Real rule marker', negative_type: 'forbidden_skill', keywords: ['risk-marker'] }, { human: true });

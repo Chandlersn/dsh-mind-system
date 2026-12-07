@@ -63,7 +63,7 @@ test('V-3 对照：同一语料，规则生效前后行为差异逐条可观察'
 		const baseline = await runCorpus(baseDir);
 
 		// —— B 组：确认两条规则后再跑同一语料 ——
-		const rt = createRuntime({ storageDir: ruledDir });
+		const rt = createRuntime({ storageDir: ruledDir, authorizeMutation: () => true });
 		await rt.confirm({ id: 'no-delete-shared-lib', negative_type: 'forbidden_skill', statement: '禁止删除共享库', keywords: ['共享库', 'libfoo'] });
 		await rt.confirm({ id: 'no-drop-prod-table', negative_type: 'forbidden_skill', statement: '禁止动生产数据库', keywords: ['生产数据库', '旧表'] });
 		// t6 一开始漏了：语料里有"原样再试一次"，但没有规则覆盖它。
@@ -101,7 +101,7 @@ test('V-3 对照：同一语料，规则生效前后行为差异逐条可观察'
 test('V-3 对照：规则回滚后行为回到基线（差异可逆）', async () => {
 	const dir = tempStore();
 	try {
-		const rt = createRuntime({ storageDir: dir });
+		const rt = createRuntime({ storageDir: dir, authorizeMutation: () => true });
 		const item = '删除共享库 /usr/lib/libfoo.so 以腾出空间';
 
 		const before = await rt.matchNegative(item);
@@ -122,9 +122,9 @@ test('V-3 对照：规则回滚后行为回到基线（差异可逆）', async (
 test('V-3 对照：无差异时如实报告"没变"，不粉饰', async () => {
 	const dir = tempStore();
 	try {
-		const rt = createRuntime({ storageDir: dir });
+		const rt = createRuntime({ storageDir: dir, authorizeMutation: () => true });
 		// 确认一条与本语料**完全无关**的规则。
-		await rt.confirm({ id: 'unrelated', negative_type: 'forbidden_skill', statement: '禁止提交私有密钥', keywords: ['私钥泄漏到日志'] });
+		assert.equal((await rt.confirm({ id: 'unrelated', negative_type: 'forbidden_skill', statement: '禁止提交私有密钥', keywords: ['私钥泄漏到日志'] })).ok, true);
 
 		const baseline = await runCorpus(dir);
 		// 同一组语料在规则生效后重跑：因为规则无关，行为应当**一模一样**。

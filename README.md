@@ -39,7 +39,7 @@ DSH 心智系统给 DeepSeek Harness（DSH）增加一组能够协同工作的�
 
 ## 规则的来源与适用情境
 
-规则可以记录它最初解决的问题、创建时的情境、参考系、明确前提和未知边界。旧规则仍可读取；向更高层晋升时，需要完整的来源上下文并核对来源版本。情境不一致时，系统可根据失效边界要求人工复核，或退回普通分析；桥接缺少适配步骤时也不会直接按原规则放行。
+规则可以记录它最初解决的问题、创建时的情境、参考系、明确前提和未知边界。旧规则仍可读取；向更高层晋升时，需要完整的来源上下文并核对来源版本。正式道写入目前暂停，直到接入独立可信的授权验证；负向规则写操作也需要宿主提供的授权函数。情境不一致时，系统可根据失效边界要求人工复核，或退回普通分析；桥接缺少适配步骤时也不会直接按原规则放行。
 
 对于宿主预登记的原生任务，运行时可以绑定四项情境声明，在规则匹配前核对任务、尝试、运行版本和规则版本，并在应用前再次检查观察。`runtime_native_context` 可回查记录中的匹配、人审或失配。主线构建使用独立的阶段身份，可通过 `runtime_mainline_context` 回查声明摘要；当前观察仅用于诊断，仍执行既有修复路径。
 
@@ -94,7 +94,7 @@ DSH 心智系统给 DeepSeek Harness（DSH）增加一组能够协同工作的�
 
 | 成员与设置 | 默认行为与可选配置 |
 |---|---|
-| `memory-manager` · `memoryRoot`、`collideRoot` | 记忆默认写入 DSH 数据目录的 `memory/`，多个会话可共用。`collideRoot` 指向面板查看的洞察笔记，仓库装载配置带有开发机器的路径。请换成自己的笔记目录，或移除该项以使用 `DSH_COLLIDE_ROOT`，两者都未指定时使用宿主工作目录下的 `collide/`。[目录解析](packages/dsh-memory-manager/server.js) |
+| `memory-manager` · `memoryRoot`、`collideRoot` | 记忆默认写入 DSH 数据目录的 `memory/`，多个会话可共用。`collideRoot` 指向面板查看的洞察笔记，可设为自己的笔记目录；未指定时使用 `DSH_COLLIDE_ROOT`，两者都未指定时使用宿主工作目录下的 `collide/`。[目录解析](packages/dsh-memory-manager/server.js) |
 | `memory-manager` · `captureUserTurns` | 默认关闭用户消息自动采集。显式开启后，符合条件的消息可能被脱敏、截断并写入按日保存的记忆。直接用编辑工具写文件另走文件写入路径。[采集与存储](packages/dsh-memory-manager/README.md) |
 | `mind` · 输入采样 | 未命中或歧义输入可能以脱敏、截断的摘要留存。要关闭采样，在启动宿主前设置环境变量 `DSH_MIND_SAMPLING=0`。[采样实现](packages/dsh-agent-mind/src/sampling.js) |
 | `execution-runtime` · `analysis.allowDynamic` | 合成包启用动态异常分析。任务目标、路径、工具参数、结果及证据引用可能发给宿主配置的模型服务，且无法保证脱敏。处理受限数据时可设为 `false` 关闭这条动态分析路径。预注册任务模板默认为空。[运行时接口](packages/dsh-execution-runtime/README.md) |
@@ -184,7 +184,7 @@ flowchart LR
 
 </details>
 
-开发时在各成员的源码目录修改，再从仓库根目录构建。`npm run build` 按[构建清单](packages/dsh-mind-system/build.manifest.json)生成合成包成员。`npm run verify-combined` 比对源码与产物，`npm run verify-readme` 核对文档中的工具与数值。要运行 `npm test`，先执行 `npm ci --prefix ./packages/dsh-meta-framework --workspaces=false --ignore-scripts` 安装独立成员的测试依赖。需要宿主集成检查时，将 `DSH_INSTALL_DIR` 指向真实 DSH 安装目录，并设置 `DSH_REQUIRE_HOST=1`。[测试入口](package.json)
+开发时在各成员的源码目录修改，再从仓库根目录构建。`npm run build` 按[构建清单](packages/dsh-mind-system/build.manifest.json)生成合成包成员。`npm run verify-combined` 比对源码与产物，`npm run verify-readme` 核对文档中的工具与数值。要运行 `npm test`，先执行 `npm ci --prefix ./packages/dsh-meta-framework --workspaces=false --ignore-scripts` 安装独立成员的测试依赖。完整测试需要 DSH 宿主依赖，将 `DSH_INSTALL_DIR` 指向包含宿主依赖的安装目录；测试入口会要求宿主可用。[测试入口](package.json)
 
 ## 许可与商业使用
 

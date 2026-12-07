@@ -56,7 +56,7 @@ class ToolsService extends host.Service {
  * 装一个真实 ctx，把 valves 接上去，并返回调用工具的能力。
  * 这与宿主装载走同一条 `ctx.plugin(mod)` 路径。
  */
-async function setup() {
+async function setup(authorizeMutation) {
 	const storageDir = mkdtempSync(join(tmpdir(), 'mind-fullloop-store-'));
 	const ctx = new host.Context();
 	ctx.plugin(ToolsService);
@@ -66,7 +66,7 @@ async function setup() {
 		// apply runs. Mirror that here, or reading ctx.tools throws — which is
 		// exactly what the first run did ("cannot get property tools without inject").
 		inject: valvesMod.inject,
-		apply: (c) => valvesMod.apply(c, valvesConfig(storageDir)),
+		apply: (c) => valvesMod.apply(c, valvesConfig(storageDir), { authorizeMutation }),
 	});
 	return {
 		ctx,
@@ -100,7 +100,7 @@ function ledgerRows(dir) {
 // ——————————————————————————————————————————————————————————————
 
 test('闭环 1/3 · 负向规则：确认 → 真实拦截 → 回滚后不再拦截', async () => {
-	const env = await setup();
+	const env = await setup(() => true);
 	try {
 		// GUARD: the tool surface must actually exist, or every later call fails
 		// for the wrong reason.
@@ -176,7 +176,7 @@ test('闭环 2/3 · 上行闸门：跳层被拒、无证据被拒、合规才放
 // ——————————————————————————————————————————————————————————————
 
 test('闭环 3/3 · 执行面留下四字段 trace，且与决策同账本', async () => {
-	const env = await setup();
+	const env = await setup(() => true);
 	try {
 		await env.call('valve_confirm', {
 			id: 'loop-trace-rule', negative_type: 'forbidden_skill',

@@ -121,8 +121,8 @@ export async function recordSample(dshHome, decision) {
 
 	// 摘要只写在"要扩词"的行上：no-signal / ambiguous 才需要人回头看是哪句话。
 	// 命中行已被 hits 说清，不必留输入（少存一份就少一份风险）。
-	const needsDigest = decision?.unknown === true
-		&& (decision?.reason === 'no-signal' || decision?.ambiguous === true);
+	const needsDigest = (decision?.unknown === true && decision?.reason === 'no-signal')
+		|| decision?.ambiguous === true;
 	const digest = needsDigest ? redactInput(text) : '';
 
 	const line = `${JSON.stringify({

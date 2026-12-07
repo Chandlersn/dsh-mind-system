@@ -147,7 +147,7 @@ async function seedLaws(root) {
   return sources;
 }
 
-for (const status of ['candidate', 'active']) {
+for (const status of ['candidate']) {
   test(`${status} write validates and renders; required evidence and admission remain enforced`, async (t) => {
     const f = await fixture(t);
     const sources = await seedLaws(f.root);
@@ -184,3 +184,30 @@ for (const status of ['candidate', 'active']) {
     await assert.rejects(fs.stat(path.join(f.root, status === 'candidate' ? 'dao/_candidates/rejected.md' : 'dao/rejected.md')), { code: 'ENOENT' });
   });
 }
+
+test('official result fixture validates and renders without claiming an official write', async (t) => {
+  const f = await fixture(t);
+  const sources = await seedLaws(f.root);
+  const daoFile = path.join(f.root, 'dao', 'fixture.md');
+  await fs.mkdir(path.dirname(daoFile), { recursive: true });
+  await fs.writeFile(daoFile, `# 道 · fixture\n\n## 命题\n\n${proposition}\n\n${body}\n`);
+  const value = { daoFile, name: 'fixture', extractedFrom: sources, missingLaws: [], warnings: [] };
+  assert.deepEqual(f.validate(value), []);
+  for (const key of ['daoFile', 'name', 'extractedFrom', 'missingLaws', 'warnings']) {
+    const incomplete = { ...value };
+    delete incomplete[key];
+    assert.ok(f.validate(incomplete).length > 0, `active result must require ${key}`);
+  }
+  assert.ok(f.validate({ ...value, unexpected: true }).length > 0);
+  assert.match(f.tool.output.render({}, value)[0].text, /道已沉淀/);
+  assert.match(await fs.readFile(daoFile, 'utf8'), /秩序与混乱/);
+  assert.equal(f.admissions.length, 0);
+});
+
+test('official write entry refuses while the verifier is unavailable', async (t) => {
+  const f = await fixture(t);
+  const sources = await seedLaws(f.root);
+  const args = { status: 'active', name: 'fixture', proposition, body, extractedFrom: sources, source_context: sourceContext, source_versions: await sourceVersions(f.root, 'insights', sources) };
+  await assert.rejects(f.tool.execute(args), { code: 'f11_untrusted_issuer' });
+  await assert.rejects(fs.stat(path.join(f.root, 'dao', 'fixture.md')), { code: 'ENOENT' });
+});

@@ -4949,7 +4949,7 @@ function memoryDaoTool(opts, axiomGate) {
 			ticket: {
 				type: 'object',
 				additionalProperties: false,
-				description: 'F11: a ticket issued by a configured trusted issuer for an official L0 write. Required when the F11 gate is enabled.',
+				description: 'Official L0 activation is unavailable until an independent authorization verifier is connected; caller-provided tickets cannot authorize a write.',
 				properties: {
 					ticketId: { type: 'string' },
 					issuer: { type: 'string' },
@@ -5296,11 +5296,10 @@ function memoryDaoTool(opts, axiomGate) {
 				};
 			}
 
-			// —— F11 gate: official L0 writes need a trusted ticket ——
-			// Phase 1 enforces this only when the gate is enabled via config.
-			// The digest binds the exact candidate; the ticket must match its
-			// digest, the current official version and the requested operation.
-			if (axiomGate?.enabled) {
+			// Official L0 writes fail closed until an independent verifier exists.
+			// Public ticket fields alone do not authenticate an issuer.
+			if (!axiomGate?.enabled) throw f11Error('verifier_unavailable');
+			{
 				const digest = axiomGate.digestOf({ name, proposition, extractedFrom: existingLaws, body, source_context: args.source_context, source_versions: daoVersions, supersedes: oldName });
 				const verdict = axiomGate.verify({
 					digest,
@@ -7376,7 +7375,8 @@ function memoryPanelApi(opts, connection, inbox) {
 				const bodyEnd = sourceMatches[0].index;
 				if (bodyStart >= bodyEnd) return json(res, 400, { error: '候选正文和来源法顺序无效' });
 				const candidateBody = text.slice(bodyStart, bodyEnd);
-				if (opts.axiomGate?.enabled) {
+				if (!opts.axiomGate?.enabled) return json(res, 403, { error: 'f11_verifier_unavailable', reason: 'verifier_unavailable' });
+				{
 					const digest = opts.axiomGate.digestOf({ name: slug, proposition, extractedFrom: validSources, body: candidateBody.trim(), source_context: parseContext(text), source_versions: parseVersions(text) });
 					const verdict = opts.axiomGate.verify({ digest, baseVersion: await readOfficialVersion(root, slug), operation: 'confirm', principal: body?.issuer }, body?.ticket);
 					if (!verdict.ok) return json(res, 403, { error: `f11_${verdict.reason}`, reason: verdict.reason });
@@ -7926,9 +7926,8 @@ export function apply(ctx, config, dependencies = {}) {
 		// without loader/registry, reload is undefined and the route answers 501
 		// up front instead of accepting a swap that can never complete.
 		canReload: ctx.loader !== undefined && ctx.registry !== undefined,
-		// Phase 1 F11: an opt-in, fail-closed ticket gate for official L0 writes.
-		// Disabled by default so existing installs keep their current dao write
-		// behavior; enable with config.axiomTicketGate={enabled:true,trustedIssuers:[...]}.
+		// Official L0 writes are blocked until an independent verifier is connected.
+		// Configuration and caller-provided issuer names do not authenticate approval.
 		axiomGate: createAxiomTicketGate(config?.axiomTicketGate ?? {}),
 		version: (() => {
 			try {
@@ -8206,8 +8205,7 @@ export function apply(ctx, config, dependencies = {}) {
 	// 早先版本用 `ctx.emit('clis/register-probe')` 广播，还因捆绑顺序
 	// 需要延时重播 —— 导出形态把这些时序问题一并去掉。
 	//
-	// 探针用默认配置（DEFAULTS）：监督者不知道本插件的 config，
-	// 而检查项（索引体积/迭代块/链接）用默认阈值判断即可。
+	// Bind the service probe to this instance's actual configuration.
 	const probe = createHealthProbe({ runHealthCheck, resolveRoot, opts, recallLedger: () => liveRecallSummary() });
 	if (typeof ctx.set === 'function') {
 		try {
@@ -8938,7 +8936,14 @@ export function apply(ctx, config, dependencies = {}) {
 		}
 	});
 
+	activeHealthProbes.add(probe);
+	healthProbeGeneration++;
+	let disposed = false;
 	return () => {
+		if (disposed) return;
+		disposed = true;
+		activeHealthProbes.delete(probe);
+		healthProbeGeneration++;
 		opts.streamsDisposed = true;
 		for (const close of opts.streamClosers) close();
 		for (const d of disposers.reverse()) d();
@@ -8967,20 +8972,32 @@ export function resolveRecallBudget(configured) {
  * TypeError，插件从监督视野里静默消失（2026-11-05 审查发现）。装配本身
  * 不做 I/O —— 只有 probe() 被调用时才真正读盘。
  *
- * 用 DEFAULTS 而非 apply() 里的 opts：监督者不知道本插件的 config，
- * 而检查项（索引体积/迭代块/链接/冷记忆）按默认阈值判断即可。
+ * The exported probe delegates only when exactly one instance is active.
+ * Multiple or absent instances cannot be attributed safely and return unknown.
  *
  * 契约要点（标准要求）：
  * - **只读**：probe() 不修改任何数据；
  * - **不抛错**：内部失败转成 finding，而非 throw（见 health-inbox.js）；
  * - **code 稳定**：`memory.R14` 这类代号用于去重，不随内容变化。
  */
-export const healthProbe = createHealthProbe({
-	runHealthCheck,
-	resolveRoot,
-	opts: { ...DEFAULTS },
-	recallLedger: () => liveRecallSummary(),
-});
+const activeHealthProbes = new Set();
+let healthProbeGeneration = 0;
+
+export const healthProbe = {
+	async probe() {
+		const unknown = () => ({
+			plugin: 'dsh-memory-manager',
+			status: 'unknown',
+			findings: [{ code: 'memory.instance-unknown', severity: 'warn', message: 'Cannot identify a single active memory instance.' }],
+		});
+		if (activeHealthProbes.size !== 1) return unknown();
+		const probe = activeHealthProbes.values().next().value;
+		const generation = healthProbeGeneration;
+		const report = await probe.probe();
+		if (healthProbeGeneration !== generation) return unknown();
+		return report;
+	},
+};
 
 export { name, inject, dshHome, joinDshHome, resolveRoot, resolveDshRoot, runHealthCheck, panelizeHealth, zoneCounts, tokensOf, matchIndexRows, buildRecallMessage, decisionRepairTargets, indexRowsOf, captureLineFor, insightTrust, DEFAULTS, DISCIPLINE_TEXT };
 

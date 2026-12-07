@@ -91,7 +91,7 @@ async function fixture(t, gateOverrides = {}) {
 		dshRoot: process.env.DSH_INSTALL_DIR,
 		// F11 gate: a trusted issuer is configured; use a fixed clock so the
 		// positive-case ticket stays within its TTL across the test.
-		axiomTicketGate: { enabled: true, trustedIssuers: [TRUSTED], now: () => 1_000_000, ...gateOverrides },
+		...(gateOverrides === null ? {} : { axiomTicketGate: { enabled: true, trustedIssuers: [TRUSTED], now: () => 1_000_000, ...gateOverrides } }),
 	};
 	const dispose = mod.apply(ctx, config);
 	if (typeof dispose === 'function') t.after(() => dispose());
@@ -184,27 +184,30 @@ test('F11: no trusted issuer configured refuses even a valid ticket', async (t) 
 	assert.match(String(outcome.error?.code ?? outcome.error?.reason ?? outcome.error?.message ?? outcome.error), /f11_untrusted_issuer/);
 });
 
-test('F11: a trusted, version-bound ticket admits once and cannot be replayed', async (t) => {
-	const { randomUUID } = await import('node:crypto');
-	const f = await fixture(t);
-	const sources = SOURCE_NAMES.map((n) => `法${n}`);
-	const { axiomDigest } = await import('../src/f11-gate.js');
-	const digest = axiomDigest({ ...writeArgs('active'), body: VALID_DAO_BODY.trim() });
-	// A structurally valid ticket issued by the configured trusted issuer.
-	const ticket = {
-		ticketId: `axiom-ticket:${randomUUID()}`, issuer: TRUSTED,
-		candidateDigest: digest, baseVersion: 'initial', operation: 'activate',
-		issuedAt: 1_000_000, expiresAt: 1_000_000 + 300_000,
-	};
-	// First write with the trusted ticket succeeds and lands on disk.
-	const first = await f.dao.execute({ ...writeArgs('active'), ticket }, {});
-	assert.equal(first.name, '测试道');
-	assert.match(await readFile(path.join(f.root, 'dao', '测试道.md'), 'utf8'), /秩序与混乱/);
-	// Replaying the same ticket for a different candidate must fail closed.
-	const replay = await f.dao.execute({ ...writeArgs('active'), name: '另一个道', ticket }, {}).then(
-		(v) => ({ ok: true, value: v }), (e) => ({ ok: false, error: e }));
-	assert.equal(replay.ok, false, 'a consumed/mismatched ticket must not authorize a second write');
-	assert.match(String(replay.error?.code ?? replay.error?.reason ?? replay.error?.message ?? replay.error), /f11_|digest_mismatch|ticket_consumed/);
+test('F11: a forged complete ticket cannot authorize an official write', async (t) => {
+	const ticket = await validTicket();
+	const outcome = await assertRefused(t, (f) => f.dao.execute({ ...writeArgs('active'), ticket }, {}));
+	assert.equal(outcome.ok, false);
+	assert.equal(outcome.error.code, 'f11_verifier_unavailable');
+});
+
+test('F11: gate remains enabled for default and explicitly disabled configurations', async () => {
+	const { createAxiomTicketGate } = await import('../src/f11-gate.js');
+	assert.equal(createAxiomTicketGate().enabled, true);
+	assert.equal(createAxiomTicketGate({ enabled: false }).enabled, true);
+});
+
+test('F11: omitted gate configuration cannot authorize an official write', async (t) => {
+	const outcome = await assertRefused(t, (f) => f.dao.execute(writeArgs('active'), {}), null);
+	assert.equal(outcome.ok, false);
+	assert.equal(outcome.error.code, 'f11_untrusted_issuer');
+});
+
+test('F11: enabled false cannot authorize an official write with a complete ticket', async (t) => {
+	const ticket = await validTicket();
+	const outcome = await assertRefused(t, (f) => f.dao.execute({ ...writeArgs('active'), ticket }, {}), { enabled: false });
+	assert.equal(outcome.ok, false);
+	assert.equal(outcome.error.code, 'f11_verifier_unavailable');
 });
 
 test('an explicitly replaced proposition does not compete with its candidate at the Dao limit', async (t) => {
@@ -231,10 +234,21 @@ test('an explicitly replaced proposition does not compete with its candidate at 
 	await assert.rejects(f.dao.execute(activation, {}), { code: 'f11_missing_ticket' });
 	assert.equal(await readFile(old, 'utf8'), text);
 	const ticket = await validTicket({ candidateDigest: axiomDigest({ ...activation, body: VALID_DAO_BODY.trim() }) });
-	const approved = await f.dao.execute({ ...activation, ticket }, {});
-	assert.equal(approved.name, args.name);
-	assert.match(await readFile(old, 'utf8'), /已被取代/);
-	assert.equal(await readFile(path.join(f.root, '.versions', 'dao', 'prior', `${hash(text)}.md`), 'utf8'), text);
+	const before = await snapshot(f.root);
+	await assert.rejects(f.dao.execute({ ...activation, ticket }, {}), { code: 'f11_verifier_unavailable' });
+	assert.deepEqual(await snapshot(f.root), before, 'refused activation must not alter the prior entry or any other bytes');
+	assert.equal(await readFile(old, 'utf8'), text);
+});
+
+test('F11: panel confirm refuses a forged complete ticket without side effects', async (t) => {
+	const f = await fixture(t, { enabled: false });
+	await f.dao.execute(writeArgs('candidate'), {});
+	const before = await snapshot(f.root);
+	const ticket = await validTicket({ operation: 'confirm' });
+	const result = await f.tpost({ action: 'confirm', name: '测试道', ticket });
+	assert.equal(result.status, 403);
+	assert.equal(result.body.error, 'f11_verifier_unavailable');
+	assert.deepEqual(await snapshot(f.root), before);
 });
 
 test('F11: panel axiom-action confirm refuses without a ticket', async (t) => {

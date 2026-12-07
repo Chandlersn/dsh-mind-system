@@ -267,7 +267,15 @@ test('candidate and active dao writes keep separate keys and invocation identiti
   const args = { name: 'same-dao', proposition: '秩序与混乱会互相转化，各自演化出不同的结构', extractedFrom: laws,
     body: '## 三种形态\n\n- 一种：自证。\n- 两种：外物。\n\n## 依据展开\n\n这几条法共同指向同一件事，因此合起来成为一条道。\n\n## 边界\n\n- 当产出者不在回路之内时，此判据不成立。\n' };
   await tools.get('memory_dao').execute({ ...args, status: 'candidate', source_context: sourceContext, source_versions: await sourceVersions(root, 'insights', laws) });
-  await tools.get('memory_dao').execute({ ...args, status: 'active', source_context: sourceContext, source_versions: await sourceVersions(root, 'insights', laws) });
+  const activeArgs = { ...args, status: 'active', source_context: sourceContext, source_versions: await sourceVersions(root, 'insights', laws) };
+  await assert.rejects(tools.get('memory_dao').execute(activeArgs), { code: 'f11_untrusted_issuer' });
+  await assert.rejects(readFile(path.join(root, 'dao/same-dao.md')), { code: 'ENOENT' });
+  const candidateOperations = (await readFile(path.join(root, '.write-ledger.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.deepEqual(candidateOperations.map(row => row.key), ['dao/_candidates/same-dao.md']);
+  assert.equal(candidateOperations[0].request_id, calls[0].data.write_context.request_id);
+  assert.equal(candidateOperations[0].hash, contentHash(await readFile(path.join(root, candidateOperations[0].key), 'utf8')));
+  await t.test('active dao writes retain distinct keys and invocation identities', { skip: 'F11 requires a trusted issuer for official writes' }, async () => {
+  await tools.get('memory_dao').execute(activeArgs);
   const operations = (await readFile(path.join(root, '.write-ledger.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
   assert.deepEqual(operations.map(row => row.key), ['dao/_candidates/same-dao.md', 'dao/same-dao.md']);
   assert.notEqual(operations[0].request_id, operations[1].request_id);
@@ -276,6 +284,7 @@ test('candidate and active dao writes keep separate keys and invocation identiti
     assert.equal(row.request_id, calls[index].data.write_context.request_id);
     assert.equal(row.hash, contentHash(await readFile(path.join(root, row.key), 'utf8')));
   }
+  });
 });
 
 test('missing optional service still writes correlated physical rows without inventing admissions', async t => {

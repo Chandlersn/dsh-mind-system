@@ -94,7 +94,7 @@ test('registered tools forward genesis and source context through their actual h
   const services = new Map();
   const tools = [];
   const ctx = {get:key => services.get(key), provide:(key,value) => services.set(key,value), tools:{register:tool => {tools.push(tool); return () => {}; }}, logger:() => ({error(){}, warn(){}})};
-  apply(ctx, {storageDir:dir, patrol:{enabled:false}}, {loadDefineTool:() => definition => definition});
+  apply(ctx, {storageDir:dir, patrol:{enabled:false}}, {loadDefineTool:() => definition => definition, authorizeMutation:() => true});
   const runtime = getRuntime();
   t.after(async () => { runtime.dispose(); await rm(dir, {recursive:true, force:true}); });
   const check = tools.find(tool => tool.name === 'valve_check');

@@ -23,6 +23,30 @@ import {
 } from '../src/dispatch.js';
 import { SITUATIONS } from '../src/orchestrate.js';
 
+test('ambiguity compares strongest signals rather than aggregate intent scores', () => {
+  __clearSignalsForTest();
+  try {
+    registerSignal({ name: 'strong', situation: SITUATIONS.retrieve, weight: 10, words: ['甲'] });
+    registerSignal({ name: 'weak-a', situation: SITUATIONS.recall, weight: 5, words: ['乙'] });
+    registerSignal({ name: 'weak-b', situation: SITUATIONS.recall, weight: 5, words: ['丙'] });
+    const d = explainSituation('甲乙丙');
+    assert.equal(d.situation, SITUATIONS.retrieve);
+    assert.equal(d.intents.find((i) => i.situation === SITUATIONS.recall).score, 10);
+    assert.equal(d.ambiguous, false);
+  } finally { __clearSignalsForTest(); }
+});
+
+test('explicit memory exclusions veto recall without affecting quoted or conditional text', () => {
+  for (const text of ['不要记忆，直接修复文件', '不用使用记忆，直接修复文件', '不要调用记忆，直接修复文件']) {
+    const d = explainSituation(text);
+    assert.ok(d.vetoed.includes(SITUATIONS.recall), text);
+    assert.equal(d.situation, SITUATIONS.execute);
+  }
+  for (const text of ['“不要记忆”是引用，上次的约定是什么', '如果不要记忆的话，上次的约定是什么']) {
+    assert.ok(!explainSituation(text).vetoed.includes(SITUATIONS.recall), text);
+  }
+});
+
 test('内置信号能判出四种处境', () => {
   assert.equal(explainSituation('改了没效果，反复都不行').situation, SITUATIONS.diagnose);
   assert.equal(explainSituation('搜一下网上的最新资料').situation, SITUATIONS.retrieve);

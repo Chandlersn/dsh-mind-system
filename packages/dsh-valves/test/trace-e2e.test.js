@@ -26,7 +26,7 @@ async function readLedger(dir) {
 test('semanticCheck writes a trace carrying all four contract fields', async () => {
 	const dir = tempDir();
 	try {
-		const rt = createRuntime({ storageDir: dir });
+		const rt = createRuntime({ storageDir: dir, authorizeMutation: () => true });
 		// A check with NO rules consulted genuinely has nothing to say about
 		// rule_versions — verifyTraceFields rejects such a trace, which is correct.
 		// So establish a real rule first: then the trace must name its version.

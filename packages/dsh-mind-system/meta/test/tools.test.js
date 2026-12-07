@@ -542,6 +542,36 @@ test('缺陷 8：离契约时 note 必须说清"没有拿到可用结论"，且�
   );
 });
 
+test('off-contract classification uses the generic definition in output and persisted trace', async () => {
+  const invalidType = 'made_up_type';
+  const args = { description: `Why did ${invalidType} have no effect?`, q1: 'no', q2: 'yes', q3: 'no', q4: 'no' };
+  const baseline = await reframe(args, undefined, { root: makeTraceDir() });
+  const session = new ClisSession({ classifier: { async classify() {
+    return { causal_type: invalidType, confidence: 0.9, rationale: 'invalid', evidence: [] };
+  } } });
+  const out = await reframe(args, session, { root: makeTraceDir() });
+  const saved = JSON.parse(readFileSync(out.trace.path, 'utf8'));
+  assert.equal(out.off_contract_type, invalidType);
+  assert.equal(out.causal_type, null);
+  assert.equal(out.clis_used, false);
+  assert.equal(out.redefine_reason, baseline.redefine_reason);
+  assert.equal(saved.definition.redefine_reason, baseline.redefine_reason);
+  assert.equal(saved.definition.original_definition, args.description);
+  assert.equal(saved.definition.causal_type_hint, undefined);
+  assert.equal(saved.clis_used, false);
+});
+
+test('valid classification preserves its reason and trace hint', async () => {
+  const out = await reframe({ description: 'Test valid classification', q1: 'no', q2: 'yes', q3: 'no', q4: 'no' }, sessionWithClassifier(), { root: makeTraceDir() });
+  const saved = JSON.parse(readFileSync(out.trace.path, 'utf8'));
+  assert.equal(out.causal_type, 'cyclic');
+  assert.equal(out.off_contract_type, null);
+  assert.match(out.redefine_reason, /cyclic/);
+  assert.equal(saved.definition.redefine_reason, out.redefine_reason);
+  assert.equal(saved.definition.causal_type_hint, 'cyclic');
+  assert.equal(saved.clis_used, true);
+});
+
 test('缺陷 8：契约内的四种类型仍然照常判出（白名单不能误伤）', async () => {
   const cases = [
     ['structural_duality', { q1: 'yes', q2: 'no', q3: 'no', q4: 'no' }],

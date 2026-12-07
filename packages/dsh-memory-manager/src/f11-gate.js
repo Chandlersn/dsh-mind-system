@@ -19,16 +19,16 @@ export function axiomDigest(candidate) {
 }
 
 /**
- * Create an instance-scoped gate. The consumed-ticket ledger lives here so a
- * ticket cannot authorize two official writes within the same plugin process.
+ * Create an instance-scoped gate. Ticket fields alone cannot authorize writes;
+ * official activation remains unavailable until independent verification exists.
  */
 export function createAxiomTicketGate(config = {}) {
-	const enabled = config.enabled === true;
+	// Official writes stay gated even when configuration omits or disables F11.
+	const enabled = true;
 	const trusted = Array.isArray(config.trustedIssuers)
 		? config.trustedIssuers.filter((v) => typeof v === 'string' && v.trim())
 		: [];
 	const now = typeof config.now === 'function' ? config.now : Date.now;
-	const consumed = new Set();
 	const no = (reason) => ({ ok: false, reason });
 
 	return {
@@ -39,7 +39,6 @@ export function createAxiomTicketGate(config = {}) {
 		 * @param ticket optional issued ticket object
 		 */
 		verify(write, ticket) {
-			if (!enabled) return { ok: true, reason: 'gate_disabled' };
 			// No trusted issuer configured: even a structurally valid test ticket
 			// must not open an official write.
 			if (trusted.length === 0) return no('untrusted_issuer');
@@ -55,12 +54,12 @@ export function createAxiomTicketGate(config = {}) {
 			if (ticket.candidateDigest !== write?.digest) return no('digest_mismatch');
 			if (ticket.baseVersion !== write?.baseVersion) return no('version_mismatch');
 			if (ticket.operation !== write?.operation) return no('operation_mismatch');
-			if (consumed.has(ticket.ticketId)) return no('ticket_consumed');
 			const current = now();
 			if (!Number.isSafeInteger(current)) return no('invalid_ticket');
 			if (current < ticket.issuedAt || current >= ticket.expiresAt) return no('expired');
-			consumed.add(ticket.ticketId);
-			return { ok: true, reason: 'trusted_issuer' };
+			// Issuer names and public digests are caller-controlled, not authentication.
+			// No independent approval verifier is connected to this entry point yet.
+			return no('verifier_unavailable');
 		},
 	};
 }
